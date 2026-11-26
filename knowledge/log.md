@@ -1,0 +1,37 @@
+## 2026-11-26
+* **Relate** [2026-11-26T23:05:45Z]: Linked `plan/prd-roadmap.md` to `facts/ibm-gateway.md` (P1-03 gateway probe is an open dependency).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `plan/prd-roadmap.md` to `requirements/first-release-scope.md` (ordered plan that delivers the first release).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `requirements/testing-strategy.md` to `requirements/security-invariants.md` (security tests prove the invariants).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `requirements/first-release-scope.md` to `architecture/modular-monolith.md` (scope of what the monolith delivers first).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `decisions/deployment-targets.md` to `requirements/security-invariants.md` (remote access must satisfy the invariants).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `decisions/voice-mode-scope.md` to `architecture/agent-loop.md` (voice reuses the normal conversation and agent path).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `decisions/brave-web-search.md` to `requirements/untrusted-content-handling.md` (search results are external untrusted content).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `decisions/obsidian-vault-policy.md` to `requirements/security-invariants.md` (path and write restrictions enforce the invariants).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `decisions/sqlite-and-obsidian-storage.md` to `decisions/obsidian-vault-policy.md` (vault access rules built on the storage split).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `decisions/provider-agnostic-models.md` to `facts/ibm-gateway.md` (first adapter targets this gateway).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `requirements/security-invariants.md` to `requirements/untrusted-content-handling.md` (untrusted content rules are a core invariant).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `requirements/security-invariants.md` to `requirements/approval-integrity.md` (approval rules are a core invariant).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `architecture/tool-execution-pipeline.md` to `requirements/untrusted-content-handling.md` (labels tool results as untrusted data).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `architecture/tool-execution-pipeline.md` to `requirements/approval-integrity.md` (pauses for approvals bound to exact arguments).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `architecture/agent-loop.md` to `decisions/provider-agnostic-models.md` (calls models only through the ModelProvider contract).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `architecture/agent-loop.md` to `architecture/tool-execution-pipeline.md` (runs every model-requested tool call through).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `architecture/package-boundaries.md` to `architecture/agent-loop.md` (agent-runtime depends only on interfaces).
+* **Relate** [2026-11-26T23:05:45Z]: Linked `architecture/modular-monolith.md` to `architecture/package-boundaries.md` (dependency rules that keep the monolith modular).
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `plan/prd-roadmap.md` (PRD roadmap and open items). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `requirements/testing-strategy.md` (Testing strategy). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `requirements/first-release-scope.md` (First release scope and non-goals). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `requirements/untrusted-content-handling.md` (Untrusted content handling). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `requirements/approval-integrity.md` (Approval integrity). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `requirements/security-invariants.md` (Security invariants). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `decisions/deployment-targets.md` (Deployment targets and remote access). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `decisions/voice-mode-scope.md` (Voice mode scope). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `decisions/brave-web-search.md` (Brave Search API for web search). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `decisions/obsidian-vault-policy.md` (Obsidian vault access policy). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `decisions/sqlite-and-obsidian-storage.md` (SQLite for operations, Obsidian for knowledge). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `facts/ibm-gateway.md` (IBM gateway (first model route)). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `decisions/provider-agnostic-models.md` (Provider-agnostic model layer). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `architecture/tool-execution-pipeline.md` (Tool execution pipeline). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `architecture/agent-loop.md` (Bounded agent loop). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `architecture/package-boundaries.md` (Package boundaries and dependency rules). — Initial population from SPECIFICATION.md and planning session
+* **Creation** [2026-11-26T23:05:22Z]: Documented concept `architecture/modular-monolith.md` (Modular monolith). — Initial population from SPECIFICATION.md and planning session
+* **Creation**: Initialized OKF v0.3 project memory.

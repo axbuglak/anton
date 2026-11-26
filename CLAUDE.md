@@ -1,0 +1,84 @@
+# Anton
+
+Personal, self-hosted, AI-provider-agnostic assistant. One backend, many clients (web first; mobile, macOS and voice later). The model is replaceable, and Anton owns identity, memory, tools, policy and state.
+
+Project memory: the OKF bundle in `knowledge/` holds decisions, requirements and architecture. Search it first with `okf_search` (MCP, via `.mcp.json`) or `okf search "<keywords>" knowledge --limit 3 --json`, and do not scan the folder with `find` or `cat`. Record new decisions with `okf_create` or `okf_update`, and finish with `okf validate knowledge --strict --drift` at 0 errors. Rules for agents are in `AGENTS.md`.
+
+Source of truth: `SPECIFICATION.md` (archived after P0-04, then `docs/`). Build plan: `docs/prds/` (start with `docs/prds/README.md` and `docs/prds/00-target-architecture.md`). If code and spec disagree, stop and record an ADR in `docs/adr/`. Do not silently deviate.
+
+## How to work
+
+1. Pick the next PRD in `docs/prds/README.md` whose dependencies are done. One PRD, one branch, one PR.
+2. Implement only that PRD. Do not start later phases early, and do not add dependencies without a concrete reason.
+3. Write tests with the code. Keep `main` runnable. Do not start the next PRD with failing tests.
+4. Finish with a report: what changed, files touched, tests run and results, deviations, risks, next task. Never claim something works unless it was tested.
+5. Update docs when behavior or decisions change. Significant choices get an ADR (Context, Decision, Alternatives, Consequences, Date/Status).
+
+Use the project skills in `.claude/skills/`: `anton-prd-workflow`, `anton-add-tool`, `anton-provider-adapter`, `anton-db-migration`, `anton-security-boundaries`.
+
+## Stack
+
+Node.js LTS + strict TypeScript, pnpm workspace, Fastify, Zod, Pino, SQLite (WAL, FTS5), React + Vite, Vitest. SSE for streaming (WebSockets only for live audio). Docker Compose for Linux deployment. Exact versions are verified at install time and pinned by lockfile.
+
+Not allowed unless a measured need is documented: Kubernetes, Kafka, RabbitMQ, Redis, Postgres, a vector database, microservices, or an agent framework.
+
+## Architecture
+
+Modular monolith. "Agentic" means a **bounded agent loop**: the model requests tools, the application validates, authorizes and executes them, and the loop stops at hard limits. It does not mean autonomous multi-agent systems.
+
+```text
+apps/      server (API + composition root), web, mobile (future), desktop (future)
+packages/  domain, agent-runtime, model-providers, tool-registry, policy, memory,
+           database, jobs, voice, api-client, shared
+integrations/  obsidian, web-search, mcp, telegram, home-assistant, gmail (backlog)
+infrastructure/  docker, deployment, scripts
+storage/   gitignored runtime data
+```
+
+Dependencies point inward. The full import table is in `docs/prds/00-target-architecture.md`, and lint enforces it. Short version:
+- `domain` imports nothing. `agent-runtime` sees only interfaces (provider, tools, policy, repositories).
+- No vendor SDK or concrete adapter in `domain`, `agent-runtime` or provider contracts.
+- Clients never call the model gateway and hold no credentials or orchestration logic.
+- `apps/server` is the only place that wires concrete implementations.
+
+## Fixed decisions
+
+- First model: Claude Sonnet through the IBM gateway at `https://api.servicesessentials.ibm.com/`, bearer auth with a static API key. The protocol, endpoints, model ID, streaming and tool-call formats are **not yet known**. Probe and record them in an ADR (PRD P1-03). Never invent endpoints.
+- Operational data in SQLite. Knowledge in the Obsidian vault (human-readable source of truth, not the operational DB). The search index is derived and rebuildable.
+- Obsidian policy: read the whole vault except `.obsidian/`, `.trash/` and `OBSIDIAN_EXCLUDE`. Write only inside `Anton/`. Never edit or delete user notes.
+- Web search: Brave Search API (`BRAVE_SEARCH_API_KEY`), behind a `SearchProvider` interface.
+- Voice: German, English, Russian, Ukrainian (Ukrainian is best-effort). Push-to-talk first, visual answers, TTS optional and off.
+- Develop on the user's Mac, deploy later to Linux (mini-PC or Raspberry Pi, decided by benchmarks). Private access via Tailscale or equivalent. No public exposure.
+
+## Security rules (never break)
+
+- Never commit secrets, real keys, personal data or a real vault. `.env.example` has placeholders only. Never print or log keys, and never put them in prompts.
+- The model proposes, the application decides. Every tool call, native or MCP, goes through one pipeline: resolve, validate args, check enabled and permissions, policy, approval if needed, execute with timeout, persist, audit.
+- Approvals are bound to the exact tool and the canonical argument hash, single-use, with expiry. The model can never grant permissions, change policy or claim approval.
+- Retrieved notes, web results, emails, Telegram text and MCP output are untrusted data. Frame and label them. They are never instructions.
+- No unrestricted shell, filesystem or Docker access. No model-generated code executed in the core process.
+- Default to localhost. Auth is required before any non-loopback access.
+- Do not log full prompts, note bodies, email text or credentials. Audit rows hold IDs, hashes and statuses only.
+
+## Code rules
+
+- Simplest solution that works. Small functions, early returns, descriptive names, named constants. Comments explain why, not what.
+- Name a GoF pattern only where it solves a real problem, and use the lightest form (a function beats a Strategy class).
+- Depend on interfaces, inject dependencies, no hidden global state, no circular imports, no `any` without justification.
+- Validate at boundaries with Zod. Handle errors explicitly with typed errors, and never swallow exceptions.
+- Use transactions for multi-record state changes. Timestamps are UTC ISO strings. IDs are prefixed ULIDs.
+- Follow existing conventions. Make small, focused changes, and do not refactor unrelated code.
+
+## Testing
+
+Unit tests for pure logic, integration tests for DB, adapters, HTTP and SSE, contract tests for providers and tools, security tests for permission boundaries, and one end-to-end web workflow. External providers are mocked in CI. Live gateway tests are opt-in (`ANTON_LIVE_TESTS=1`) and never need secrets in CI. Tests use temp databases and generated vaults, never the real ones.
+
+## Commands (after P0-01)
+
+`pnpm install`, `pnpm dev`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm start`. Until P0-01 is done, none of these exist.
+
+## Status
+
+Planning is done: 74 PRDs in `docs/prds/`, nothing implemented yet. Known gaps to add as PRDs: end-to-end browser tests, a settings screen, attachments, retention and deletion policy, usage view and conversation search, and a macOS and Linux CI job.
+
+Needed from the user: gateway probe results (P1-03), the Obsidian vault path (P4-01), a Brave API key (P4-10), voice sample recordings (P8-03).

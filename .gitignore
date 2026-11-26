@@ -1,0 +1,26 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Runtime data (SQLite, uploads, logs, backups)
+storage/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Real Obsidian vault must never be committed
+*.vault/
+
+# OS and editor
+.DS_Store
+.idea/
+.vscode/

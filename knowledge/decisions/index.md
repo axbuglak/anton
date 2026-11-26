@@ -1,0 +1,7 @@
+# Decisions
+* [Provider-agnostic model layer](provider-agnostic-models.md) - The runtime depends on a small ModelProvider contract; vendor shapes stay inside adapters.
+* [SQLite for operations, Obsidian for knowledge](sqlite-and-obsidian-storage.md) - SQLite holds operational state; the Obsidian vault is the human-readable source of truth and is never the operational database.
+* [Obsidian vault access policy](obsidian-vault-policy.md) - Read the whole vault except excluded folders; write only inside Anton/ and never touch user notes.
+* [Brave Search API for web search](brave-web-search.md) - Web search uses the Brave Search API behind a SearchProvider interface; Google was rejected.
+* [Voice mode scope](voice-mode-scope.md) - Voice is a client capability using the normal conversation backend; push-to-talk first, visual answers, TTS off.
+* [Deployment targets and remote access](deployment-targets.md) - Develop on the Mac, deploy later to Linux via Docker Compose, reach it over a private network only.
