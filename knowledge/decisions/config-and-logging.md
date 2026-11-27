@@ -1,0 +1,25 @@
+---
+type: Decision
+title: Config loading and log redaction
+description: "Zod-validated immutable AppConfig built by a pure loadConfig(env), ANTON_ prefixed env names, and a pino logger behind a Logger interface with redaction."
+tags: [config, logging, pino, zod, secrets]
+generated: { by: agent/mcp, at: "2026-11-27T08:36:33Z" }
+status: stable
+---
+
+Implemented in P0-02 under `apps/server/src/config/` and `apps/server/src/logging/`.
+
+## Config
+- `loadConfig(env)` is pure, returns a deep-frozen `AppConfig`, and is called once by the entry point. No global singleton and no module reads `process.env`.
+- App settings use an `ANTON_` prefix (`ANTON_HOST`, `ANTON_PORT`, `ANTON_LOG_LEVEL`). Gateway variables keep the names from spec 5.6. Host defaults to `127.0.0.1`.
+- Blank values count as unset, because `.env.example` ships blank placeholders.
+- `ConfigError` lists every invalid variable by name and problem. It never includes a value, because any variable may be a secret. Tests assert this.
+- `.env` is loaded by Node's `--env-file-if-exists`, so there is no dotenv dependency.
+
+## Logging
+- `Logger` is an interface. pino sits behind one adapter, `createLogger`, and accepts a sink for tests.
+- Redaction covers credentials, cookies, and prompt, note and email body fields, at the top level and up to three levels deep. Deeper nesting is not redacted, so log flat fields.
+- Output is JSON lines with level names and UTC ISO timestamps. `child()` carries request, run and correlation IDs.
+
+# Related Concepts
+- [Monorepo tooling choices](monorepo-tooling.md): the workspace this lives in

@@ -1,3 +1,6 @@
+## 2026-11-27
+* **Creation** [2026-11-27T08:36:33Z]: Documented concept `decisions/config-and-logging.md` (Config loading and log redaction). — Record P0-02 config and logging decision
+
 ## 2026-11-26
 * **Creation** [2026-11-26T23:30:38Z]: Documented concept `decisions/monorepo-tooling.md` (Monorepo tooling choices). — Record P0-01 tooling decision
 * **Relate** [2026-11-26T23:05:45Z]: Linked `plan/prd-roadmap.md` to `facts/ibm-gateway.md` (P1-03 gateway probe is an open dependency).
