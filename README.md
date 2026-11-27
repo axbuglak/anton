@@ -2,7 +2,7 @@
 
 Personal, self-hosted, AI-provider-agnostic assistant. One backend, many clients. See `CLAUDE.md` for the rules and `docs/prds/README.md` for the build plan.
 
-Status: early build. Only the monorepo tooling exists so far (P0-01).
+Status: early build. Phase 0 is done (tooling, config and logging, a server with a health endpoint, docs and ADRs). There is no chat or model access yet.
 
 ## Documentation
 

@@ -11,10 +11,13 @@ const EXIT_CODE_STARTUP_FAILURE = 1;
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
-  const logger = createLogger(config.logging);
+  // The gateway key is masked wherever it shows up inside a logged string, such as an error message.
+  const secretValues = config.gateway.apiKey === undefined ? [] : [config.gateway.apiKey];
+  const loggerOptions = { level: config.logging.level, secretValues };
+  const logger = createLogger(loggerOptions);
 
   const app = buildApp({
-    loggerInstance: createPinoLogger(config.logging),
+    loggerInstance: createPinoLogger(loggerOptions),
     version: readPackageVersion(),
     now: () => Date.now(),
   });

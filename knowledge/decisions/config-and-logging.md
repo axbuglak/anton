@@ -18,7 +18,7 @@ Implemented in P0-02 under `apps/server/src/config/` and `apps/server/src/loggin
 
 ## Logging
 - `Logger` is an interface. pino sits behind one adapter, `createLogger`, and accepts a sink for tests.
-- Redaction covers credentials, cookies, and prompt, note and email body fields, at the top level and up to three levels deep. Deeper nesting is not redacted, so log flat fields.
+- Redaction was reworked after the Phase 0 security review (ADR-0003). The finished JSON line is sanitized in `hooks.streamWrite`. Sensitive keys are matched ignoring case, dashes and underscores, at any depth up to 8. Known secret values (the gateway key from config) are masked inside any string, including errors, stacks and URLs. A line that cannot be parsed is dropped, not written. Each new credential must be added to `secretValues` in `main.ts`.
 - Output is JSON lines with level names and UTC ISO timestamps. `child()` carries request, run and correlation IDs.
 
 # Related Concepts

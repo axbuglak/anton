@@ -98,4 +98,60 @@ describe("createLogger", () => {
 
     expect(lines).toHaveLength(0);
   });
+
+  describe("attacks on redaction", () => {
+    it("secret hidden in a mixed-case key (Authorization, API_KEY, Api-Key)", () => {
+      const { sink, lines } = createMemorySink();
+
+      createLogger({ level: "info" }, sink).info(
+        { Authorization: FAKE_SECRET, API_KEY: FAKE_SECRET, "Api-Key": FAKE_SECRET },
+        "x",
+      );
+
+      expect(lines[0]).not.toContain(FAKE_SECRET);
+    });
+
+    it("secret buried deeper than the old three-level redaction limit", () => {
+      const { sink, lines } = createMemorySink();
+
+      createLogger({ level: "info" }, sink).info(
+        { a: { b: { c: { d: { e: { apiKey: FAKE_SECRET } } } } } },
+        "x",
+      );
+
+      expect(lines[0]).not.toContain(FAKE_SECRET);
+    });
+
+    it("secret value inside a thrown error's message and stack", () => {
+      const { sink, lines } = createMemorySink();
+      const logger = createLogger({ level: "info", secretValues: [FAKE_SECRET] }, sink);
+
+      logger.error({ err: new Error(`db password=${FAKE_SECRET}`) }, "request failed");
+
+      expect(lines[0]).not.toContain(FAKE_SECRET);
+    });
+
+    it("secret value inside the log message itself", () => {
+      const { sink, lines } = createMemorySink();
+      const logger = createLogger({ level: "info", secretValues: [FAKE_SECRET] }, sink);
+
+      logger.info({}, `calling gateway with ${FAKE_SECRET}`);
+
+      expect(lines[0]).not.toContain(FAKE_SECRET);
+    });
+
+    it("request headers on Fastify's own request log lines keep method and URL", () => {
+      const { sink, lines } = createMemorySink();
+
+      createLogger({ level: "info" }, sink).info(
+        { req: { method: "GET", url: "/api/v1/health", headers: { authorization: FAKE_SECRET } } },
+        "incoming request",
+      );
+
+      const entry = parseSingleLine(lines) as { req: { method: string; url: string } };
+      expect(entry.req.method).toBe("GET");
+      expect(entry.req.url).toBe("/api/v1/health");
+      expect(lines[0]).not.toContain(FAKE_SECRET);
+    });
+  });
 });
