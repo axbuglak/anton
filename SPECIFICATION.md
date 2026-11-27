@@ -1,3 +1,5 @@
+> **Archived.** `docs/` is canonical from P0-04 onward. Edit `docs/00_README.md` and `docs/01_*.md` to `docs/20_*.md`, not this file. It stays as the original, and `pnpm docs:check` verifies the split still rebuilds it.
+
 
 # Anton — Complete Project Specification
 # Jarvice style

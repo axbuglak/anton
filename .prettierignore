@@ -7,6 +7,8 @@ knowledge
 SPECIFICATION.md
 # Planning docs and agent instructions are written by hand and are not reformatted.
 docs/prds
+# Verbatim split of SPECIFICATION.md. Reformatting would break `pnpm docs:check`.
+docs/[0-9][0-9]_*.md
 .agents
 .claude
 CLAUDE.md

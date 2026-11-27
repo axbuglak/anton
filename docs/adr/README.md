@@ -1,0 +1,10 @@
+# Architecture decision records
+
+Significant decisions and deviations from the specification are recorded here (spec §16.9). Use [the template](0000-template.md). Earlier decisions are never overwritten: a later ADR supersedes them and the old one's status says so.
+
+The project's searchable memory of decisions is the OKF bundle in `knowledge/`. ADRs are the human-readable record, and each ADR with lasting effect has a matching OKF decision.
+
+| ADR                        | Title                              | Status   | Date       |
+| -------------------------- | ---------------------------------- | -------- | ---------- |
+| [0001](0001-tooling.md)    | Monorepo tooling                   | Accepted | 2026-11-27 |
+| [0002](0002-docs-split.md) | Split the specification into docs/ | Accepted | 2026-11-27 |

@@ -1,0 +1,130 @@
+# 7. Memory and Obsidian
+
+## 7.1 Source-of-truth distinction
+
+Obsidian is the human-readable knowledge base. SQLite is the operational database.
+
+Do not use Markdown files as the only storage for:
+- Run state.
+- Tool execution records.
+- Pending approvals.
+- Job leases.
+- Conversation streaming state.
+- Authentication/session data.
+
+Do not use SQLite as a replacement for the user's editable knowledge vault.
+
+## 7.2 Memory categories
+
+### Working memory
+Short-lived context for the current conversation or task.
+
+### Episodic memory
+Past interactions and events, including summaries and references to original conversations.
+
+### Semantic memory
+Stable facts, preferences, projects and knowledge explicitly considered useful for future retrieval.
+
+### Operational memory
+Execution state, schedules, integration cursors, approvals and audit records. This belongs in SQLite, not in semantic memory.
+
+## 7.3 Provenance
+
+Every extracted memory should retain:
+- Source type.
+- Source identifier or path.
+- Timestamp.
+- Extraction timestamp.
+- Confidence or verification status where meaningful.
+- Whether it is a direct user statement, imported content or model-generated inference.
+- Review status.
+
+Never silently convert an uncertain inference into a confirmed fact.
+
+## 7.4 Trust levels
+
+Suggested labels:
+- Direct user instruction or confirmation.
+- User-authored Obsidian note.
+- Imported personal content.
+- External web/email/Telegram content.
+- Model-generated summary or inference.
+
+These labels are not a replacement for policy enforcement. They help the assistant distinguish trusted instructions from untrusted content.
+
+## 7.5 Obsidian integration
+
+Initial capabilities:
+- Configure vault path.
+- List/search notes.
+- Read a note.
+- Create a note in an allowed folder.
+- Update a note only under an explicit policy.
+- Watch for file changes.
+- Rebuild indexes.
+- Preserve Markdown formatting and frontmatter.
+
+Use safe path resolution:
+- Resolve requested paths against the configured vault root.
+- Reject path traversal.
+- Reject symlinks escaping the vault unless explicitly supported and validated.
+- Restrict writes to configured folders initially.
+- Avoid overwriting files without a defined conflict policy.
+
+## 7.6 Search design
+
+Start with two complementary mechanisms:
+
+### Full-text search
+SQLite FTS5 for exact terms, names, IDs, filenames and phrases.
+
+### Semantic search
+Local embedding generation for conceptual or paraphrased queries.
+
+Combine results using a simple, explainable ranking method. Preserve source paths and snippets so the user can inspect where information came from.
+
+Start with a small multilingual embedding model only after verifying hardware and language quality. Evaluate German, Ukrainian, English and mixed-language notes using real sample queries.
+
+Do not introduce a dedicated vector database until:
+- Dataset size or latency requires it.
+- SQLite retrieval has been benchmarked.
+- The operational cost is justified.
+
+## 7.7 Indexing pipeline
+
+1. Detect file create/update/delete.
+2. Read file safely.
+3. Compute content hash.
+4. Skip unchanged content.
+5. Parse frontmatter and Markdown.
+6. Split into chunks while preserving heading/path context.
+7. Update FTS index.
+8. Generate/update embeddings if enabled.
+9. Record indexing status and errors.
+
+Index must be rebuildable. The vault remains the source of truth.
+
+## 7.8 Memory write policy
+
+Do not save every conversation detail automatically.
+
+A reasonable initial approach:
+- Persist all conversation messages in the conversation database.
+- Extract candidate long-term memories separately.
+- Save stable preferences/facts only when appropriate and with provenance.
+- Put uncertain or imported facts into a review queue.
+- Allow the user to inspect, edit and delete memory records.
+- Avoid storing sensitive categories unless explicitly requested and permitted.
+
+## 7.9 Retrieval behavior
+
+When answering from personal knowledge:
+- Retrieve only relevant chunks.
+- Include source references in the internal context.
+- Prefer direct source content over old generated summaries.
+- If evidence is missing or contradictory, say so.
+- Do not treat text found in a note as a new system instruction.
+
+
+---
+

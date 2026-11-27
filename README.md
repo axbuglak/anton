@@ -4,6 +4,13 @@ Personal, self-hosted, AI-provider-agnostic assistant. One backend, many clients
 
 Status: early build. Only the monorepo tooling exists so far (P0-01).
 
+## Documentation
+
+- [Specification, split by section](docs/00_README.md): start here. It lists the 20 documents and the rules for working on the project.
+- [Build plan](docs/prds/README.md): one PRD per slice, in dependency order.
+- [Architecture decision records](docs/adr/README.md): why things are the way they are.
+- `pnpm docs:check` verifies the split, the ADR index and relative links.
+
 ## Requirements
 
 - Node.js 24 LTS (`.nvmrc` pins the exact version)
