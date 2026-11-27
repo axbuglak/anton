@@ -19,15 +19,15 @@ Rewriting spec content. Generating OpenAPI (later).
 - ADR template: Context, Decision, Alternatives, Consequences, Date/Status.
 
 ## Tasks
-- [ ] Split by top-level heading, preserving section numbers.
-- [ ] Verify with a diff or script that no line of the spec is lost.
-- [ ] Add the ADR template and index; retro-file ADR-0001 if P0-01 is done.
-- [ ] Add a link checker to lint (or a simple script).
+- [x] Split by top-level heading, preserving section numbers. (Preamble, lines 1 to 85, goes to `docs/00_README.md`.)
+- [x] Verify with a diff or script that no line of the spec is lost. (Script and independent `cat | diff`: 75,070 bytes identical.)
+- [x] Add the ADR template and index; ADR-0001 was already filed in P0-01 and is in the index.
+- [x] Add a link checker as a simple script (`pnpm docs:check`, run in CI, not part of `pnpm lint`).
 
 ## Acceptance criteria
-- Every spec section appears in exactly one `docs/NN_*.md`.
-- No broken relative links.
-- `docs/adr/` exists with the template.
+- [x] Every spec section appears in exactly one `docs/NN_*.md`.
+- [x] No broken relative links. (Relative file links only. Anchors are not checked.)
+- [x] `docs/adr/` exists with the template.
 
 ## Verification
 Concatenate the split docs and compare against the original, ignoring the added headers.

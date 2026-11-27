@@ -1,4 +1,5 @@
 ## 2026-11-27
+* **Creation** [2026-11-27T09:02:40Z]: Documented concept `decisions/docs-split.md` (Specification split into docs/). — Record P0-04 docs split decision
 * **Creation** [2026-11-27T08:44:49Z]: Documented concept `decisions/server-skeleton.md` (Server skeleton, request IDs and error shape). — Record P0-03 server skeleton decision
 * **Creation** [2026-11-27T08:36:33Z]: Documented concept `decisions/config-and-logging.md` (Config loading and log redaction). — Record P0-02 config and logging decision
 

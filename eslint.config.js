@@ -85,8 +85,17 @@ export default tseslint.config(
   },
 
   {
-    files: ["**/*.js"],
+    files: ["**/*.{js,mjs}"],
     ...tseslint.configs.disableTypeChecked,
+  },
+
+  {
+    // Plain Node scripts under infrastructure/. Only the globals they use are declared, which
+    // avoids a dependency on the `globals` package until the scripts need more.
+    files: ["infrastructure/**/*.mjs"],
+    languageOptions: {
+      globals: { console: "readonly", process: "readonly" },
+    },
   },
 
   {
