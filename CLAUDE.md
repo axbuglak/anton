@@ -73,12 +73,12 @@ Dependencies point inward. The full import table is in `docs/prds/00-target-arch
 
 Unit tests for pure logic, integration tests for DB, adapters, HTTP and SSE, contract tests for providers and tools, security tests for permission boundaries, and one end-to-end web workflow. External providers are mocked in CI. Live gateway tests are opt-in (`ANTON_LIVE_TESTS=1`) and never need secrets in CI. Tests use temp databases and generated vaults, never the real ones.
 
-## Commands (after P0-01)
+## Commands
 
-`pnpm install`, `pnpm dev`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm start`. Until P0-01 is done, none of these exist.
+`pnpm install`, `pnpm dev`, `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm start`, `pnpm format:check`, `pnpm docs:check`. Run typecheck, lint, test and docs:check before finishing a PRD.
 
 ## Status
 
-Planning is done: 74 PRDs in `docs/prds/`, nothing implemented yet. Known gaps to add as PRDs: end-to-end browser tests, a settings screen, attachments, retention and deletion policy, usage view and conversation search, and a macOS and Linux CI job.
+Planning is done: 74 PRDs in `docs/prds/`. Phase 0 (P0-01 to P0-04) is implemented: workspace and tooling, config and logging, the Fastify server with a health endpoint, and the docs split with ADRs. Next is Phase 1 (provider). Known gaps to add as PRDs: end-to-end browser tests, a settings screen, attachments, retention and deletion policy, usage view and conversation search, and a macOS and Linux CI job.
 
 Needed from the user: gateway probe results (P1-03), the Obsidian vault path (P4-01), a Brave API key (P4-10), voice sample recordings (P8-03).
