@@ -1,0 +1,110 @@
+import js from "@eslint/js";
+import boundaries from "eslint-plugin-boundaries";
+import importX from "eslint-plugin-import-x";
+import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
+import tseslint from "typescript-eslint";
+
+// Dependency table from docs/prds/00-target-architecture.md.
+// Element types are declared up front for every planned package. Config is not a directory,
+// so this does not create packages before the PRD that needs them.
+const ELEMENT_TYPES = [
+  { type: "domain", pattern: "packages/domain" },
+  { type: "shared", pattern: "packages/shared" },
+  { type: "database", pattern: "packages/database" },
+  { type: "model-providers", pattern: "packages/model-providers" },
+  { type: "tool-registry", pattern: "packages/tool-registry" },
+  { type: "policy", pattern: "packages/policy" },
+  { type: "memory", pattern: "packages/memory" },
+  { type: "jobs", pattern: "packages/jobs" },
+  { type: "agent-runtime", pattern: "packages/agent-runtime" },
+  { type: "voice", pattern: "packages/voice" },
+  { type: "api-client", pattern: "packages/api-client" },
+  { type: "integration", pattern: "integrations/*" },
+  { type: "server", pattern: "apps/server" },
+  { type: "web", pattern: "apps/web" },
+  { type: "mobile", pattern: "apps/mobile" },
+  { type: "desktop", pattern: "apps/desktop" },
+];
+
+const TYPESCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"];
+
+const CLIENT_APPS = ["web", "mobile", "desktop"];
+
+// An element may always import itself, so each entry lists only its outward dependencies.
+const ALLOWED_DEPENDENCIES = {
+  domain: [],
+  shared: ["domain"],
+  database: ["domain"],
+  "model-providers": ["domain"],
+  "tool-registry": ["domain", "policy"],
+  policy: ["domain"],
+  memory: ["domain", "database"],
+  jobs: ["domain", "database"],
+  "agent-runtime": ["domain", "model-providers", "tool-registry", "policy"],
+  voice: ["shared", "domain"],
+  "api-client": ["shared", "domain"],
+  integration: ["domain", "tool-registry", "shared"],
+  server: [
+    "domain",
+    "shared",
+    "database",
+    "model-providers",
+    "tool-registry",
+    "policy",
+    "memory",
+    "jobs",
+    "agent-runtime",
+    "voice",
+    "api-client",
+    "integration",
+  ],
+  ...Object.fromEntries(CLIENT_APPS.map((app) => [app, ["api-client", "shared", "voice"]])),
+};
+
+const dependencyPolicies = Object.entries(ALLOWED_DEPENDENCIES).map(([from, allowed]) => ({
+  from: { element: { type: from } },
+  allow: { to: { element: { types: [from, ...allowed] } } },
+}));
+
+export default tseslint.config(
+  { ignores: ["**/dist/**", "**/node_modules/**", "coverage/**", "storage/**", "knowledge/**"] },
+
+  js.configs.recommended,
+  ...tseslint.configs.strictTypeChecked,
+  {
+    languageOptions: {
+      parserOptions: {
+        projectService: { allowDefaultProject: ["*.config.ts", "*.config.js"] },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/consistent-type-imports": "error",
+    },
+  },
+
+  {
+    files: ["**/*.js"],
+    ...tseslint.configs.disableTypeChecked,
+  },
+
+  {
+    files: ["{apps,packages,integrations}/**/*.ts"],
+    plugins: { boundaries, "import-x": importX },
+    settings: {
+      "boundaries/elements": ELEMENT_TYPES,
+      // Without these, import-x only parses .js files and no-cycle silently skips TypeScript.
+      "import-x/extensions": TYPESCRIPT_EXTENSIONS,
+      "import-x/parsers": { "@typescript-eslint/parser": TYPESCRIPT_EXTENSIONS },
+      "import-x/resolver-next": [createTypeScriptImportResolver()],
+      // eslint-plugin-boundaries resolves imports through the legacy "import/resolver" setting
+      // and does not read the import-x one above, so both are needed to map "./x.js" onto "./x.ts".
+      "import/resolver": { typescript: { alwaysTryTypes: true } },
+    },
+    rules: {
+      "import-x/no-cycle": "error",
+      "boundaries/dependencies": ["error", { default: "disallow", policies: dependencyPolicies }],
+    },
+  },
+);

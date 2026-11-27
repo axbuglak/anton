@@ -1,4 +1,5 @@
 ## 2026-11-26
+* **Creation** [2026-11-26T23:30:38Z]: Documented concept `decisions/monorepo-tooling.md` (Monorepo tooling choices). — Record P0-01 tooling decision
 * **Relate** [2026-11-26T23:05:45Z]: Linked `plan/prd-roadmap.md` to `facts/ibm-gateway.md` (P1-03 gateway probe is an open dependency).
 * **Relate** [2026-11-26T23:05:45Z]: Linked `plan/prd-roadmap.md` to `requirements/first-release-scope.md` (ordered plan that delivers the first release).
 * **Relate** [2026-11-26T23:05:45Z]: Linked `requirements/testing-strategy.md` to `requirements/security-invariants.md` (security tests prove the invariants).
