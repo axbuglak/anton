@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+storage
+pnpm-lock.yaml
+knowledge
+SPECIFICATION.md
+# Planning docs and agent instructions are written by hand and are not reformatted.
+docs/prds
+.agents
+.claude
+CLAUDE.md
+AGENTS.md

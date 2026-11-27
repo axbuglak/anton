@@ -5,3 +5,4 @@
 * [Brave Search API for web search](brave-web-search.md) - Web search uses the Brave Search API behind a SearchProvider interface; Google was rejected.
 * [Voice mode scope](voice-mode-scope.md) - Voice is a client capability using the normal conversation backend; push-to-talk first, visual answers, TTS off.
 * [Deployment targets and remote access](deployment-targets.md) - Develop on the Mac, deploy later to Linux via Docker Compose, reach it over a private network only.
+* [Monorepo tooling choices](monorepo-tooling.md) - pnpm workspace, Node 24 LTS, TypeScript 7 compiler with a TS6 API alias for the linter, ESLint boundaries and no-cycle rules, Vitest.

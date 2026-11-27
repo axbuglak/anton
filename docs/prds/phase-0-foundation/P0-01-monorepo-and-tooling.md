@@ -23,16 +23,16 @@ Other packages (created by the PRD that first needs them). Docker. CI beyond a s
 - Boundary rules enforced by lint (for example `eslint-plugin-boundaries`), taken from the dependency table in the architecture doc: `domain` imports nothing from other packages; no cycles.
 
 ## Tasks
-- [ ] Verify the current Node LTS and pnpm versions; pin them (`packageManager`, `.nvmrc`).
-- [ ] Add workspace config, base tsconfig, ESLint, Prettier, Vitest.
-- [ ] Add root scripts and a trivial passing test in `packages/shared`.
-- [ ] Add `.gitignore` and `README.md` dev instructions.
-- [ ] Write ADR-0001 (pnpm + Vitest + ESLint choices).
+- [x] Verify the current Node LTS and pnpm versions; pin them (`packageManager`, `.nvmrc`).
+- [x] Add workspace config, base tsconfig, ESLint, Prettier, Vitest.
+- [x] Add root scripts and a trivial passing test in `packages/shared`.
+- [x] Add `.gitignore` and `README.md` dev instructions.
+- [x] Write ADR-0001 (pnpm + Vitest + ESLint choices).
 
 ## Acceptance criteria
-- Fresh clone: `pnpm install && pnpm typecheck && pnpm lint && pnpm test` all pass.
-- No secrets or `.env` committed.
-- Import-cycle lint rule fails on a deliberately introduced cycle (checked once, then reverted).
+- [x] Fresh clone (node_modules and dist deleted, frozen-lockfile reinstall): `pnpm install && pnpm typecheck && pnpm lint && pnpm test` all pass.
+- [x] No secrets or `.env` committed.
+- [x] Import-cycle lint rule fails on a deliberately introduced cycle (checked once, then reverted).
 
 ## Verification
 Delete `node_modules`, reinstall, run all root scripts.

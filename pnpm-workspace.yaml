@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "integrations/*"
+
+# Build scripts are blocked by default. esbuild (used by tsx and Vite) is the only one allowed.
+allowBuilds:
+  esbuild: true
