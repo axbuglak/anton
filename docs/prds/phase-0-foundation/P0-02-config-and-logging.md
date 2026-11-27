@@ -20,16 +20,16 @@ Provider-specific config validation (P1-04). Secret stores beyond env vars.
 - Prompts, note bodies and email bodies are never logged by default (NFR-005).
 
 ## Tasks
-- [ ] Define `loadConfig(env): AppConfig` as a pure function (testable).
-- [ ] Define the `createLogger(config)` factory with a redaction list.
-- [ ] Add `.env.example`.
-- [ ] Unit tests: missing required value, malformed number, defaults applied, secrets absent from the error output.
-- [ ] Unit test: a log call containing `apiKey` and `authorization` fields is redacted.
+- [x] Define `loadConfig(env): AppConfig` as a pure function (testable).
+- [x] Define the `createLogger(config)` factory with a redaction list.
+- [x] Add `.env.example`.
+- [x] Unit tests: malformed number, invalid enum and URL, defaults applied, blank values treated as unset, secrets absent from the error output. (No "missing required value" test: nothing is required until P1-04 makes the gateway settings mandatory.)
+- [x] Unit test: a log call containing `apiKey` and `authorization` fields is redacted.
 
 ## Acceptance criteria
-- Starting with an invalid env exits non-zero with a clear message and no secret values.
-- Redaction test passes.
-- Server host defaults to `127.0.0.1`.
+- [x] Starting with an invalid env exits non-zero with a clear message and no secret values.
+- [x] Redaction test passes.
+- [x] Server host defaults to `127.0.0.1`.
 
 ## Verification
 Run the server with an empty env and with a bad `PORT`; read the output.
