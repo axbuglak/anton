@@ -26,8 +26,11 @@ function adaptPino(instance: PinoLogger): Logger {
   };
 }
 
-/** Writes JSON lines to stdout unless a sink is given. Timestamps are UTC ISO strings. */
-export function createLogger(options: LoggerOptions, sink?: LogSink): Logger {
+/**
+ * The raw pino instance, for the one consumer that needs pino's own API (Fastify's logger).
+ * Everything else uses `createLogger`. Redaction is configured here, so it cannot drift.
+ */
+export function createPinoLogger(options: LoggerOptions, sink?: LogSink): PinoLogger {
   const pinoOptions = {
     level: options.level,
     // null drops the default pid and hostname fields.
@@ -36,5 +39,10 @@ export function createLogger(options: LoggerOptions, sink?: LogSink): Logger {
     formatters: { level: (label: string) => ({ level: label }) },
     redact: { paths: [...REDACT_PATHS], censor: REDACTED },
   };
-  return adaptPino(sink ? pino(pinoOptions, sink) : pino(pinoOptions));
+  return sink ? pino(pinoOptions, sink) : pino(pinoOptions);
+}
+
+/** Writes JSON lines to stdout unless a sink is given. Timestamps are UTC ISO strings. */
+export function createLogger(options: LoggerOptions, sink?: LogSink): Logger {
+  return adaptPino(createPinoLogger(options, sink));
 }
