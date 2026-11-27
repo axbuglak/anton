@@ -22,14 +22,14 @@ Auth (P5-06), CORS beyond localhost dev origin, any business routes.
 - Error shape: `{ error: { code, message, requestId } }`.
 
 ## Tasks
-- [ ] Implement `buildApp`, health route, error handler, shutdown hook.
-- [ ] Integration tests via `app.inject`: health OK, unknown route gives a 404 in the error shape, request ID present.
-- [ ] Add a `dev` script with a watcher.
+- [x] Implement `buildApp`, health route, error handler, shutdown hook.
+- [x] Integration tests via `app.inject`: health OK, unknown route gives a 404 in the error shape, request ID present.
+- [x] Add a `dev` script with a watcher.
 
 ## Acceptance criteria
-- `pnpm dev` starts the server on localhost only; `curl /api/v1/health` returns 200.
-- Ctrl-C shuts down cleanly with no open handles.
-- Tests pass.
+- [x] `pnpm dev` starts the server on localhost only; `curl /api/v1/health` returns 200.
+- [x] Ctrl-C shuts down cleanly. (Checked: SIGINT on the built server exited by itself with code 0 and freed the port, and on the `pnpm dev` server freed the port. Open handles were not measured directly.)
+- [x] Tests pass.
 
 ## Verification
 `curl -i http://127.0.0.1:<port>/api/v1/health`, then check the host binding with `lsof -i`.

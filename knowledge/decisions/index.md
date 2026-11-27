@@ -7,3 +7,4 @@
 * [Deployment targets and remote access](deployment-targets.md) - Develop on the Mac, deploy later to Linux via Docker Compose, reach it over a private network only.
 * [Monorepo tooling choices](monorepo-tooling.md) - pnpm workspace, Node 24 LTS, TypeScript 7 compiler with a TS6 API alias for the linter, ESLint boundaries and no-cycle rules, Vitest.
 * [Config loading and log redaction](config-and-logging.md) - Zod-validated immutable AppConfig built by a pure loadConfig(env), ANTON_ prefixed env names, and a pino logger behind a Logger interface with redaction.
+* [Server skeleton, request IDs and error shape](server-skeleton.md) - Fastify app built by buildApp(deps) with a thin health route, safe request IDs, one JSON error shape, and graceful shutdown wired in main.ts.
