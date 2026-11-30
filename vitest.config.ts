@@ -10,7 +10,10 @@ const workspaceSourceAlias = {
 export default defineConfig({
   resolve: { alias: [workspaceSourceAlias] },
   test: {
-    include: ["{apps,packages,integrations}/*/src/**/*.test.ts"],
+    include: [
+      "{apps,packages,integrations}/*/src/**/*.test.ts",
+      "infrastructure/scripts/**/*.test.mjs",
+    ],
     passWithNoTests: false,
   },
 });

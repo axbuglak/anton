@@ -25,7 +25,10 @@ Collect and record, from user-supplied docs or official sources:
 Writing the adapter (P1-04+).
 
 ## Design
-Output is an ADR (`docs/adr/0002-ibm-gateway-contract.md`) plus a filled-in `docs/05_MODEL_PROVIDER_LAYER.md` section. Unknowns are listed as open questions, not guessed. The ADR names which adapter family to build.
+Output is an ADR (`docs/adr/0007-ibm-gateway-contract.md`) plus a filled-in `docs/05_MODEL_PROVIDER_LAYER.md` section. Unknowns are listed as open questions, not guessed. The ADR names which adapter family to build.
+
+## Tooling (prepared, not yet run)
+The probe script and its guide are ready: [gateway probe guide](../../gateway-probe.md). The tasks below stay unticked until the user has run it against the real gateway and the results are recorded in the ADR. The ADR number is 0007, because 0002 to 0006 are taken.
 
 ## Tasks
 - [ ] Ask the user for any gateway docs, or the path of a working example request. The key stays in the user's `.env`.
