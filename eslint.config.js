@@ -117,7 +117,15 @@ export default tseslint.config(
     // avoids a dependency on the `globals` package until the scripts need more.
     files: ["infrastructure/**/*.mjs"],
     languageOptions: {
-      globals: { console: "readonly", process: "readonly" },
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        Buffer: "readonly",
+        URL: "readonly",
+        fetch: "readonly",
+        AbortSignal: "readonly",
+        setTimeout: "readonly",
+      },
     },
   },
 
