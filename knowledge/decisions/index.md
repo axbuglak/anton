@@ -8,4 +8,4 @@
 * [Monorepo tooling choices](monorepo-tooling.md) - pnpm workspace, Node 24 LTS, TypeScript 7 compiler with a TS6 API alias for the linter, ESLint boundaries and no-cycle rules, Vitest.
 * [Config loading and log redaction](config-and-logging.md) - Zod-validated immutable AppConfig built by a pure loadConfig(env), ANTON_ prefixed env names, and a pino logger behind a Logger interface with redaction.
 * [Server skeleton, request IDs and error shape](server-skeleton.md) - Fastify app built by buildApp(deps) with a thin health route, safe request IDs, one JSON error shape, and graceful shutdown wired in main.ts.
-* [Specification split into docs/](docs-split.md) - SPECIFICATION.md is split verbatim into docs/00_README.md and docs/01..20; docs/ is canonical and pnpm docs:check guards the split, ADR index and links.
+* [Specification split into docs/](docs-split.md) - SPECIFICATION.md was split into docs/00_README.md and docs/01..20; docs/ is canonical and edited directly, and pnpm docs:check guards file presence, the ADR index and links.

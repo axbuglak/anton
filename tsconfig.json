@@ -1,4 +1,17 @@
 {
   "files": [],
-  "references": [{ "path": "packages/shared" }, { "path": "apps/server" }]
+  "references": [
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/shared"
+    },
+    {
+      "path": "packages/model-providers"
+    },
+    {
+      "path": "apps/server"
+    }
+  ]
 }

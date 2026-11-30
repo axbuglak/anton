@@ -32,6 +32,39 @@ export interface ModelProvider {
 
 The exact signatures should be refined during implementation. Keep the contract small. Do not expose provider SDK request objects through it.
 
+### 5.2.1 Implemented contract (P1-01)
+
+Decisions are in [ADR-0005](adr/0005-provider-contract.md). Code lives in `packages/domain` (messages, tool calls, usage) and `packages/model-providers/src/contracts`.
+
+```ts
+interface ModelProvider {
+  readonly id: string;
+  getCapabilities(): Promise<ModelCapabilities>;
+  generate(request: ModelRequest, options?: GenerateOptions): Promise<ModelResponse>;
+  stream(request: ModelRequest, options?: GenerateOptions): AsyncIterable<ModelStreamEvent>;
+  cancel?(requestId: string): Promise<void>;
+}
+```
+
+- **Messages:** `system`, `user` (text and image-reference parts), `assistant` (text and tool calls), `tool` (result with `toolCallId` and `isError`). Tool names are internal IDs such as `obsidian.search`.
+- **Request and response:** `ModelRequest` has messages, optional tools, an optional JSON Schema for structured output and optional limits. `ModelResponse` has the assistant message, a `finishReason` (`stop`, `tool_calls`, `length`) and `Usage`. `Usage` has input and output tokens, and cost only when the provider reports it.
+- **Stream events:** `text-delta`, `tool-call-delta`, `tool-call-complete`, `usage`, `done` and `error`. A stream never throws after it starts. A failure is a terminal `error` event.
+- **Cancellation:** `GenerateOptions.signal` (an `AbortSignal`) is the primary mechanism. `cancel(requestId)` is optional.
+- **Capabilities:** `streaming`, `toolCalling`, `parallelToolCalls`, `structuredOutput`, `imageInput`, `audioInput`, `audioOutput`, `cancellation` (all booleans) and `contextLength` (`number | null`). `assertRequestSupported` runs before a request is sent and throws `UnsupportedCapabilityError` when the request needs something the provider lacks.
+- **Errors:** every failure is a `ProviderError` subclass with a `kind` and a `retryable` flag.
+
+| Error                    | Kind                 | Retryable |
+| ------------------------ | -------------------- | --------- |
+| `AuthError`              | `auth`               | no        |
+| `RateLimitError`         | `rate-limit`         | yes       |
+| `TimeoutError`           | `timeout`            | yes       |
+| `InvalidRequestError`    | `invalid-request`    | no        |
+| `UnavailableError`       | `unavailable`        | yes       |
+| `MalformedResponseError` | `malformed-response` | no        |
+| `CancelledError`         | `cancelled`          | no        |
+
+Error messages never contain secrets or prompt text.
+
 ## 5.3 Internal canonical types
 
 Define provider-neutral representations for:

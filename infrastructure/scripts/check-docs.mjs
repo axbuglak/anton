@@ -56,17 +56,12 @@ function checkSplitMatchesSpec() {
   const { sections } = splitSpec(content);
 
   const expected = [PREAMBLE_FILE, ...sections.map((section) => fileBySection.get(section.number))];
-  const rebuilt = [];
+  // The exact-rebuild comparison against SPECIFICATION.md was retired by ADR-0004: docs/ is edited
+  // now, so the archived original no longer has to match byte for byte.
   for (const path of expected) {
-    const absolute = path ? resolve(repoRoot, path) : "";
-    if (!path || !existsSync(absolute)) {
+    if (!path || !existsSync(resolve(repoRoot, path))) {
       problem(`missing docs file for the specification: ${String(path)}`);
-      continue;
     }
-    rebuilt.push(readFileSync(absolute, "utf8"));
-  }
-  if (rebuilt.length === expected.length && rebuilt.join("") !== content) {
-    problem("docs/00_README.md and docs/01..20 do not rebuild SPECIFICATION.md exactly");
   }
 
   const numbered = readdirSync(resolve(repoRoot, "docs")).filter((name) =>
@@ -113,4 +108,4 @@ if (problems.length > 0) {
   }
   process.exit(1);
 }
-console.log("Docs OK: split matches the spec, ADR bootstrap present, no broken relative links.");
+console.log("Docs OK: all spec docs files present, ADR index complete, no broken relative links.");
