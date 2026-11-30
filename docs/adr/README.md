@@ -4,8 +4,10 @@ Significant decisions and deviations from the specification are recorded here (s
 
 The project's searchable memory of decisions is the OKF bundle in `knowledge/`. ADRs are the human-readable record, and each ADR with lasting effect has a matching OKF decision.
 
-| ADR                           | Title                              | Status   | Date       |
-| ----------------------------- | ---------------------------------- | -------- | ---------- |
-| [0001](0001-tooling.md)       | Monorepo tooling                   | Accepted | 2026-11-27 |
-| [0002](0002-docs-split.md)    | Split the specification into docs/ | Accepted | 2026-11-27 |
-| [0003](0003-log-sanitizer.md) | Sanitize the final log line        | Accepted | 2026-11-27 |
+| ADR                                       | Title                                               | Status   | Date       |
+| ----------------------------------------- | --------------------------------------------------- | -------- | ---------- |
+| [0001](0001-tooling.md)                   | Monorepo tooling                                    | Accepted | 2026-11-27 |
+| [0002](0002-docs-split.md)                | Split the specification into docs/                  | Accepted | 2026-11-27 |
+| [0003](0003-log-sanitizer.md)             | Sanitize the final log line                         | Accepted | 2026-11-27 |
+| [0004](0004-retire-spec-rebuild-check.md) | Retire the exact-rebuild check of the specification | Accepted | 2026-11-30 |
+| [0005](0005-provider-contract.md)         | Provider contract and workspace package resolution  | Accepted | 2026-11-30 |

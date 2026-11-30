@@ -24,10 +24,10 @@ Any adapter. Provider selection or routing (spec §5.7 says one provider first).
 - Cancellation uses `AbortSignal` in `GenerateOptions` as the primary mechanism.
 
 ## Tasks
-- [ ] Write the types and Zod schemas.
-- [ ] Add helper constructors (e.g. `textMessage`) and a capability-check helper that throws a typed `UnsupportedCapabilityError`.
-- [ ] Unit tests for schemas and the error `retryable` mapping.
-- [ ] Lint rule: forbid importing vendor SDKs in `domain`, `agent-runtime` and `contracts`.
+- [x] Write the types and Zod schemas.
+- [x] Add helper constructors (e.g. `textMessage`) and a capability-check helper that throws a typed `UnsupportedCapabilityError`.
+- [x] Unit tests for schemas and the error `retryable` mapping.
+- [x] Lint rule: forbid importing vendor SDKs in `domain`, `agent-runtime` and `contracts`.
 
 ## Acceptance criteria
 - Contract compiles and is documented in `docs/05_MODEL_PROVIDER_LAYER.md`.

@@ -1,7 +1,17 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/shared/tsconfig.build.json" },
-    { "path": "apps/server/tsconfig.build.json" }
+    {
+      "path": "packages/domain/tsconfig.build.json"
+    },
+    {
+      "path": "packages/shared/tsconfig.build.json"
+    },
+    {
+      "path": "packages/model-providers/tsconfig.build.json"
+    },
+    {
+      "path": "apps/server/tsconfig.build.json"
+    }
   ]
 }

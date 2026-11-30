@@ -28,6 +28,29 @@ const ELEMENT_TYPES = [
 
 const TYPESCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"];
 
+// Vendor SDKs may only appear inside a concrete adapter, never in the core or the contracts.
+const VENDOR_SDK_PATTERNS = [
+  "openai",
+  "openai/*",
+  "@anthropic-ai/*",
+  "@ibm-cloud/*",
+  "ibm-*",
+  "@google/*",
+  "@google-cloud/*",
+  "@aws-sdk/*",
+  "@azure/*",
+  "@langchain/*",
+  "langchain",
+  "ai",
+  "@ai-sdk/*",
+];
+
+const VENDOR_SDK_FREE_FILES = [
+  "packages/domain/**/*.ts",
+  "packages/agent-runtime/**/*.ts",
+  "packages/model-providers/src/contracts/**/*.ts",
+];
+
 const CLIENT_APPS = ["web", "mobile", "desktop"];
 
 // An element may always import itself, so each entry lists only its outward dependencies.
@@ -95,6 +118,24 @@ export default tseslint.config(
     files: ["infrastructure/**/*.mjs"],
     languageOptions: {
       globals: { console: "readonly", process: "readonly" },
+    },
+  },
+
+  {
+    files: VENDOR_SDK_FREE_FILES,
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: VENDOR_SDK_PATTERNS,
+              message:
+                "Vendor SDKs belong in a provider adapter. Use the canonical types and ModelProvider contract.",
+            },
+          ],
+        },
+      ],
     },
   },
 
