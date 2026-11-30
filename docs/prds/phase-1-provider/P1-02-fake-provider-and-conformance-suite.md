@@ -18,10 +18,10 @@ Real network adapters.
 - Skips are reported with the reason (capability absent).
 
 ## Tasks
-- [ ] Implement `FakeProvider` with a small scripting API.
-- [ ] Implement the suite with the 12 cases and capability-aware skipping.
-- [ ] Run the suite against `FakeProvider`; add negative tests proving the suite fails a deliberately broken provider.
-- [ ] Document how to add a new adapter to the suite.
+- [x] Implement `FakeProvider` with a small scripting API.
+- [x] Implement the suite with the 12 cases and capability-aware skipping.
+- [x] Run the suite against `FakeProvider`; add negative tests proving the suite fails a deliberately broken provider.
+- [x] Document how to add a new adapter to the suite.
 
 ## Acceptance criteria
 - `FakeProvider` passes every applicable conformance case.

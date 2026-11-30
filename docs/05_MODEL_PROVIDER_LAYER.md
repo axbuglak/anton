@@ -162,6 +162,24 @@ Every provider adapter must pass a shared test suite:
 
 Use mocked responses for deterministic unit tests and a separate opt-in integration test for the real gateway.
 
+### 5.8.1 Implemented suite (P1-02)
+
+Decisions are in [ADR-0006](adr/0006-conformance-suite-and-fake-provider.md). Code lives in `packages/model-providers/src/fake` (the `FakeProvider`, exported from the package) and `packages/model-providers/src/testing` (the suite, which imports Vitest and is excluded from the build).
+
+**FakeProvider.** An in-memory `ModelProvider` driven by scripts. Queue one script per expected request with `enqueue`. A script is a list of stream events plus two timing steps, `delay` and `stall`. It refuses unsupported requests like a real adapter, ends a failed stream with an `error` event, turns a script with no terminal event into a `MalformedResponseError`, and builds `generate` from the same playback as `stream`. `requestTimeoutMs` simulates an adapter timeout. Phases 2 and 3 use it while the gateway is still unknown.
+
+**Suite.** `runProviderConformanceSuite(name, factory)` registers the 12 cases above under one `describe`. The factory receives a `ConformanceScenario` (what the simulated upstream replies, in order, and an optional request timeout) and returns `{ provider, dispose? }`. A case whose capability the provider does not declare is reported as skipped with the reason, for example `provider does not declare the streaming capability`. It is never passed silently.
+
+**Adding an adapter to the suite.**
+
+1. In the adapter's test file, start a mock HTTP server per scenario (or one shared server that serves a different reply queue per scenario).
+2. Translate each `ScenarioReply` to the gateway's wire format, using fixtures recorded in P1-03. The replies are `text`, `tool-calls`, `auth-failure`, `rate-limit`, `stall` and `malformed`.
+3. Return the adapter pointed at the server, with `scenario.requestTimeoutMs` as its request timeout, and a `dispose` that closes the server.
+4. Call `runProviderConformanceSuite("<adapter name>", factory)`.
+5. Make the adapter declare its capabilities honestly. Every `false` flag skips the matching cases, and the skip shows in the test output.
+
+The upstream error body in the `auth-failure` and `rate-limit` replies carries a canary string. An adapter that copies an upstream body into an error message fails the suite.
+
 ## 5.9 Privacy boundary
 
 Prompts and context sent to the provider leave the local machine and pass through the IBM gateway. The application must:

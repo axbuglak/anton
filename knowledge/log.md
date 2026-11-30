@@ -1,4 +1,5 @@
 ## 2026-11-30
+* **Update** [2026-11-30T22:10:39Z]: Updated concept `decisions/provider-agnostic-models.md`. — P1-02: fake provider and conformance suite implemented (ADR-0006)
 * **Update** [2026-11-30T18:58:08Z]: Updated concept `decisions/provider-agnostic-models.md`. — P1-01: contract implemented; recorded error delivery, capability guard, lint rule and workspace resolution (ADR-0005).
 * **Update** [2026-11-30T18:58:08Z]: Updated concept `decisions/docs-split.md`. — P1-01: ADR-0004 retired the exact-rebuild check so docs/05 can be edited.
 

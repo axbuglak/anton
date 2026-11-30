@@ -1,0 +1,420 @@
+import { toolResultMessage, userMessage } from "@anton/domain";
+import type { ToolCall, Usage } from "@anton/domain";
+import { inspect } from "node:util";
+import { expect } from "vitest";
+import {
+  AuthError,
+  CancelledError,
+  MalformedResponseError,
+  RateLimitError,
+  TimeoutError,
+} from "../contracts/index.js";
+import type {
+  BooleanCapability,
+  ModelCapabilities,
+  ModelProvider,
+  ModelRequest,
+  ModelStreamEvent,
+  ToolDefinition,
+} from "../contracts/index.js";
+import { LEAK_CANARY } from "./scenarios.js";
+import type { ConformanceScenario } from "./scenarios.js";
+
+export interface ConformanceCase {
+  readonly name: string;
+  /** The capability the provider must declare, or the case is skipped with a printed reason. */
+  readonly requires?: BooleanCapability;
+  readonly scenario: ConformanceScenario;
+  readonly verify: (provider: ModelProvider, capabilities: ModelCapabilities) => Promise<void>;
+}
+
+const STALL_TIMEOUT_MS = 50;
+const CANCEL_AFTER_MS = 20;
+const CANCELLATION_HANG_LIMIT_MS = 500;
+// A whole number of seconds, because the standard Retry-After header cannot express less.
+const RETRY_AFTER_MS = 2000;
+
+const ANSWER_TEXT = "The answer is 42.";
+const ANSWER_USAGE: Usage = { inputTokens: 11, outputTokens: 7 };
+const STRUCTURED_TEXT = JSON.stringify({ city: "Berlin", population: 3_700_000 });
+
+const SEARCH_TOOL: ToolDefinition = {
+  name: "obsidian.search",
+  description: "Search notes",
+  inputSchema: { type: "object", properties: { query: { type: "string" } } },
+};
+const CLOCK_TOOL: ToolDefinition = {
+  name: "clock.now",
+  description: "Current time",
+  inputSchema: { type: "object", properties: {} },
+};
+
+const SEARCH_CALL: ToolCall = {
+  id: "call_search_1",
+  name: SEARCH_TOOL.name,
+  arguments: { query: "project plan" },
+};
+const CLOCK_CALL: ToolCall = { id: "call_clock_1", name: CLOCK_TOOL.name, arguments: {} };
+
+const plainRequest: ModelRequest = { messages: [userMessage("What is the answer?")] };
+
+function abortSoon(controller: AbortController): NodeJS.Timeout {
+  return setTimeout(() => {
+    controller.abort();
+  }, CANCEL_AFTER_MS);
+}
+
+/** Fails with a clear message instead of hanging when a provider ignores cancellation. */
+async function stopsWithinLimit<T>(operation: Promise<T>, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const hung = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} did not stop after cancellation`));
+    }, CANCELLATION_HANG_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([operation, hung]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The error a promise rejects with, or `undefined` if it resolved. */
+function rejectionOf(operation: Promise<unknown>): Promise<unknown> {
+  return operation.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+async function collect(events: AsyncIterable<ModelStreamEvent>): Promise<ModelStreamEvent[]> {
+  const collected: ModelStreamEvent[] = [];
+  for await (const event of events) {
+    collected.push(event);
+  }
+  return collected;
+}
+
+/** The rule every stream must follow: exactly one terminal event, and it is the last one. */
+function expectSingleTerminalEventLast(events: readonly ModelStreamEvent[]): ModelStreamEvent {
+  const terminalIndexes = events.flatMap((event, index) =>
+    event.type === "done" || event.type === "error" ? [index] : [],
+  );
+  expect(terminalIndexes, "a stream ends with exactly one done or error event").toEqual([
+    events.length - 1,
+  ]);
+  return events[events.length - 1] as ModelStreamEvent;
+}
+
+function expectStreamFailure(events: readonly ModelStreamEvent[]) {
+  const last = expectSingleTerminalEventLast(events);
+  expect(last.type, "a failed stream must end with an error event, not stop silently").toBe(
+    "error",
+  );
+  return last.type === "error" ? last.error : undefined;
+}
+
+function textOf(events: readonly ModelStreamEvent[]): string {
+  return events.map((event) => (event.type === "text-delta" ? event.text : "")).join("");
+}
+
+function expectNoLeak(error: Error): void {
+  expect(error.message, "error messages must not repeat the upstream body").not.toContain(
+    LEAK_CANARY,
+  );
+  // A log serializer prints `cause`, so the body must stay out of it too.
+  expect(inspect(error.cause), "error causes must not repeat the upstream body").not.toContain(
+    LEAK_CANARY,
+  );
+}
+
+const basicText: ConformanceCase = {
+  name: "basic text request",
+  scenario: { replies: [{ kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE }] },
+  async verify(provider) {
+    const response = await provider.generate(plainRequest);
+
+    expect(response.finishReason).toBe("stop");
+    expect(response.message.role).toBe("assistant");
+    expect(response.message.toolCalls).toEqual([]);
+    expect(response.message.content).toEqual([{ type: "text", text: ANSWER_TEXT }]);
+  },
+};
+
+const streamingText: ConformanceCase = {
+  name: "streaming text",
+  requires: "streaming",
+  scenario: { replies: [{ kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE }] },
+  async verify(provider) {
+    const events = await collect(provider.stream(plainRequest));
+
+    expect(textOf(events)).toBe(ANSWER_TEXT);
+    expect(expectSingleTerminalEventLast(events)).toEqual({ type: "done", finishReason: "stop" });
+  },
+};
+
+const toolCallRoundTrip: ConformanceCase = {
+  name: "tool call and tool result continuation",
+  requires: "toolCalling",
+  scenario: {
+    replies: [
+      { kind: "tool-calls", toolCalls: [SEARCH_CALL], usage: ANSWER_USAGE },
+      { kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE },
+    ],
+  },
+  async verify(provider) {
+    const firstRequest: ModelRequest = {
+      messages: [userMessage("Find the project plan")],
+      tools: [SEARCH_TOOL],
+    };
+    const first = await provider.generate(firstRequest);
+
+    expect(first.finishReason).toBe("tool_calls");
+    expect(first.message.toolCalls).toEqual([SEARCH_CALL]);
+
+    const second = await provider.generate({
+      ...firstRequest,
+      messages: [
+        ...firstRequest.messages,
+        first.message,
+        toolResultMessage(SEARCH_CALL.id, "Plan found in notes/plan.md"),
+      ],
+    });
+
+    expect(second.finishReason).toBe("stop");
+    expect(second.message.toolCalls).toEqual([]);
+    expect(second.message.content).toEqual([{ type: "text", text: ANSWER_TEXT }]);
+  },
+};
+
+const multipleToolCalls: ConformanceCase = {
+  name: "multiple tool calls in one answer",
+  requires: "parallelToolCalls",
+  scenario: {
+    replies: [{ kind: "tool-calls", toolCalls: [SEARCH_CALL, CLOCK_CALL], usage: ANSWER_USAGE }],
+  },
+  async verify(provider) {
+    const request: ModelRequest = {
+      messages: [userMessage("Search and tell me the time")],
+      tools: [SEARCH_TOOL, CLOCK_TOOL],
+    };
+
+    const response = await provider.generate(request);
+
+    expect(response.finishReason).toBe("tool_calls");
+    expect(response.message.toolCalls).toEqual([SEARCH_CALL, CLOCK_CALL]);
+    const ids = response.message.toolCalls.map((call) => call.id);
+    expect(new Set(ids).size, "tool call IDs must be unique").toBe(ids.length);
+  },
+};
+
+const structuredOutput: ConformanceCase = {
+  name: "structured output",
+  requires: "structuredOutput",
+  scenario: { replies: [{ kind: "text", text: STRUCTURED_TEXT, usage: ANSWER_USAGE }] },
+  async verify(provider) {
+    const response = await provider.generate({
+      messages: [userMessage("Describe Berlin")],
+      responseSchema: {
+        type: "object",
+        properties: { city: { type: "string" }, population: { type: "number" } },
+        required: ["city", "population"],
+      },
+    });
+
+    const text = response.message.content.map((part) => part.text).join("");
+    expect(JSON.parse(text)).toEqual({ city: "Berlin", population: 3_700_000 });
+  },
+};
+
+const imageInput: ConformanceCase = {
+  name: "image input",
+  requires: "imageInput",
+  scenario: { replies: [{ kind: "text", text: "A cat on a sofa.", usage: ANSWER_USAGE }] },
+  async verify(provider) {
+    const response = await provider.generate({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "What is in this picture?" },
+            { type: "image", reference: "img_01", mediaType: "image/png" },
+          ],
+        },
+      ],
+    });
+
+    expect(response.message.content).toEqual([{ type: "text", text: "A cat on a sofa." }]);
+  },
+};
+
+const timeoutHandling: ConformanceCase = {
+  name: "timeout handling",
+  scenario: { replies: [{ kind: "stall" }], requestTimeoutMs: STALL_TIMEOUT_MS },
+  async verify(provider) {
+    const failure = await provider.generate(plainRequest).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(TimeoutError);
+    expect((failure as TimeoutError).retryable).toBe(true);
+  },
+};
+
+const rateLimitHandling: ConformanceCase = {
+  name: "rate-limit handling",
+  scenario: {
+    replies: [
+      { kind: "rate-limit", retryAfterMs: RETRY_AFTER_MS, upstreamBody: LEAK_CANARY },
+      { kind: "rate-limit", retryAfterMs: RETRY_AFTER_MS, upstreamBody: LEAK_CANARY },
+    ],
+  },
+  async verify(provider, capabilities) {
+    const failure = await provider.generate(plainRequest).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(RateLimitError);
+    const error = failure as RateLimitError;
+    expect(error.retryable).toBe(true);
+    expect(error.retryAfterMs, "the retry-after hint must be kept").toBe(RETRY_AFTER_MS);
+    expectNoLeak(error);
+
+    // Streaming has its own HTTP error path in an adapter, so it is checked separately.
+    if (!capabilities.streaming) {
+      return;
+    }
+    const streamError = expectStreamFailure(await collect(provider.stream(plainRequest)));
+    expect(streamError).toBeInstanceOf(RateLimitError);
+    expect((streamError as RateLimitError).retryAfterMs).toBe(RETRY_AFTER_MS);
+    expectNoLeak(streamError as RateLimitError);
+  },
+};
+
+const authFailure: ConformanceCase = {
+  name: "authentication failure",
+  scenario: {
+    replies: [
+      { kind: "auth-failure", upstreamBody: LEAK_CANARY },
+      { kind: "auth-failure", upstreamBody: LEAK_CANARY },
+    ],
+  },
+  async verify(provider, capabilities) {
+    const failure = await provider.generate(plainRequest).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(AuthError);
+    const error = failure as AuthError;
+    expect(error.retryable).toBe(false);
+    expectNoLeak(error);
+
+    if (!capabilities.streaming) {
+      return;
+    }
+    const streamError = expectStreamFailure(await collect(provider.stream(plainRequest)));
+    expect(streamError).toBeInstanceOf(AuthError);
+    expectNoLeak(streamError as AuthError);
+  },
+};
+
+const usageNormalization: ConformanceCase = {
+  name: "usage normalization",
+  scenario: {
+    replies: [
+      { kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE },
+      { kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE },
+    ],
+  },
+  async verify(provider, capabilities) {
+    const response = await provider.generate(plainRequest);
+
+    expect(response.usage).toEqual(ANSWER_USAGE);
+    expect(
+      response.usage.costUsd,
+      "cost is reported by the provider or absent, never guessed",
+    ).toBe(undefined);
+
+    if (!capabilities.streaming) {
+      return;
+    }
+    const events = await collect(provider.stream(plainRequest));
+    const usageEvents = events.filter((event) => event.type === "usage");
+    expect(usageEvents).toEqual([{ type: "usage", usage: ANSWER_USAGE }]);
+  },
+};
+
+const cancellation: ConformanceCase = {
+  name: "cancellation",
+  requires: "cancellation",
+  scenario: { replies: [{ kind: "stall" }, { kind: "stall" }, { kind: "stall" }] },
+  async verify(provider, capabilities) {
+    const generateController = new AbortController();
+    const generateTimer = abortSoon(generateController);
+    const failure = await stopsWithinLimit(
+      rejectionOf(provider.generate(plainRequest, { signal: generateController.signal })),
+      "generate",
+    );
+    clearTimeout(generateTimer);
+    expect(failure).toBeInstanceOf(CancelledError);
+    expect((failure as CancelledError).retryable).toBe(false);
+
+    const refused = await stopsWithinLimit(
+      rejectionOf(provider.generate(plainRequest, { signal: AbortSignal.abort() })),
+      "generate with a cancelled signal",
+    );
+    expect(refused, "an already cancelled request must not be sent").toBeInstanceOf(CancelledError);
+
+    if (!capabilities.streaming) {
+      return;
+    }
+    const streamController = new AbortController();
+    const streamTimer = abortSoon(streamController);
+    const events = await stopsWithinLimit(
+      collect(provider.stream(plainRequest, { signal: streamController.signal })),
+      "stream",
+    );
+    clearTimeout(streamTimer);
+    expect(expectStreamFailure(events)).toBeInstanceOf(CancelledError);
+    expect(events.length, "nothing may follow the cancellation").toBe(1);
+  },
+};
+
+const malformedResponse: ConformanceCase = {
+  name: "malformed or truncated response",
+  scenario: { replies: [{ kind: "malformed" }, { kind: "malformed" }] },
+  async verify(provider, capabilities) {
+    const failure = await provider.generate(plainRequest).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure, "a broken response must fail, not return partial text").toBeInstanceOf(
+      MalformedResponseError,
+    );
+
+    if (!capabilities.streaming) {
+      return;
+    }
+    const events = await collect(provider.stream(plainRequest));
+    expect(expectStreamFailure(events)).toBeInstanceOf(MalformedResponseError);
+  },
+};
+
+/** The twelve cases of spec §5.8, in the spec's order. */
+export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
+  basicText,
+  streamingText,
+  toolCallRoundTrip,
+  multipleToolCalls,
+  structuredOutput,
+  imageInput,
+  timeoutHandling,
+  rateLimitHandling,
+  authFailure,
+  usageNormalization,
+  cancellation,
+  malformedResponse,
+];

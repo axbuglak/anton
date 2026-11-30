@@ -1,0 +1,40 @@
+# ADR-0006: Conformance suite and fake provider
+
+- Status: Accepted
+- Date: 2026-11-30
+
+## Context
+
+P1-02 adds the shared test suite every provider adapter must pass (spec §5.8) and a scriptable `FakeProvider`. Phases 2 and 3 need the fake while the gateway is unknown (P1-03 is blocked on the user), and P1-04 onward need the suite to run against an HTTP mock. The suite uses Vitest, but `model-providers` is a runtime package that gets built.
+
+## Decision
+
+- **Scenarios, not provider objects.** A case declares a `ConformanceScenario` (the simulated upstream's replies, in order, and an optional request timeout). The suite calls `factory(scenario)` and gets a provider back. The fake turns replies into scripts. A real adapter turns the same replies into HTTP responses from a mock server. One case definition therefore serves both.
+- **Cases are data plus a `verify` function.** Registration with Vitest (`runProviderConformanceSuite`) is separate from execution (`runConformanceCase`), so the negative tests can run a case against a deliberately broken provider and assert that it fails. Each negative test also matches the failure message, so a case cannot pass by failing for an unrelated reason.
+- **Skips are decided from declared capabilities.** A case names the capability it needs. If the provider reports `false`, the case is skipped through `context.skip(reason)`, which prints the reason. The cases that need no capability (basic text, timeout, rate limit, auth, usage, malformed) always run.
+- **Leak canary.** The auth and rate-limit scenarios put a known string in the simulated upstream body. The cases assert it never appears in the thrown message, which turns the rule "upstream bodies stay out of errors" into a tested property.
+- **One playback path in the fake.** `generate` folds the events of the same playback `stream` yields, so the two cannot disagree. The fake enforces `assertRequestSupported` like an adapter must.
+- **Placement.** `FakeProvider` is in `src/fake` and exported from the package, because other packages' tests use it. The suite is in `src/testing`, is not exported from the index and is excluded in `tsconfig.build.json`, because it imports Vitest. Adapter tests in this package import it by relative path.
+- **Timing is simulated, not mocked.** Timeout and cancellation cases use short real timers (tens of milliseconds) and a bounded wait, so a provider that ignores the abort signal fails with a clear message instead of hanging the run.
+
+## Alternatives
+
+- **Fake timers (`vi.useFakeTimers`).** Real adapters run an HTTP client with its own timers, so fake time would only suit the fake provider. Short real timers work for both.
+- **Cases that take a prepared provider instead of a scenario.** The case could not tell an adapter what the upstream should say, so each adapter would duplicate the upstream behavior per case.
+- **A separate `@anton/testing` package.** More workspace plumbing for a single consumer package. Revisit if another package needs the suite.
+- **Export the suite from the package index.** Would pull Vitest into the runtime import graph of the server.
+
+## Consequences
+
+- P1-04 to P1-06 each add a mock-server factory and one `runProviderConformanceSuite` call. If the gateway cannot express a scenario (for example a stalled upstream), the adapter test says so and the case is adjusted by ADR, not skipped quietly.
+- The cancellation and timeout cases take about 100 ms of real time each.
+- The streaming-failure rule (exactly one terminal event, last, and an `error` event for any failure) is enforced for cancellation and malformed responses only. Other stream failures are covered when an adapter adds its own cases.
+- An independent review found gaps that need a real mock server, so they are left to P1-04 and recorded here. P1-04 must close them or record why not:
+  - No case inspects the outgoing request, so a provider that drops the tool result, `tools`, `responseSchema` or an image part still passes. Add an optional `expectRequest` hook to the scenario.
+  - No case checks that a provider declaring a capability as `false` refuses the matching request with `UnsupportedCapabilityError`. Today only the fake's own tests cover it.
+  - The `malformed` reply covers one case. A truncated body and a garbage body may deserve different errors (a closed connection can reasonably be `unavailable`). Split the reply once the gateway's behavior is known.
+  - The retry-after hint is a whole number of seconds, matching the standard header. The header format is decided in P1-03.
+  - `requestTimeoutMs` means a total deadline. An adapter with idle or per-chunk timeouts must say how it maps.
+  - A mock server's `dispose` must call `closeAllConnections()`, because a stalled reply keeps its socket open and `close()` waits for it.
+  - Cases without a capability requirement skip their streaming half when `streaming` is false and still report as passed. The non-streaming half did run, so this is accepted for now, but the report does not show the skipped half. Surface it when an adapter without streaming exists.
+- `src/testing` is a second place that needs Vitest at typecheck time. Both are dev-only, and the build excludes it.
