@@ -1,0 +1,94 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What time is it in Berlin and in Tokyo? Call the tool once for each city, in the same turn."
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "get_current_time",
+            "description": "Returns the current time in a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-litellm-model-name": "global.anthropic.claude-sonnet-5-5",
+      "x-litellm-response-cost": "0.00182"
+    },
+    "body": {
+      "id": "chatcmpl-fixture",
+      "created": 1796152769,
+      "model": "claude-sonnet-5-5",
+      "object": "chat.completion",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "message": {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "{\"city\": \"Berlin\"}",
+                  "name": "get_current_time"
+                },
+                "id": "tooluse_fixture_1",
+                "type": "function"
+              },
+              {
+                "index": 1,
+                "function": {
+                  "arguments": "{\"city\": \"Tokyo\"}",
+                  "name": "get_current_time"
+                },
+                "id": "tooluse_fixture_2",
+                "type": "function"
+              }
+            ]
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 102,
+        "prompt_tokens": 400,
+        "total_tokens": 502,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "text_tokens": 102
+        },
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 400,
+          "cache_write_tokens": 0,
+          "cache_creation_tokens": 0
+        },
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+      }
+    }
+  }
+}

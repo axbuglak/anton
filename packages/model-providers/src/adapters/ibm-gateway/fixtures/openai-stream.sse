@@ -1,0 +1,6 @@
+data: {"id":"chatcmpl-fixture","created":1796152766,"model":"claude-sonnet-5-5","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"pong","role":"assistant"}}],"provider_specific_fields":{}}
+
+data: {"id":"chatcmpl-fixture","created":1796152766,"model":"claude-sonnet-5-5","object":"chat.completion.chunk","choices":[{"finish_reason":"stop","index":0,"delta":{}}],"provider_specific_fields":{}}
+
+data: [DONE]
+

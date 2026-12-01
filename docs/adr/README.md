@@ -12,3 +12,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0004](0004-retire-spec-rebuild-check.md)           | Retire the exact-rebuild check of the specification | Accepted | 2026-11-30 |
 | [0005](0005-provider-contract.md)                   | Provider contract and workspace package resolution  | Accepted | 2026-11-30 |
 | [0006](0006-conformance-suite-and-fake-provider.md) | Conformance suite and fake provider                 | Accepted | 2026-11-30 |
+| [0007](0007-ibm-gateway-contract.md)                | IBM gateway contract                                | Accepted | 2026-12-01 |

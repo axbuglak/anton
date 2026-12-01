@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "probe-nonexistent-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with exactly one word: pong"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": {
+        "message": "The requested model 'probe-nonexistent-model' is not available for this API key, or the model name is invalid. Check the models available to you and try again.",
+        "type": "team_model_access_denied",
+        "param": "model",
+        "code": "403"
+      }
+    }
+  }
+}

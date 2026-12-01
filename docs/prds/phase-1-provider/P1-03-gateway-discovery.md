@@ -1,4 +1,4 @@
-# P1-03 — IBM gateway discovery (partly unblocked)
+# P1-03 — IBM gateway discovery (done)
 
 **Phase:** 1 · **Depends on:** P1-01 · **Size:** S
 
@@ -27,15 +27,17 @@ Writing the adapter (P1-04+).
 ## Design
 Output is an ADR (`docs/adr/0007-ibm-gateway-contract.md`) plus a filled-in `docs/05_MODEL_PROVIDER_LAYER.md` section. Unknowns are listed as open questions, not guessed. The ADR names which adapter family to build.
 
-## Tooling (prepared, not yet run)
-The probe script and its guide are ready: [gateway probe guide](../../gateway-probe.md). The tasks below stay unticked until the user has run it against the real gateway and the results are recorded in the ADR. The ADR number is 0007, because 0002 to 0006 are taken.
+## Result
+The user ran the probe ([gateway probe guide](../../gateway-probe.md)) on 2026-12-01. Findings and decisions are in [ADR-0007](../../adr/0007-ibm-gateway-contract.md) (the number is 0007, because 0002 to 0006 were taken). Fixtures are in `packages/model-providers/src/adapters/ibm-gateway/fixtures/`.
+
+Not done as written: no gateway documentation was supplied, so the "ask for docs" task was skipped, and the probe script replaced the manual `curl` requests.
 
 ## Tasks
-- [ ] Ask the user for any gateway docs, or the path of a working example request. The key stays in the user's `.env`.
-- [ ] Probe from the user's shell, with the key read from the environment: try the OpenAI-style (`/v1/chat/completions`, `/v1/models`) and Anthropic-style (`/v1/messages`) paths, and record which one answers. Ask the gateway for its model list if it offers one.
-- [ ] Make one manual request with `curl` (credentials from env, never pasted into files) to confirm text, then streaming, then a tool call.
-- [ ] Record request/response samples with secrets and personal data removed.
-- [ ] Decide the adapter family and update the open-decisions list.
+- [ ] ~~Ask the user for any gateway docs~~ Skipped: the probe answered the questions, and no docs were supplied. The gateway's retention policy is still unknown (ADR-0007 open questions).
+- [x] Probe from the user's shell, with the key read from the environment: try the OpenAI-style (`/v1/chat/completions`, `/v1/models`) and Anthropic-style (`/v1/messages`) paths, and record which one answers. Ask the gateway for its model list if it offers one.
+- [x] Confirm text, then streaming, then a tool call. Done by the probe script, which is safer than manual `curl` for the key.
+- [x] Record request/response samples with secrets and personal data removed.
+- [x] Decide the adapter family and update the open-decisions list.
 
 ## Acceptance criteria
 - ADR lists each of the items above as confirmed, or explicitly unknown with a plan.

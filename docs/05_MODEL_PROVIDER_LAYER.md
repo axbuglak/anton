@@ -100,7 +100,21 @@ The runtime must gracefully handle unsupported capabilities. It must not silentl
 
 ## 5.5 IBM gateway adapter
 
-The exact IBM product and endpoint contract are not yet confirmed. The coding agent must request or inspect:
+### 5.5.1 Verified contract (P1-03)
+
+Decisions and the full table of facts are in [ADR-0007](adr/0007-ibm-gateway-contract.md). Sanitized samples are in `packages/model-providers/src/adapters/ibm-gateway/fixtures/`. Summary:
+
+- The gateway is a LiteLLM proxy in front of AWS Bedrock. Base URL `https://api.servicesessentials.ibm.com/`, auth `Authorization: Bearer <key>`.
+- Model ID `claude-sonnet-5-5` (context 1,000,000 tokens, up to 128,000 output tokens).
+- **Adapter family: OpenAI Chat Completions** (`POST /v1/chat/completions`). Verified: text, streaming (SSE ending in `[DONE]`), tool calls and results, parallel tool calls, structured output through `response_format`, image input as base64 data URLs.
+- The Anthropic Messages path also works and stays unused. Forced `tool_choice` is rejected on this model.
+- Usage is in non-streaming replies. Cost comes from the `x-litellm-response-cost` header and is absent on streams. Stream usage is an open question for P1-05.
+- Errors: 401 for a bad key, 403 for a model the key cannot use, both mapped to `AuthError`. 429 and 5xx were not observed.
+- Unknowns (retention policy, rate limits, tool names with dots, nested schemas) are listed with a plan in the ADR.
+
+### 5.5.2 Original checklist
+
+The probe in [gateway-probe.md](gateway-probe.md) answered these questions, and the list is kept as the record of what had to be established. The coding agent had to request or inspect:
 - Gateway product name.
 - Base URL.
 - Authentication method and token lifecycle.

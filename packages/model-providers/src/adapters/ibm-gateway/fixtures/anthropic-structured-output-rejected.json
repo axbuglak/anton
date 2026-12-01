@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/messages",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 300,
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the capital of France? Answer with the required format."
+        }
+      ],
+      "tools": [
+        {
+          "name": "record_capital",
+          "description": "Records the capital city of a country.",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              }
+            },
+            "required": ["city", "country"],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "tool_choice": {
+        "type": "tool",
+        "name": "record_capital"
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-litellm-response-cost": "0",
+      "x-litellm-timeout": "600.0"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "invalid_request_error",
+        "message": "litellm.BadRequestError: BedrockException - {\"message\":\"tool_choice: type \\\"tool\\\" and \\\"any\\\" are not supported for this model.\"}\n\nLiteLLM: model group 'claude-sonnet-5-5' failed with the error above. No fallback was attempted."
+      }
+    }
+  }
+}

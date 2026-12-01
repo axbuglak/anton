@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/models"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "object": "list",
+      "data": [
+        {
+          "id": "claude-sonnet-5-5",
+          "object": "model",
+          "created": 1677610602,
+          "owned_by": "openai",
+          "mode": "chat",
+          "max_input_tokens": 1000000,
+          "max_output_tokens": 128000
+        }
+      ]
+    }
+  }
+}
