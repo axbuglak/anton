@@ -112,7 +112,29 @@ Decisions and the full table of facts are in [ADR-0007](adr/0007-ibm-gateway-con
 - Errors: 401 for a bad key, 403 for a model the key cannot use, both mapped to `AuthError`. 429 and 5xx were not observed.
 - Unknowns (retention policy, rate limits, tool names with dots, nested schemas) are listed with a plan in the ADR.
 
-### 5.5.2 Original checklist
+### 5.5.2 Adapter as built (P1-04)
+
+Decisions, the error table, the retry policy and the deferred items are in [ADR-0008](adr/0008-ibm-gateway-adapter-text-and-errors.md). Code lives in `packages/model-providers/src/adapters/ibm-gateway`, and the factory in `apps/server/src/providers`. The real gateway has not been called yet: everything is tested against a mock server that replays the P1-03 fixtures, and the first live call is the P1-07 smoke CLI.
+
+- **Scope:** non-streaming `generate()` for plain text. Streaming comes in P1-05, and tools and structured output in P1-06.
+- **Structure:** `IbmGatewayProvider` composes pure mappers (request, response, error), an injected `HttpClient` (the real one is `createFetchHttpClient` on global `fetch`) and `withRetry`. `createModelProvider` in `apps/server` picks the adapter by `MODEL_PROVIDER` and returns no provider when it is unset.
+- **Capabilities:** only `cancellation` is true, and `contextLength` is 1,000,000. Streaming, tool calling, parallel tool calls, structured output and image input are false even though the gateway supports them, because the adapter does not map them yet. A request that needs one is refused with `UnsupportedCapabilityError` before anything is sent.
+- **Errors:** 401 and 403 are `AuthError`, 400 and other 4xx are `InvalidRequestError`, 429 is `RateLimitError` (with `Retry-After` when it is delta-seconds), 408 and a client deadline are `TimeoutError`, 5xx and transport faults are `UnavailableError`, and a 3xx, a body that is not valid, or a body over 16 MiB is `MalformedResponseError`. Only 400, 401 and 403 were observed. The rest follow standard behavior. Upstream bodies never reach messages or causes.
+- **Retry:** only rate-limit and unavailable errors, 2 retries by default, exponential full jitter, never a timeout. A `Retry-After` above 10 s is not waited out.
+- **Redirects** are not followed, because the request carries the key.
+
+Configuration (all read by `apps/server` and validated at startup):
+
+| Variable                  | Rule                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `MODEL_PROVIDER`          | Optional. `ibm-gateway` selects the adapter. When set, the three below are required.   |
+| `IBM_GATEWAY_BASE_URL`    | https (plain http only for localhost). No credentials, query, fragment or `/v1` suffix. |
+| `IBM_GATEWAY_API_KEY`     | Printable ASCII, no spaces. Never logged.                                              |
+| `IBM_GATEWAY_MODEL`       | Required, for example `claude-sonnet-5-5`.                                             |
+| `IBM_GATEWAY_TIMEOUT_MS`  | 1 to 600000, default 60000. Total deadline of one attempt, including reading the body. |
+| `IBM_GATEWAY_MAX_RETRIES` | 0 to 5, default 2. Extra attempts after a rate-limit or unavailable error.             |
+
+### 5.5.3 Original checklist
 
 The probe in [gateway-probe.md](gateway-probe.md) answered these questions, and the list is kept as the record of what had to be established. The coding agent had to request or inspect:
 - Gateway product name.
@@ -143,9 +165,10 @@ IBM_GATEWAY_BASE_URL=
 IBM_GATEWAY_API_KEY=
 IBM_GATEWAY_MODEL=
 IBM_GATEWAY_TIMEOUT_MS=60000
+IBM_GATEWAY_MAX_RETRIES=2
 ```
 
-Do not commit real credentials. Do not print secrets during startup.
+The rules for each variable are in the table in section 5.5.2. Do not commit real credentials. Do not print secrets during startup.
 
 ## 5.7 Model selection
 
@@ -182,7 +205,7 @@ Decisions are in [ADR-0006](adr/0006-conformance-suite-and-fake-provider.md). Co
 
 **FakeProvider.** An in-memory `ModelProvider` driven by scripts. Queue one script per expected request with `enqueue`. A script is a list of stream events plus two timing steps, `delay` and `stall`. It refuses unsupported requests like a real adapter, ends a failed stream with an `error` event, turns a script with no terminal event into a `MalformedResponseError`, and builds `generate` from the same playback as `stream`. `requestTimeoutMs` simulates an adapter timeout. Phases 2 and 3 use it while the gateway is still unknown.
 
-**Suite.** `runProviderConformanceSuite(name, factory)` registers the 12 cases above under one `describe`. The factory receives a `ConformanceScenario` (what the simulated upstream replies, in order, and an optional request timeout) and returns `{ provider, dispose? }`. A case whose capability the provider does not declare is reported as skipped with the reason, for example `provider does not declare the streaming capability`. It is never passed silently.
+**Suite.** `runProviderConformanceSuite(name, factory)` registers the cases above under one `describe` (12 when P1-02 was written, 13 since P1-04). The factory receives a `ConformanceScenario` (what the simulated upstream replies, in order, and an optional request timeout) and returns `{ provider, dispose? }`. A case whose capability the provider does not declare is reported as skipped with the reason, for example `provider does not declare the streaming capability`. It is never passed silently.
 
 **Adding an adapter to the suite.**
 
@@ -193,6 +216,8 @@ Decisions are in [ADR-0006](adr/0006-conformance-suite-and-fake-provider.md). Co
 5. Make the adapter declare its capabilities honestly. Every `false` flag skips the matching cases, and the skip shows in the test output.
 
 The upstream error body in the `auth-failure` and `rate-limit` replies carries a canary string. An adapter that copies an upstream body into an error message fails the suite.
+
+**Changes in P1-04** ([ADR-0008](adr/0008-ibm-gateway-adapter-text-and-errors.md)). The suite now has 13 cases: the 12 above plus "refuses unsupported requests before sending", which checks that a capability reported as false is refused and nothing is sent. A scenario may set `expectRequest` to check what the provider sent, and a factory then returns `sentRequests` (the request facts the mock server received). A case may set `skipWhen` for a condition other than a capability. A mock server's `dispose` must call `closeAllConnections()`. `requestTimeoutMs` is the total deadline of one attempt. `FakeProvider.requests` lists only requests that passed the support check.
 
 ## 5.9 Privacy boundary
 

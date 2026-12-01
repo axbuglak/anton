@@ -119,6 +119,16 @@ describe("FakeProvider", () => {
     ).rejects.toBeInstanceOf(UnsupportedCapabilityError);
   });
 
+  it("does not record a request it refused as unsupported", async () => {
+    const provider = new FakeProvider({ capabilities: { structuredOutput: false } });
+
+    await expect(
+      provider.generate({ messages: request.messages, responseSchema: { type: "object" } }),
+    ).rejects.toBeInstanceOf(UnsupportedCapabilityError);
+
+    expect(provider.requests).toEqual([]);
+  });
+
   it("fails loudly when no script is left", async () => {
     await expect(new FakeProvider().generate(request)).rejects.toThrow(/no scripted answer/);
   });

@@ -1,7 +1,13 @@
 import { AuthError, RateLimitError } from "../contracts/index.js";
+import type { ModelRequest } from "../contracts/index.js";
 import { FakeProvider } from "../fake/fake-provider.js";
 import type { FakeProviderOptions, FakeScript } from "../fake/fake-provider.js";
-import type { ConformanceScenario, ProviderFactory, ScenarioReply } from "./scenarios.js";
+import type {
+  ConformanceScenario,
+  ProviderFactory,
+  RequestFacts,
+  ScenarioReply,
+} from "./scenarios.js";
 
 const TEXT_CHUNK_COUNT = 2;
 
@@ -70,7 +76,26 @@ export function createFakeProviderForScenario(
   return provider;
 }
 
+/** Reduces a request the fake received to the facts the conformance cases check. */
+export function factsOfRequest(request: ModelRequest): RequestFacts {
+  const userParts = request.messages.flatMap((message) =>
+    message.role === "user" ? message.content : [],
+  );
+  return {
+    userTexts: userParts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+    toolNames: (request.tools ?? []).map((tool) => tool.name),
+    toolResultIds: request.messages.flatMap((message) =>
+      message.role === "tool" ? [message.toolCallId] : [],
+    ),
+    hasResponseSchema: request.responseSchema !== undefined,
+    imageCount: userParts.filter((part) => part.type === "image").length,
+  };
+}
+
 /** A conformance factory for `FakeProvider`, with optional capability overrides. */
 export function fakeProviderFactory(options: FakeProviderOptions = {}): ProviderFactory {
-  return (scenario) => ({ provider: createFakeProviderForScenario(scenario, options) });
+  return (scenario) => {
+    const provider = createFakeProviderForScenario(scenario, options);
+    return { provider, sentRequests: () => provider.requests.map(factsOfRequest) };
+  };
 }

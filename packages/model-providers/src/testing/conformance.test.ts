@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { UnsupportedCapabilityError } from "../contracts/index.js";
 import type {
+  BooleanCapability,
   GenerateOptions,
   ModelProvider,
   ModelRequest,
@@ -7,13 +9,18 @@ import type {
   ModelStreamEvent,
 } from "../contracts/index.js";
 import { CONFORMANCE_CASES } from "./conformance-cases.js";
-import { createFakeProviderForScenario, fakeProviderFactory } from "./fake-provider-factory.js";
+import type { FakeProvider } from "../fake/fake-provider.js";
+import {
+  createFakeProviderForScenario,
+  factsOfRequest,
+  fakeProviderFactory,
+} from "./fake-provider-factory.js";
 import {
   runConformanceCase,
   runProviderConformanceSuite,
   skipReason,
 } from "./run-conformance-suite.js";
-import type { ConformanceScenario, ProviderFactory } from "./scenarios.js";
+import type { ConformanceScenario, ProviderFactory, RequestFacts } from "./scenarios.js";
 import { LEAK_CANARY } from "./scenarios.js";
 
 // The suite against the fake provider with every capability on. Anything skipped here is a bug.
@@ -37,10 +44,15 @@ runProviderConformanceSuite(
 /** Wraps the fake and lets a test break one behavior. Each subclass below breaks exactly one. */
 abstract class BrokenProvider implements ModelProvider {
   readonly id = "broken";
-  protected readonly inner: ModelProvider;
+  protected readonly inner: FakeProvider;
 
   constructor(scenario: ConformanceScenario) {
     this.inner = createFakeProviderForScenario(scenario);
+  }
+
+  /** What reached the wrapped fake, which stands in for the upstream. */
+  sentRequests(): RequestFacts[] {
+    return this.inner.requests.map(factsOfRequest);
   }
 
   getCapabilities() {
@@ -152,8 +164,71 @@ class ToolCallDroppingProvider extends BrokenProvider {
   }
 }
 
-function brokenFactory(create: (scenario: ConformanceScenario) => ModelProvider): ProviderFactory {
-  return (scenario) => ({ provider: create(scenario) });
+/** Changes the request on its way to the upstream, the way a buggy request mapper would. */
+class RequestRewritingProvider extends BrokenProvider {
+  constructor(
+    scenario: ConformanceScenario,
+    private readonly rewrite: (request: ModelRequest) => ModelRequest,
+  ) {
+    super(scenario);
+  }
+
+  override generate(request: ModelRequest, options?: GenerateOptions) {
+    return super.generate(this.rewrite(request), options);
+  }
+}
+
+const dropToolResults = (request: ModelRequest): ModelRequest => ({
+  ...request,
+  messages: request.messages.filter((message) => message.role !== "tool"),
+});
+const dropUserText = (request: ModelRequest): ModelRequest => ({
+  ...request,
+  messages: request.messages.map((message) =>
+    message.role === "user"
+      ? { ...message, content: message.content.filter((part) => part.type !== "text") }
+      : message,
+  ),
+});
+const dropResponseSchema = (request: ModelRequest): ModelRequest => ({
+  messages: request.messages,
+});
+const dropImages = (request: ModelRequest): ModelRequest => ({
+  ...request,
+  messages: request.messages.map((message) =>
+    message.role === "user"
+      ? { ...message, content: message.content.filter((part) => part.type !== "image") }
+      : message,
+  ),
+});
+
+/** Declares a capability as off but still sends the request that needs it. */
+class SendingDespiteCapabilityProvider extends BrokenProvider {
+  constructor(
+    scenario: ConformanceScenario,
+    protected readonly disabled: BooleanCapability,
+  ) {
+    super(scenario);
+  }
+
+  override async getCapabilities() {
+    return { ...(await super.getCapabilities()), [this.disabled]: false };
+  }
+}
+
+/** Refuses with the right error, but only after the request has already been sent. */
+class RefusingAfterSendingProvider extends SendingDespiteCapabilityProvider {
+  override async generate(request: ModelRequest, options?: GenerateOptions): Promise<never> {
+    await super.generate(request, options);
+    throw new UnsupportedCapabilityError(this.id, this.disabled);
+  }
+}
+
+function brokenFactory(create: (scenario: ConformanceScenario) => BrokenProvider): ProviderFactory {
+  return (scenario) => {
+    const provider = create(scenario);
+    return { provider, sentRequests: () => provider.sentRequests() };
+  };
 }
 
 function caseNamed(name: string) {
@@ -167,7 +242,7 @@ function caseNamed(name: string) {
 describe("the suite rejects a broken provider", () => {
   const expectations: ReadonlyArray<{
     readonly flaw: string;
-    readonly create: (scenario: ConformanceScenario) => ModelProvider;
+    readonly create: (scenario: ConformanceScenario) => BrokenProvider;
     readonly failingCases: readonly string[];
     /** The failure message must match, so a case cannot pass by failing for an unrelated reason. */
     readonly reason: RegExp;
@@ -220,6 +295,42 @@ describe("the suite rejects a broken provider", () => {
       failingCases: ["multiple tool calls"],
       reason: /deeply equal/,
     },
+    {
+      flaw: "drops the tool result from the request",
+      create: (scenario) => new RequestRewritingProvider(scenario, dropToolResults),
+      failingCases: ["tool call and tool result"],
+      reason: /the tool result must be sent back/,
+    },
+    {
+      flaw: "drops the user text from the request",
+      create: (scenario) => new RequestRewritingProvider(scenario, dropUserText),
+      failingCases: ["basic text"],
+      reason: /the user's text must reach the upstream/,
+    },
+    {
+      flaw: "drops the response schema from the request",
+      create: (scenario) => new RequestRewritingProvider(scenario, dropResponseSchema),
+      failingCases: ["structured output"],
+      reason: /the response schema must reach the upstream/,
+    },
+    {
+      flaw: "drops the image from the request",
+      create: (scenario) => new RequestRewritingProvider(scenario, dropImages),
+      failingCases: ["image input"],
+      reason: /the image must reach the upstream/,
+    },
+    {
+      flaw: "sends a request whose capability it declares as off",
+      create: (scenario) => new SendingDespiteCapabilityProvider(scenario, "toolCalling"),
+      failingCases: ["refuses unsupported"],
+      reason: /a request needing toolCalling must be refused/,
+    },
+    {
+      flaw: "refuses an unsupported request only after sending it",
+      create: (scenario) => new RefusingAfterSendingProvider(scenario, "structuredOutput"),
+      failingCases: ["refuses unsupported"],
+      reason: /a structuredOutput request must not be sent/,
+    },
   ];
 
   for (const { flaw, create, failingCases, reason } of expectations) {
@@ -235,7 +346,10 @@ describe("the suite rejects a broken provider", () => {
   }
 
   it("passes the same cases for the unbroken fake, so the failures above are the flaws", async () => {
-    for (const conformanceCase of CONFORMANCE_CASES) {
+    // The refusal case has nothing to check when every capability is on, so it is skipped here
+    // and covered by its own tests below.
+    const casesThatRun = CONFORMANCE_CASES.filter((candidate) => candidate.skipWhen === undefined);
+    for (const conformanceCase of casesThatRun) {
       await expect(runConformanceCase(fakeProviderFactory(), conformanceCase)).resolves.toEqual({
         status: "passed",
       });
@@ -244,9 +358,61 @@ describe("the suite rejects a broken provider", () => {
 });
 
 describe("capability-aware skipping", () => {
-  it("covers all twelve cases of spec 5.8 with distinct names", () => {
-    expect(CONFORMANCE_CASES).toHaveLength(12);
-    expect(new Set(CONFORMANCE_CASES.map((conformanceCase) => conformanceCase.name)).size).toBe(12);
+  it("covers the twelve cases of spec 5.8 plus the refusal case, with distinct names", () => {
+    const names = CONFORMANCE_CASES.map((conformanceCase) => conformanceCase.name);
+
+    expect(names).toHaveLength(13);
+    expect(new Set(names).size).toBe(13);
+    // Case 13 is an addition beyond spec 5.8 (ADR-0006).
+    expect(names[12]).toBe("refuses unsupported requests before sending");
+  });
+
+  it("skips the refusal case with a reason when no capability is off", async () => {
+    const outcome = await runConformanceCase(
+      fakeProviderFactory(),
+      caseNamed("refuses unsupported"),
+    );
+
+    expect(outcome).toEqual({
+      status: "skipped",
+      reason: expect.stringMatching(/nothing to refuse/) as string,
+    });
+  });
+
+  it("passes the refusal case for a provider that refuses each off capability before sending", async () => {
+    for (const capability of [
+      "streaming",
+      "toolCalling",
+      "structuredOutput",
+      "imageInput",
+    ] as const) {
+      await expect(
+        runConformanceCase(
+          fakeProviderFactory({ capabilities: { [capability]: false } }),
+          caseNamed("refuses unsupported"),
+        ),
+      ).resolves.toEqual({ status: "passed" });
+    }
+  });
+
+  it("fails a case that inspects requests when the provider cannot report them", async () => {
+    const withoutObserver: ProviderFactory = (scenario) => ({
+      provider: createFakeProviderForScenario(scenario),
+    });
+
+    await expect(runConformanceCase(withoutObserver, caseNamed("basic text"))).rejects.toThrow(
+      /reports none/,
+    );
+    await expect(
+      runConformanceCase(
+        (scenario) => ({
+          provider: createFakeProviderForScenario(scenario, {
+            capabilities: { imageInput: false },
+          }),
+        }),
+        caseNamed("refuses unsupported"),
+      ),
+    ).rejects.toThrow(/reports none/);
   });
 
   it("skips exactly the cases whose capability is missing, with a reason", async () => {

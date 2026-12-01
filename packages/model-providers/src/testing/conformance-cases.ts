@@ -8,6 +8,7 @@ import {
   MalformedResponseError,
   RateLimitError,
   TimeoutError,
+  UnsupportedCapabilityError,
 } from "../contracts/index.js";
 import type {
   BooleanCapability,
@@ -18,14 +19,23 @@ import type {
   ToolDefinition,
 } from "../contracts/index.js";
 import { LEAK_CANARY } from "./scenarios.js";
-import type { ConformanceScenario } from "./scenarios.js";
+import type { ConformanceScenario, RequestFacts } from "./scenarios.js";
+
+/** Reports the requests that reached the upstream. Throws when the provider cannot observe them. */
+export type SentRequests = () => RequestFacts[];
 
 export interface ConformanceCase {
   readonly name: string;
   /** The capability the provider must declare, or the case is skipped with a printed reason. */
   readonly requires?: BooleanCapability;
+  /** For a case that applies only to some capability sets. Returns the reason to skip, if any. */
+  readonly skipWhen?: (capabilities: ModelCapabilities) => string | undefined;
   readonly scenario: ConformanceScenario;
-  readonly verify: (provider: ModelProvider, capabilities: ModelCapabilities) => Promise<void>;
+  readonly verify: (
+    provider: ModelProvider,
+    capabilities: ModelCapabilities,
+    sentRequests: SentRequests,
+  ) => Promise<void>;
 }
 
 const STALL_TIMEOUT_MS = 50;
@@ -56,7 +66,11 @@ const SEARCH_CALL: ToolCall = {
 };
 const CLOCK_CALL: ToolCall = { id: "call_clock_1", name: CLOCK_TOOL.name, arguments: {} };
 
-const plainRequest: ModelRequest = { messages: [userMessage("What is the answer?")] };
+const PLAIN_QUESTION = "What is the answer?";
+const TOOL_QUESTION = "Find the project plan";
+const IMAGE_QUESTION = "What is in this picture?";
+
+const plainRequest: ModelRequest = { messages: [userMessage(PLAIN_QUESTION)] };
 
 function abortSoon(controller: AbortController): NodeJS.Timeout {
   return setTimeout(() => {
@@ -130,7 +144,12 @@ function expectNoLeak(error: Error): void {
 
 const basicText: ConformanceCase = {
   name: "basic text request",
-  scenario: { replies: [{ kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE }] },
+  scenario: {
+    replies: [{ kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE }],
+    expectRequest: (facts) => {
+      expect(facts.userTexts, "the user's text must reach the upstream").toContain(PLAIN_QUESTION);
+    },
+  },
   async verify(provider) {
     const response = await provider.generate(plainRequest);
 
@@ -161,10 +180,19 @@ const toolCallRoundTrip: ConformanceCase = {
       { kind: "tool-calls", toolCalls: [SEARCH_CALL], usage: ANSWER_USAGE },
       { kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE },
     ],
+    expectRequest: (facts, index) => {
+      expect(facts.toolNames, "tool definitions must be sent on every request").toEqual([
+        SEARCH_TOOL.name,
+      ]);
+      expect(
+        facts.toolResultIds,
+        index === 0 ? "the first request has no tool result" : "the tool result must be sent back",
+      ).toEqual(index === 0 ? [] : [SEARCH_CALL.id]);
+    },
   },
   async verify(provider) {
     const firstRequest: ModelRequest = {
-      messages: [userMessage("Find the project plan")],
+      messages: [userMessage(TOOL_QUESTION)],
       tools: [SEARCH_TOOL],
     };
     const first = await provider.generate(firstRequest);
@@ -211,7 +239,12 @@ const multipleToolCalls: ConformanceCase = {
 const structuredOutput: ConformanceCase = {
   name: "structured output",
   requires: "structuredOutput",
-  scenario: { replies: [{ kind: "text", text: STRUCTURED_TEXT, usage: ANSWER_USAGE }] },
+  scenario: {
+    replies: [{ kind: "text", text: STRUCTURED_TEXT, usage: ANSWER_USAGE }],
+    expectRequest: (facts) => {
+      expect(facts.hasResponseSchema, "the response schema must reach the upstream").toBe(true);
+    },
+  },
   async verify(provider) {
     const response = await provider.generate({
       messages: [userMessage("Describe Berlin")],
@@ -230,14 +263,19 @@ const structuredOutput: ConformanceCase = {
 const imageInput: ConformanceCase = {
   name: "image input",
   requires: "imageInput",
-  scenario: { replies: [{ kind: "text", text: "A cat on a sofa.", usage: ANSWER_USAGE }] },
+  scenario: {
+    replies: [{ kind: "text", text: "A cat on a sofa.", usage: ANSWER_USAGE }],
+    expectRequest: (facts) => {
+      expect(facts.imageCount, "the image must reach the upstream").toBe(1);
+    },
+  },
   async verify(provider) {
     const response = await provider.generate({
       messages: [
         {
           role: "user",
           content: [
-            { type: "text", text: "What is in this picture?" },
+            { type: "text", text: IMAGE_QUESTION },
             { type: "image", reference: "img_01", mediaType: "image/png" },
           ],
         },
@@ -403,7 +441,74 @@ const malformedResponse: ConformanceCase = {
   },
 };
 
-/** The twelve cases of spec §5.8, in the spec's order. */
+/**
+ * One request per capability, each needing only that capability. The provider must refuse it
+ * before sending, so a flag set to false is never silently ignored or faked.
+ */
+const UNSUPPORTED_REQUESTS: ReadonlyArray<{
+  readonly capability: BooleanCapability;
+  readonly send: (provider: ModelProvider) => Promise<unknown>;
+}> = [
+  {
+    capability: "streaming",
+    send: (provider) => collect(provider.stream(plainRequest)),
+  },
+  {
+    capability: "toolCalling",
+    send: (provider) => provider.generate({ ...plainRequest, tools: [SEARCH_TOOL] }),
+  },
+  {
+    capability: "structuredOutput",
+    send: (provider) => provider.generate({ ...plainRequest, responseSchema: { type: "object" } }),
+  },
+  {
+    capability: "imageInput",
+    send: (provider) =>
+      provider.generate({
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "image", reference: "img_01", mediaType: "image/png" }],
+          },
+        ],
+      }),
+  },
+];
+
+const refusesUnsupportedRequests: ConformanceCase = {
+  name: "refuses unsupported requests before sending",
+  skipWhen(capabilities) {
+    const allSupported = UNSUPPORTED_REQUESTS.every(({ capability }) => capabilities[capability]);
+    return allSupported
+      ? "provider declares every refusable capability, so nothing to refuse"
+      : undefined;
+  },
+  // Replies exist only so a provider that wrongly sends gets an answer and fails on the checks below.
+  scenario: {
+    replies: UNSUPPORTED_REQUESTS.map(() => ({
+      kind: "text" as const,
+      text: ANSWER_TEXT,
+      usage: ANSWER_USAGE,
+    })),
+  },
+  async verify(provider, capabilities, sentRequests) {
+    for (const { capability, send } of UNSUPPORTED_REQUESTS) {
+      if (capabilities[capability]) {
+        continue;
+      }
+      const sentBefore = sentRequests().length;
+      const failure = await rejectionOf(Promise.resolve().then(() => send(provider)));
+
+      expect(failure, `a request needing ${capability} must be refused`).toBeInstanceOf(
+        UnsupportedCapabilityError,
+      );
+      expect((failure as UnsupportedCapabilityError).capability).toBe(capability);
+      expect(sentRequests().length, `a ${capability} request must not be sent`).toBe(sentBefore);
+    }
+  },
+};
+
+/** The twelve cases of spec §5.8 in the spec's order, then the extra refusal case (ADR-0006). */
 export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
   basicText,
   streamingText,
@@ -417,4 +522,5 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
   usageNormalization,
   cancellation,
   malformedResponse,
+  refusesUnsupportedRequests,
 ];

@@ -26,18 +26,42 @@ export type ScenarioReply =
   /** The upstream starts a text answer and then stops, or sends something unparseable. */
   | { readonly kind: "malformed" };
 
+/**
+ * What one request carried to the upstream, reduced to the facts a case can check without knowing
+ * the wire format. An adapter derives it from the HTTP body its mock server received.
+ */
+export interface RequestFacts {
+  /** The text parts of user messages, in order. */
+  readonly userTexts: readonly string[];
+  readonly toolNames: readonly string[];
+  /** The `toolCallId` of every tool result message. */
+  readonly toolResultIds: readonly string[];
+  readonly hasResponseSchema: boolean;
+  readonly imageCount: number;
+}
+
 /** The upstream behavior one conformance case needs. */
 export interface ConformanceScenario {
   /** One reply per request the case sends, in order. */
   readonly replies: readonly ScenarioReply[];
   /** The provider must give up on a stalled request after this long. Only the timeout case sets it. */
   readonly requestTimeoutMs?: number;
+  /**
+   * Checks one request the provider sent, by position. Runs after the case's own verification, and
+   * fails when the provider cannot report its sent requests.
+   */
+  readonly expectRequest?: (facts: RequestFacts, index: number) => void;
 }
 
 /** A provider built for one scenario, plus the cleanup its test double needs (a mock server, say). */
 export interface ProviderUnderTest {
   readonly provider: ModelProvider;
   readonly dispose?: () => void | Promise<void>;
+  /**
+   * Every request that reached the upstream so far, in order. A request the provider refused
+   * before sending is not in the list. Optional, because a provider may not be able to observe it.
+   */
+  readonly sentRequests?: () => RequestFacts[];
 }
 
 /**

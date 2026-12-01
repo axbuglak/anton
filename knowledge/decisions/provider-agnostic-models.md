@@ -3,13 +3,13 @@ type: Decision
 title: Provider-agnostic model layer
 description: The runtime depends on a small ModelProvider contract; vendor shapes stay inside adapters.
 tags: [provider, adapter, contract]
-generated: { by: agent/mcp, at: "2026-12-01T19:30:21Z" }
+generated: { by: agent/mcp, at: "2026-12-01T23:28:31Z" }
 status: stable
 ---
 
 The agent core never imports IBM, Anthropic, OpenAI or any vendor SDK. It uses canonical types for messages, tool calls, tool results, usage, stream events and errors.
 
-Implemented in P1-01 and P1-02. Full records: `docs/adr/0005-provider-contract.md` and `docs/adr/0006-conformance-suite-and-fake-provider.md`. Documented in `docs/05_MODEL_PROVIDER_LAYER.md` sections 5.2.1 and 5.8.1.
+Implemented in P1-01, P1-02 and P1-04. Full records: `docs/adr/0005-provider-contract.md`, `docs/adr/0006-conformance-suite-and-fake-provider.md` and `docs/adr/0008-ibm-gateway-adapter-text-and-errors.md`. Documented in `docs/05_MODEL_PROVIDER_LAYER.md` sections 5.2.1, 5.5.2 and 5.8.1.
 
 ## Contract
 id, getCapabilities, generate, stream, optional cancel. Cancellation uses AbortSignal. Canonical message types live in `packages/domain` (no dependencies, no Zod). The contract, errors, capability guards and the Zod request schema live in `packages/model-providers/src/contracts`.
@@ -22,13 +22,18 @@ id, getCapabilities, generate, stream, optional cancel. Cancellation uses AbortS
 - No automatic multi-model routing in the first release. Make one provider reliable first.
 - Send only the context needed, support configurable redaction, and never log full prompts.
 
-## Fake provider and conformance suite (P1-02)
-- `FakeProvider` (`packages/model-providers/src/fake`, exported) is scripted per request with stream events plus `delay` and `stall` steps. It refuses unsupported requests, ends failures with an `error` event and builds `generate` from the same playback as `stream`. Phases 2 and 3 run against it while the gateway is unknown.
-- The suite (`src/testing`, not exported, excluded from the build because it imports Vitest) has the 12 cases of spec 5.8. `runProviderConformanceSuite(name, factory)` takes a factory from a scenario (the simulated upstream's replies) to a provider. A real adapter serves the same scenarios from an HTTP mock server.
+## Fake provider and conformance suite (P1-02, extended in P1-04)
+- `FakeProvider` (`packages/model-providers/src/fake`, exported) is scripted per request with stream events plus `delay` and `stall` steps. It refuses unsupported requests, ends failures with an `error` event and builds `generate` from the same playback as `stream`. Since P1-04 its `requests` list holds only requests that passed the support check. Phases 2 and 3 run against it while the gateway is unknown.
+- The suite (`src/testing`, not exported, excluded from the build because it imports Vitest) has 13 cases: the 12 of spec 5.8 plus "refuses unsupported requests before sending". `runProviderConformanceSuite(name, factory)` takes a factory from a scenario (the simulated upstream's replies) to a provider. A real adapter serves the same scenarios from an HTTP mock server.
+- A scenario may set `expectRequest` to check what the provider sent, and the factory then returns `sentRequests`. A case may set `skipWhen`. A mock server's `dispose` must call `closeAllConnections()`. `requestTimeoutMs` means the total deadline of one attempt.
 - A case whose capability is not declared is skipped with a printed reason, never passed silently.
 - Auth and rate-limit scenarios plant a canary string in the upstream body. An adapter that copies an upstream body into an error message fails the suite.
 - Negative tests run the cases against deliberately broken providers (swallows errors, silent stream end, leaks the body, drops usage, ignores the abort signal, drops a tool call) and match the failure reason.
 - Mock gateway runs in CI. Live gateway tests are opt-in with ANTON_LIVE_TESTS=1.
+- Still open from ADR-0006: split the malformed reply into truncated and garbage once real gateway behavior is observed, Retry-After format, and the report of a skipped streaming half (revisit in P1-05).
+
+## First real adapter (P1-04)
+`IbmGatewayProvider` passes the suite against a mock gateway. Five cases are skipped on purpose because the adapter reports streaming, tools, structured output and image input as false until they are mapped (P1-05, P1-06). See `decisions/gateway-adapter-text-and-errors`.
 
 ## Workspace resolution
 Package `exports.types` point at `src/index.ts` and Vitest aliases `@anton/*` to source, so packages import each other with no prior build. `main` still points at `dist`.
@@ -36,3 +41,4 @@ Package `exports.types` point at `src/index.ts` and Vitest aliases `@anton/*` to
 # Related Concepts
 - [IBM gateway (first model route)](../facts/ibm-gateway.md): first adapter targets this gateway
 - [Gateway adapter family: OpenAI Chat Completions](gateway-adapter-family.md): First adapter: OpenAI Chat Completions against the IBM gateway
+- [IBM gateway adapter: text and errors (P1-04)](gateway-adapter-text-and-errors.md): The built adapter: errors, retry, config and security decisions

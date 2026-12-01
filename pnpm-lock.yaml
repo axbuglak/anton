@@ -224,6 +224,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@anton/model-providers':
+        specifier: workspace:*
+        version: link:../../packages/model-providers
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
