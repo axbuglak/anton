@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: claude-code/sonnet-5-5, at: "2026-11-26T23:05:45Z" }
+generated: { by: agent/mcp, at: "2026-12-01T23:28:39Z" }
 status: stable
 ---
 
@@ -18,11 +18,11 @@ Index: docs/prds/README.md. Architecture: docs/prds/00-target-architecture.md. W
 - Semantic search (P4-11) is measure-first.
 
 ## Needed from the user
-Gateway probe (P1-03), OBSIDIAN_VAULT_PATH and private folders to exclude (P4-01), a Brave API key (P4-10), voice sample recordings (P8-03).
+OBSIDIAN_VAULT_PATH and private folders to exclude (P4-01), a Brave API key (P4-10), voice sample recordings (P8-03). The gateway probe (P1-03) is done. The real gateway key is needed again for the first live call in P1-07.
 
 ## Status
-Planning complete, nothing implemented yet. Start at P0-01.
+Phase 0 (P0-01 to P0-04) is done. In Phase 1, P1-01 to P1-04 are done: contract, fake provider with conformance suite, gateway discovery, and the gateway adapter for text and errors (mock gateway only, no live call yet). Next: P1-05 streaming and cancellation.
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release
-- [IBM gateway (first model route)](../facts/ibm-gateway.md): P1-03 gateway probe is an open dependency
+- [IBM gateway (first model route)](../facts/ibm-gateway.md): gateway facts verified by the P1-03 probe

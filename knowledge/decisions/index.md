@@ -10,3 +10,4 @@
 * [Server skeleton, request IDs and error shape](server-skeleton.md) - Fastify app built by buildApp(deps) with a thin health route, safe request IDs, one JSON error shape, and graceful shutdown wired in main.ts.
 * [Specification split into docs/](docs-split.md) - SPECIFICATION.md was split into docs/00_README.md and docs/01..20; docs/ is canonical and edited directly, and pnpm docs:check guards file presence, the ADR index and links.
 * [Gateway adapter family: OpenAI Chat Completions](gateway-adapter-family.md) - One adapter on the OpenAI Chat Completions protocol serves the IBM gateway, because it verified every capability.
+* [IBM gateway adapter: text and errors (P1-04)](gateway-adapter-text-and-errors.md) - The IBM adapter is a pure-mapper Adapter with an injected HttpClient, bounded retry that never retries timeouts, capabilities reported false until mapped, and no upstream body in any error.

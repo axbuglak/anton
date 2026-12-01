@@ -23,8 +23,7 @@ describe("loadConfig", () => {
     expect(config.environment).toBe("development");
     expect(config.server).toEqual({ host: "127.0.0.1", port: 3000 });
     expect(config.logging.level).toBe("info");
-    expect(config.gateway.timeoutMs).toBe(60_000);
-    expect(config.gateway.apiKey).toBeUndefined();
+    expect(config.gateway).toEqual({ provider: undefined, timeoutMs: 60_000, maxRetries: 2 });
   });
 
   it("binds to loopback by default", () => {
@@ -42,6 +41,7 @@ describe("loadConfig", () => {
       IBM_GATEWAY_API_KEY: FAKE_SECRET,
       IBM_GATEWAY_MODEL: "some-model",
       IBM_GATEWAY_TIMEOUT_MS: "5000",
+      IBM_GATEWAY_MAX_RETRIES: "4",
     });
 
     expect(config.environment).toBe("production");
@@ -53,6 +53,7 @@ describe("loadConfig", () => {
       apiKey: FAKE_SECRET,
       model: "some-model",
       timeoutMs: 5000,
+      maxRetries: 4,
     });
   });
 
@@ -60,7 +61,6 @@ describe("loadConfig", () => {
     const config = loadConfig({ ANTON_PORT: "", IBM_GATEWAY_API_KEY: "  ", MODEL_PROVIDER: "" });
 
     expect(config.server.port).toBe(3000);
-    expect(config.gateway.apiKey).toBeUndefined();
     expect(config.gateway.provider).toBeUndefined();
   });
 
@@ -104,5 +104,107 @@ describe("loadConfig", () => {
     const output = `${error.message}\n${JSON.stringify(error.issues)}`;
     expect(output).not.toContain(FAKE_SECRET);
     expect(output).not.toContain("abc");
+  });
+
+  describe("model gateway", () => {
+    const completeGatewayEnv = {
+      MODEL_PROVIDER: "ibm-gateway",
+      IBM_GATEWAY_BASE_URL: "https://gateway.example.test/",
+      IBM_GATEWAY_API_KEY: FAKE_SECRET,
+      IBM_GATEWAY_MODEL: "some-model",
+    };
+
+    it("names every missing variable when a provider is selected, without echoing values", () => {
+      const error = captureConfigError({
+        MODEL_PROVIDER: "ibm-gateway",
+        IBM_GATEWAY_MODEL: FAKE_SECRET,
+      });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual([
+        "IBM_GATEWAY_BASE_URL",
+        "IBM_GATEWAY_API_KEY",
+      ]);
+      expect(error.message).not.toContain(FAKE_SECRET);
+    });
+
+    it("does not require gateway settings when no provider is selected", () => {
+      expect(() => loadConfig({ IBM_GATEWAY_MODEL: "some-model" })).not.toThrow();
+    });
+
+    it("rejects an unknown provider name", () => {
+      const error = captureConfigError({ MODEL_PROVIDER: "other" });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["MODEL_PROVIDER"]);
+    });
+
+    it.each(["http://gateway.example.test/", `http://${FAKE_SECRET}.example.test/`])(
+      "rejects plain http on a non-loopback host: %s",
+      (baseUrl) => {
+        const error = captureConfigError({ ...completeGatewayEnv, IBM_GATEWAY_BASE_URL: baseUrl });
+
+        expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_BASE_URL"]);
+        expect(error.message).not.toContain("example.test");
+      },
+    );
+
+    it.each(["http://localhost:4000/", "http://127.0.0.1:4000/", "http://[::1]:4000/"])(
+      "allows plain http on loopback: %s",
+      (baseUrl) => {
+        const config = loadConfig({ ...completeGatewayEnv, IBM_GATEWAY_BASE_URL: baseUrl });
+
+        expect(config.gateway.provider).toBe("ibm-gateway");
+      },
+    );
+
+    it.each(["ftp://gateway.example.test/", "not a url"])("rejects the URL %s", (baseUrl) => {
+      const error = captureConfigError({ ...completeGatewayEnv, IBM_GATEWAY_BASE_URL: baseUrl });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_BASE_URL"]);
+    });
+
+    const CANARY = "canary-pw-5b2e";
+
+    it.each([
+      `https://user:${CANARY}@gateway.example.test/`,
+      `https://${CANARY}@gateway.example.test/`,
+      `https://gateway.example.test/?token=${CANARY}`,
+      `https://gateway.example.test/#${CANARY}`,
+      "https://gateway.example.test/v1",
+      "https://gateway.example.test/v1/",
+    ])("rejects a base URL with credentials, query, fragment or a /v1 suffix: %#", (baseUrl) => {
+      const error = captureConfigError({ ...completeGatewayEnv, IBM_GATEWAY_BASE_URL: baseUrl });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_BASE_URL"]);
+      expect(error.message).not.toContain(CANARY);
+      expect(error.message).not.toContain("example.test");
+    });
+
+    it.each([`key-${CANARY}\nmore`, `key ${CANARY}`, `kéy-${CANARY}`])(
+      "rejects an API key that is not printable ASCII without echoing it: %#",
+      (apiKey) => {
+        const error = captureConfigError({ ...completeGatewayEnv, IBM_GATEWAY_API_KEY: apiKey });
+
+        expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_API_KEY"]);
+        expect(error.message).not.toContain(CANARY);
+      },
+    );
+
+    it.each(["abc", "0", "-5", "1.5", "600001"])("rejects IBM_GATEWAY_TIMEOUT_MS=%s", (value) => {
+      const error = captureConfigError({ ...completeGatewayEnv, IBM_GATEWAY_TIMEOUT_MS: value });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_TIMEOUT_MS"]);
+    });
+
+    it.each(["abc", "6", "-1", "1.5"])("rejects IBM_GATEWAY_MAX_RETRIES=%s", (value) => {
+      const error = captureConfigError({ ...completeGatewayEnv, IBM_GATEWAY_MAX_RETRIES: value });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_MAX_RETRIES"]);
+    });
+
+    it("allows retries to be switched off", () => {
+      const config = loadConfig({ ...completeGatewayEnv, IBM_GATEWAY_MAX_RETRIES: "0" });
+
+      expect(config.gateway.maxRetries).toBe(0);
+    });
   });
 });

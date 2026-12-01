@@ -4,6 +4,29 @@ export type Environment = (typeof ENVIRONMENTS)[number];
 export const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
+export const MODEL_PROVIDER_NAMES = ["ibm-gateway"] as const;
+export type ModelProviderName = (typeof MODEL_PROVIDER_NAMES)[number];
+
+interface GatewayTuning {
+  readonly timeoutMs: number;
+  readonly maxRetries: number;
+}
+
+/** No provider selected: the server runs without a model. */
+export interface NoGatewayConfig extends GatewayTuning {
+  readonly provider: undefined;
+}
+
+export interface IbmGatewayEnvConfig extends GatewayTuning {
+  readonly provider: "ibm-gateway";
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  readonly model: string;
+}
+
+/** Discriminated by `provider`, so a selected provider always has its required settings. */
+export type GatewayConfig = NoGatewayConfig | IbmGatewayEnvConfig;
+
 /**
  * Validated, immutable configuration. Built once at startup by `loadConfig` and passed down
  * by the composition root. Modules never read `process.env` themselves.
@@ -19,12 +42,5 @@ export interface AppConfig {
   readonly logging: {
     readonly level: LogLevel;
   };
-  /** Model gateway settings. All optional until the gateway adapter exists (P1-04). */
-  readonly gateway: {
-    readonly provider: string | undefined;
-    readonly baseUrl: string | undefined;
-    readonly apiKey: string | undefined;
-    readonly model: string | undefined;
-    readonly timeoutMs: number;
-  };
+  readonly gateway: GatewayConfig;
 }

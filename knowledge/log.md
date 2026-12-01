@@ -1,4 +1,12 @@
 ## 2026-12-01
+* **Update** [2026-12-01T23:28:39Z]: Updated concept `plan/prd-roadmap.md`. — Refresh status after P1-04
+* **Update** [2026-12-01T23:28:31Z]: Updated concept `decisions/gateway-adapter-family.md`. — Point to the P1-04 implementation decision
+* **Update** [2026-12-01T23:28:31Z]: Updated concept `facts/ibm-gateway.md`. — Note P1-04 adapter status and unobserved errors
+* **Update** [2026-12-01T23:28:31Z]: Updated concept `decisions/provider-agnostic-models.md`. — Conformance suite changes and first real adapter (P1-04, ADR-0008)
+* **Relate** [2026-12-01T23:28:10Z]: Linked `decisions/gateway-adapter-text-and-errors.md` to `facts/ibm-gateway.md` (Maps the observed gateway facts and marks which error statuses are still unobserved).
+* **Relate** [2026-12-01T23:28:10Z]: Linked `decisions/gateway-adapter-text-and-errors.md` to `decisions/provider-agnostic-models.md` (First real adapter run through the ADR-0006 conformance suite, which it extended).
+* **Relate** [2026-12-01T23:28:09Z]: Linked `decisions/gateway-adapter-text-and-errors.md` to `decisions/gateway-adapter-family.md` (Implements the adapter family chosen in ADR-0007 for text and errors).
+* **Creation** [2026-12-01T23:28:02Z]: Documented concept `decisions/gateway-adapter-text-and-errors.md` (IBM gateway adapter: text and errors (P1-04)). — Record ADR-0008 (P1-04 adapter decisions)
 * **Relate** [2026-12-01T19:30:21Z]: Linked `decisions/provider-agnostic-models.md` to `decisions/gateway-adapter-family.md` (First adapter: OpenAI Chat Completions against the IBM gateway).
 * **Relate** [2026-12-01T19:30:21Z]: Linked `decisions/gateway-adapter-family.md` to `decisions/provider-agnostic-models.md` (The adapter implements the provider contract and passes the conformance suite).
 * **Relate** [2026-12-01T19:30:21Z]: Linked `decisions/gateway-adapter-family.md` to `facts/ibm-gateway.md` (The verified gateway facts this decision rests on).

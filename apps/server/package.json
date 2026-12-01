@@ -8,6 +8,7 @@
     "start": "node --env-file-if-exists=../../.env dist/main.js"
   },
   "dependencies": {
+    "@anton/model-providers": "workspace:*",
     "fastify": "^5.12.8",
     "pino": "^10.4.0",
     "zod": "^4.6.7"

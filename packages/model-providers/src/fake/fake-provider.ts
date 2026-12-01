@@ -85,7 +85,10 @@ export class FakeProvider implements ModelProvider {
     return this;
   }
 
-  /** Every request received so far, in order, including ones refused as unsupported. */
+  /**
+   * Every request accepted so far, in order. A request refused as unsupported is not listed,
+   * because a real adapter refuses before anything is sent and the conformance suite relies on it.
+   */
   get requests(): readonly ModelRequest[] {
     return this.#requests;
   }
@@ -139,8 +142,8 @@ export class FakeProvider implements ModelProvider {
     mode: RequestMode,
     options: GenerateOptions,
   ): AsyncGenerator<ModelStreamEvent> {
-    this.#requests.push(request);
     assertRequestSupported(this.id, this.#capabilities, request, mode);
+    this.#requests.push(request);
     const script = this.#scripts.shift();
     if (script === undefined) {
       throw new Error(`FakeProvider "${this.id}" has no scripted answer left for this request`);

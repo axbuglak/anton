@@ -4,7 +4,7 @@
     "outDir": "dist",
     "emitDeclarationOnly": false
   },
-  "exclude": ["src/**/*.test.ts", "src/testing"],
+  "exclude": ["src/**/*.test.ts", "src/testing", "src/adapters/**/testing"],
   "references": [
     {
       "path": "../domain/tsconfig.build.json"
