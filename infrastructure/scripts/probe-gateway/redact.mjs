@@ -7,7 +7,7 @@ const MAX_INLINE_STRING_LENGTH = 200;
 
 // Model names are long but harmless, and the ADR needs them verbatim.
 const MODEL_NAME_HINT = /claude|sonnet|haiku|opus|model/i;
-const SENSITIVE_HEADER_NAME = /cookie|token|secret|api-key|apikey|authorization/i;
+const SENSITIVE_HEADER_NAME = /cookie|token|secret|api-key|apikey|authorization|spend/i;
 
 const BEARER_TOKEN = /Bearer\s+[^\s"',;]+/gi;
 const EMAIL_ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;

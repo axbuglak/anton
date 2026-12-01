@@ -3,7 +3,7 @@ type: Decision
 title: Provider-agnostic model layer
 description: The runtime depends on a small ModelProvider contract; vendor shapes stay inside adapters.
 tags: [provider, adapter, contract]
-generated: { by: agent/mcp, at: "2026-11-30T22:10:39Z" }
+generated: { by: agent/mcp, at: "2026-12-01T19:30:21Z" }
 status: stable
 ---
 
@@ -35,3 +35,4 @@ Package `exports.types` point at `src/index.ts` and Vitest aliases `@anton/*` to
 
 # Related Concepts
 - [IBM gateway (first model route)](../facts/ibm-gateway.md): first adapter targets this gateway
+- [Gateway adapter family: OpenAI Chat Completions](gateway-adapter-family.md): First adapter: OpenAI Chat Completions against the IBM gateway

@@ -56,6 +56,7 @@ describe("createRedactor", () => {
       "set-cookie": "session=abc",
       authorization: "Bearer x",
       "x-api-key": "k",
+      "x-litellm-key-spend": "97.8",
       "retry-after": "2",
       "content-type": "application/json",
     });

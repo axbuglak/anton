@@ -18,7 +18,6 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 
 | PRD | Needs |
 |---|---|
-| P1-03 | Known: base URL and bearer auth with a static key (in the user's `.env`). Still to probe: protocol family, model ID, streaming and tool-call support |
 | P4-01 | Only the vault path. Folder policy is decided: read all except excluded folders, write only to `Anton/` |
 | P4-10 | A Brave Search API key. Provider is decided: Brave (not Google) |
 | P8-03 | Sample recordings. Languages are decided: German, English, Russian, Ukrainian |
@@ -36,7 +35,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 |---|---|---|
 | [P1-01](phase-1-provider/P1-01-provider-contract-and-canonical-types.md) | Provider contract and canonical types | M |
 | [P1-02](phase-1-provider/P1-02-fake-provider-and-conformance-suite.md) | Fake provider and conformance suite | M |
-| [P1-03](phase-1-provider/P1-03-gateway-discovery.md) | IBM gateway discovery (blocked on user) | S |
+| [P1-03](phase-1-provider/P1-03-gateway-discovery.md) | IBM gateway discovery (done) | S |
 | [P1-04](phase-1-provider/P1-04-gateway-adapter-text-and-errors.md) | Gateway adapter: text and errors | M |
 | [P1-05](phase-1-provider/P1-05-gateway-streaming-and-cancellation.md) | Gateway adapter: streaming and cancellation | M |
 | [P1-06](phase-1-provider/P1-06-gateway-tool-calling-and-usage.md) | Gateway adapter: tool calling and usage | M |
@@ -156,6 +155,6 @@ P0 ──► P1 (provider) ──► P2 (chat) ──► P3 (agent+tools) ──
 ```
 
 Notes:
-- P2 and P3 can run against the fake provider (P1-02) while P1-03 is still blocked on the gateway details.
+- P2 and P3 can run against the fake provider (P1-02), which does not need the gateway.
 - P4 note **creation** (P4-06) is only medium-risk-safe once P5 exists; until then it is restricted to a configured folder and flagged for approval in P5-01.
 - P5-06 (auth) is mandatory before any non-localhost access (P9, P10-04).

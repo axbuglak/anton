@@ -1,3 +1,10 @@
+## 2026-12-01
+* **Relate** [2026-12-01T19:30:21Z]: Linked `decisions/provider-agnostic-models.md` to `decisions/gateway-adapter-family.md` (First adapter: OpenAI Chat Completions against the IBM gateway).
+* **Relate** [2026-12-01T19:30:21Z]: Linked `decisions/gateway-adapter-family.md` to `decisions/provider-agnostic-models.md` (The adapter implements the provider contract and passes the conformance suite).
+* **Relate** [2026-12-01T19:30:21Z]: Linked `decisions/gateway-adapter-family.md` to `facts/ibm-gateway.md` (The verified gateway facts this decision rests on).
+* **Creation** [2026-12-01T19:30:14Z]: Documented concept `decisions/gateway-adapter-family.md` (Gateway adapter family: OpenAI Chat Completions). — P1-03: adapter family decided (ADR-0007)
+* **Update** [2026-12-01T19:30:14Z]: Updated concept `facts/ibm-gateway.md`. — P1-03: probe run, contract verified (ADR-0007)
+
 ## 2026-11-30
 * **Update** [2026-11-30T22:29:50Z]: Updated concept `facts/ibm-gateway.md`. — P1-03: probe script and guide prepared, not yet run
 * **Update** [2026-11-30T22:10:39Z]: Updated concept `decisions/provider-agnostic-models.md`. — P1-02: fake provider and conformance suite implemented (ADR-0006)

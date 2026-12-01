@@ -20,17 +20,19 @@ This document distinguishes confirmed decisions from items that require verifica
 ## 17.2 Blocking or important questions
 
 ### IBM gateway
-- Exact IBM product name?
-- Base URL and protocol?
-- Authentication format?
-- Model ID for Claude Sonnet?
-- Streaming support?
-- Tool calling support?
-- Structured output support?
-- Image support?
-- Rate limits and usage response?
 
-This is the most important immediate clarification.
+Answered by the probe on 2026-12-01. See [ADR-0007](adr/0007-ibm-gateway-contract.md).
+- Product: a LiteLLM proxy in front of AWS Bedrock. The IBM product name is not shown by the gateway and is not needed.
+- Base URL and protocol: `https://api.servicesessentials.ibm.com/`, OpenAI Chat Completions (`/v1/chat/completions`). The Anthropic Messages path also works.
+- Authentication: `Authorization: Bearer <key>`, key starts with `sk-`.
+- Model ID for Claude Sonnet: `claude-sonnet-5-5`.
+- Streaming, tool calling, parallel tool calls, structured output, image input: all verified on the OpenAI-style path.
+
+Still open (plan in the ADR):
+- Rate limits, `retry-after` format and the key's budget.
+- Usage in streams.
+- Data retention and processing policy.
+- Tool names with dots, and structured output on nested schemas.
 
 ### Authentication and access
 - Will the first web UI be strictly localhost-only?
@@ -61,8 +63,8 @@ This is the most important immediate clarification.
 
 ## 17.3 Validation tasks
 
-- Verify the IBM gateway's official API contract.
-- Test Claude Sonnet tool calling and streaming through the gateway.
+- ~~Verify the IBM gateway's official API contract.~~ Done by probe, ADR-0007. No official documentation was supplied.
+- ~~Test Claude Sonnet tool calling and streaming through the gateway.~~ Done by probe, ADR-0007. Dotted tool names and stream usage are still to verify (P1-05, P1-06).
 - Benchmark SQLite FTS5 and selected Node binding on macOS and Linux.
 - Test Obsidian file access and file watcher behavior.
 - Evaluate multilingual local embeddings on representative notes.

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the capital of France? Answer with the required format."
+        }
+      ],
+      "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+          "name": "record_capital",
+          "strict": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              }
+            },
+            "required": ["city", "country"],
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-litellm-model-name": "global.anthropic.claude-sonnet-5-5",
+      "x-litellm-response-cost": "0.00152"
+    },
+    "body": {
+      "id": "chatcmpl-fixture",
+      "created": 1796152770,
+      "model": "claude-sonnet-5-5",
+      "object": "chat.completion",
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "message": {
+            "content": "{\"city\": \"Paris\", \"country\": \"France\"}",
+            "role": "assistant"
+          }
+        }
+      ],
+      "usage": {
+        "completion_tokens": 73,
+        "prompt_tokens": 395,
+        "total_tokens": 468,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "text_tokens": 73
+        },
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "text_tokens": 395,
+          "cache_write_tokens": 0,
+          "cache_creation_tokens": 0
+        },
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+      }
+    }
+  }
+}
