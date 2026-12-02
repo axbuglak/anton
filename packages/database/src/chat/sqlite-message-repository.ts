@@ -61,6 +61,10 @@ export function createSqliteMessageRepository(
      WHERE id = ? AND status = ?`,
   );
 
+  const failStreaming = db.prepare(
+    "UPDATE messages SET status = 'failed' WHERE status = 'streaming'",
+  );
+
   function assertConversationExists(conversationId: string): void {
     if (conversationExists.get(conversationId) === undefined) {
       throw new RepositoryError("conversation_not_found", conversationId);
@@ -159,5 +163,11 @@ export function createSqliteMessageRepository(
     });
   }
 
-  return { append, list, listRecent, transitionStatus };
+  // One statement is atomic on its own, so no `withTransaction`. `updated_at` stays
+  // untouched on purpose: recovery is housekeeping, not message activity.
+  function failInterruptedStreaming(): number {
+    return Number(failStreaming.run().changes);
+  }
+
+  return { append, list, listRecent, transitionStatus, failInterruptedStreaming };
 }

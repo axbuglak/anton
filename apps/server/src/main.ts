@@ -1,11 +1,14 @@
 // Composition root: the only place that wires concrete implementations together.
 import { basename } from "node:path";
 import { DatabaseError } from "@anton/database";
+import { createChatServices } from "./application/index.js";
+import type { ChatServices } from "./application/index.js";
 import { buildApp } from "./app/build-app.js";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
+import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
 import { createLogger, createPinoLogger } from "./logging/create-logger.js";
 import { createModelProvider } from "./providers/create-model-provider.js";
@@ -22,7 +25,7 @@ async function main(): Promise<void> {
   const loggerOptions = { level: config.logging.level, secretValues };
   const logger = createLogger(loggerOptions);
 
-  // Nothing consumes the provider yet (P1-07 and Phase 2 will).
+  // Only the chat services consume the provider. Without a gateway they build no chat service.
   const modelProvider = createModelProvider(config.gateway, {
     onCall: createProviderCallLogger(logger),
   });
@@ -33,8 +36,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // Nothing consumes the database yet (P2-02 adds repositories). Migrations run before listen,
-  // so a failure stops the server before it accepts a request.
+  // Migrations run before listen, so a failure stops the server before it accepts a request.
   const { database, result: migration } = startDatabase({ path: config.database.path });
   logger.info(
     {
@@ -46,14 +48,18 @@ async function main(): Promise<void> {
     "database ready",
   );
 
+  let services: ChatServices | undefined;
   try {
+    // Recovers interrupted messages here, before the server listens.
+    services = createChatServices({ database, provider: modelProvider, logger });
+    // P2-05 passes `services` to buildApp, which registers the chat routes.
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptions),
       version: readPackageVersion(),
       now: () => Date.now(),
     });
     installShutdownHandlers({
-      server: createShutdownCloser(app, database),
+      server: createShutdownCloser(createServicesCloser(app, services), database),
       logger,
       signals: process,
       exit: (code) => process.exit(code),
@@ -62,8 +68,12 @@ async function main(): Promise<void> {
     await app.listen({ host: config.server.host, port: config.server.port });
   } catch (error) {
     // Start-up failed after the database opened: release it so the SQLite file is not left locked.
-    if (database.isOpen) {
-      database.close();
+    try {
+      await services?.shutdown();
+    } finally {
+      if (database.isOpen) {
+        database.close();
+      }
     }
     throw error;
   }

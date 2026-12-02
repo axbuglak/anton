@@ -3,11 +3,11 @@ type: Decision
 title: Event contract and SSE transport (P2-03)
 description: "Typed run events with per-run gap-free seq, an in-memory bus with bounded replay and lazy eviction, and an SSE transport with Last-Event-ID resume, backpressure and capacity limits; types in domain, schemas in shared, bus and transport in apps/server."
 tags: [events, sse, event-bus, streaming, p2-03, security, limits]
-generated: { by: agent/mcp, at: "2026-12-02T05:47:31Z" }
+generated: { by: agent/mcp, at: "2026-12-02T16:38:23Z" }
 status: stable
 ---
 
-Full record: docs/adr/0014-event-contract-and-sse-transport.md. Code: packages/domain/src/events.ts and event-bus.ts (types, port, EventBusError), packages/shared/src/events (Zod schemas, limits, RUN_ERROR_CODES, safeRunError, parse functions, terminal helpers), apps/server/src/events (in-memory bus, limits), apps/server/src/sse (formatter, writer, streamRunEvents, registry, shutdown hook). No route and no main.ts wiring yet (P2-05).
+Full record: docs/adr/0014-event-contract-and-sse-transport.md. Code: packages/domain/src/events.ts and event-bus.ts (types, port, EventBusError), packages/shared/src/events (Zod schemas, limits, RUN_ERROR_CODES, safeRunError, parse functions, terminal helpers), apps/server/src/events (in-memory bus, limits), apps/server/src/sse (formatter, writer, streamRunEvents, registry, shutdown hook). The bus is created by createChatServices in main.ts since P2-04, but there is no route and no SSE registry wiring yet (P2-05).
 
 ## Decisions
 - Placement: event types and the EventBus port in domain (agent-runtime imports only domain). Schemas, limits, safe messages and parse functions in shared (web imports no server code). Bus and SSE in apps/server. Compile-time pins keep schema and domain types mutually assignable. RunUsage has `costUsd?: number | undefined` because Zod infers optional keys that way.
@@ -17,17 +17,18 @@ Full record: docs/adr/0014-event-contract-and-sse-transport.md. Code: packages/d
 - Bus: synchronous delivery with a per-run drain loop for re-entrancy. subscribe returns subscribed (replay, runEnded, subscription), unknown-run, or gap (firstAvailableSeq). First event of a run must be run.started. A throwing listener is dropped (listener-failed) and reported via onListenerError. A terminal event closes subscribers (run-ended). close() ends everything (bus-closed).
 - Limits: 8,192 events and 1,048,576 UTF-8 bytes per run, 300,000 ms retention after terminal, MAX_RETAINED_RUNS = 50 (worst case about 50 MiB). Oldest events dropped first, newest always kept. Eviction is lazy against the injected clock, no timers. Live runs have no TTL. Earliest terminalAt finished run is evicted first. All 50 live: run_limit.
 - SSE: id=seq, event=type, single-line JSON data with U+2028 and U+2029 escaped, retry 3000, heartbeat comment every 15,000 ms from an injected scheduler. Last-Event-ID strict (1 to 15 digits) else 400. 404 run_not_found, 410 replay_gap, 503 sse_capacity (MAX_SSE_CONNECTIONS = 32). Hijack with manual headers incl. reply.getHeaders() and x-request-id. Bounded write queue (262,144 bytes) for live frames only, replay exempt. Seq jump aborts the connection. 4 blocked heartbeat ticks drop the client. Slot released on socket close, cleanup idempotent. preClose hook ends streams on shutdown. No payload logging.
-- Consequences: a client that falls behind the buffer gets 410 and reloads from SQLite. Events are in memory, so a restart loses them and leaves live runs without a terminal event (reconcile in P2-04 or P3-01).
+- Consequences: a client that falls behind the buffer gets 410 and reloads from SQLite. Events are in memory, so a restart loses them; P2-04 marks the orphaned streaming rows failed at startup (failInterruptedStreaming), P3-01 reconciles runs properly.
 
 ## Obligations for later PRDs
-- P2-04: publish run.started synchronously before returning the runId. ALWAYS publish a terminal event in a finally (live runs have no TTL, 50 stuck runs mean run_limit). Map provider errors only via safeRunError, and add a test that only SAFE_RUN_ERROR_MESSAGES values reach run.failed (the schema alone does not stop forwarding upstream text). Never put reasoning, tool arguments, secrets or prompts in events. Add `run` to IdPrefix and to createTestIds in the database contract suite. Cap runs per conversation (one active run). runIds are ULID capabilities until auth lands.
-- P2-05: only GET. Validate :runId with the schema pattern. Authorize before streaming and return a uniform 404 for unknown and unauthorized. Do async work BEFORE streamRunEvents (it returns early on an already-destroyed response). `await streamRunEvents(...); return reply`. Call registerSseShutdown and wire registry, bus and scheduler in main.ts. Never put auth tokens in query strings. Bind loopback only. The onListenerError hook logs only code, runId and seq, never the raw error text.
-- P5-06: per-identity connection cap, Host and Origin allowlist (DNS rebinding), auth.
+- P2-04: FULFILLED (ADR-0015). run.started is published before the runId is returned, every run path ends with exactly one terminal event, errors go only through safeRunError (tests check that only SAFE_RUN_ERROR_MESSAGES values reach run.failed), `run` is in IdPrefix and createTestIds, one active run per conversation and at most 8 runs overall, no prompts or secrets in events.
+- P2-05 (OPEN): only GET. Validate :runId with the schema pattern. Authorize before streaming and return a uniform 404 for unknown and unauthorized. Do async work BEFORE streamRunEvents (it returns early on an already-destroyed response). `await streamRunEvents(...); return reply`. Call registerSseShutdown and wire registry and scheduler in main.ts (the bus is already created there). Never put auth tokens in query strings. Bind loopback only. The onListenerError hook logs only code, runId and seq (already so in createChatServices), never the raw error text. runIds are ULID capabilities until auth lands.
+- P5-06 (OPEN): per-identity connection cap, Host and Origin allowlist (DNS rebinding), auth.
 
 # Related Concepts
-- [Chat repositories contract (P2-02)](chat-repositories.md): Builds on the repositories: run events reference stored message IDs, and orphaned streaming rows need the same startup reconciliation.
+- [Chat repositories contract (P2-02)](chat-repositories.md): Builds on the repositories: run events reference stored message IDs, and orphaned streaming rows are recovered at startup since P2-04.
 - [SQLite foundation on node:sqlite (P2-01)](sqlite-foundation.md): A client that falls behind the in-memory buffer gets 410 and reloads the run from SQLite, the durable source of truth.
 - [Server skeleton, request IDs and error shape](server-skeleton.md): Adds sendErrorResponse to the error handling, and the SSE shutdown hook and request-id header follow the server skeleton conventions.
-- [PRD roadmap and open items](../plan/prd-roadmap.md): P2-03 is done and recorded here; P2-04 and P2-05 inherit the obligations listed here.
+- [PRD roadmap and open items](../plan/prd-roadmap.md): P2-03 and P2-04 are done; P2-05 inherits the open obligations listed here.
 - [Package boundaries and dependency rules](../architecture/package-boundaries.md): Event types and the EventBus port sit in domain so agent-runtime can import them; schemas in shared; bus and SSE in apps/server.
 - [Untrusted content handling](../requirements/untrusted-content-handling.md): Event text is untrusted: fixed run error messages, no payload logging, and model text stays inside the JSON data line.
+- [Send-message use case and run lifecycle (P2-04)](send-message-use-case.md): The producer of these events; fulfils the P2-04 obligations.

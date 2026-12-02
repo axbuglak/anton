@@ -1,0 +1,210 @@
+import { migrateDatabase, openDatabase, createSqliteChatRepositories } from "@anton/database";
+import type { SqliteDatabase } from "@anton/database";
+import { EventBusError, userMessage } from "@anton/domain";
+import type { AntonEvent, AntonEventInput } from "@anton/domain";
+import { FakeProvider } from "@anton/model-providers";
+import { afterEach, describe, expect, it } from "vitest";
+import { createSystemClock } from "../clock/system-clock.js";
+import { createIdGenerator } from "../ids/create-id-generator.js";
+import { createLogger } from "../logging/create-logger.js";
+import { stallingScript, textScript } from "./chat-test-harness.js";
+import { createChatServices, shutdownChatServices } from "./create-chat-services.js";
+import type { ChatServices } from "./create-chat-services.js";
+
+const MAX_WAIT_TICKS = 1_000;
+const SECRET_MARKER = "SECRET-listener-message";
+
+const databases: SqliteDatabase[] = [];
+const services: ChatServices[] = [];
+
+afterEach(async () => {
+  for (const created of services.splice(0)) {
+    await created.shutdown();
+  }
+  for (const database of databases.splice(0)) {
+    database.close();
+  }
+});
+
+function createMigratedDatabase(): SqliteDatabase {
+  const database = openDatabase({ path: ":memory:" });
+  migrateDatabase(database);
+  databases.push(database);
+  return database;
+}
+
+function createCapturingLogger() {
+  const lines: string[] = [];
+  const logger = createLogger({ level: "info" }, { write: (line) => lines.push(line) });
+  return { logger, lines };
+}
+
+function setup(provider: FakeProvider | undefined, database = createMigratedDatabase()) {
+  const { logger, lines } = createCapturingLogger();
+  const created = createChatServices({ database, provider, logger });
+  services.push(created);
+  return { created, database, lines };
+}
+
+async function waitUntil(predicate: () => boolean): Promise<void> {
+  for (let tick = 0; tick < MAX_WAIT_TICKS; tick += 1) {
+    if (predicate()) return;
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+  throw new Error("The awaited condition was not reached.");
+}
+
+function recordEvents(created: ChatServices, runId: string): AntonEvent[] {
+  const events: AntonEvent[] = [];
+  created.bus.subscribe(runId, {
+    onEvent: (event) => events.push(event),
+    onClose: () => undefined,
+  });
+  return events;
+}
+
+function startInput(runId: string): AntonEventInput {
+  return {
+    type: "run.started",
+    version: 1,
+    runId,
+    conversationId: "conv_01ABC",
+    payload: { userMessageId: "msg_01USER" },
+  };
+}
+
+describe("createChatServices", () => {
+  it("builds no chat service without a provider", () => {
+    const { created } = setup(undefined);
+
+    expect(created.chat).toBeUndefined();
+    expect(created.repositories.conversations).toBeDefined();
+  });
+
+  it("runs a full send through the returned repositories and bus", async () => {
+    const provider = new FakeProvider();
+    provider.enqueue(textScript("Hel", "lo"));
+    const { created } = setup(provider);
+    const conversation = created.repositories.conversations.create({});
+
+    const chat = created.chat;
+    if (chat === undefined) throw new Error("expected a chat service");
+    const { runId } = chat.sendMessage({ conversationId: conversation.id, text: "Hi" });
+    const events = recordEvents(created, runId);
+    await waitUntil(() => events.some((event) => event.type === "run.completed"));
+
+    const stored = created.repositories.messages.list(conversation.id, { limit: 10 }).items;
+    expect(stored.map((item) => item.status)).toEqual(["complete", "complete"]);
+    expect(events.at(-1)?.type).toBe("run.completed");
+  });
+
+  it("fails messages left streaming at creation and recovers none the second time", () => {
+    const database = createMigratedDatabase();
+    const seed = createSqliteChatRepositories(database, {
+      clock: createSystemClock(),
+      ids: createIdGenerator(),
+    });
+    const conversation = seed.conversations.create({});
+    seed.messages.append({
+      conversationId: conversation.id,
+      message: userMessage("draft"),
+      status: "streaming",
+    });
+
+    const first = setup(undefined, database);
+    const statuses = (): string[] =>
+      first.created.repositories.messages
+        .list(conversation.id, { limit: 10 })
+        .items.map((item) => item.status);
+    expect(statuses()).toEqual(["failed"]);
+    expect(recoveredCounts(first.lines)).toEqual([1]);
+
+    const second = setup(undefined, database);
+    expect(recoveredCounts(second.lines)).toEqual([0]);
+  });
+
+  it("cancels an active stalled run on shutdown, then closes the bus", async () => {
+    const provider = new FakeProvider();
+    provider.enqueue(stallingScript("a"));
+    const { created } = setup(provider);
+    const conversation = created.repositories.conversations.create({});
+    const chat = created.chat;
+    if (chat === undefined) throw new Error("expected a chat service");
+    const { runId } = chat.sendMessage({ conversationId: conversation.id, text: "go" });
+    const events = recordEvents(created, runId);
+    await waitUntil(() => events.some((event) => event.type === "assistant.delta"));
+
+    await created.shutdown();
+
+    expect(events.at(-1)?.type).toBe("run.cancelled");
+    const assistant = created.repositories.messages.list(conversation.id, { limit: 10 }).items[1];
+    expect(assistant?.status).toBe("cancelled");
+    expect(busErrorCode(() => created.bus.publish(startInput("run_other")))).toBe("bus_closed");
+  });
+
+  it("shuts down more than once without error", async () => {
+    const { created } = setup(new FakeProvider());
+
+    await created.shutdown();
+    await created.shutdown();
+  });
+
+  it("logs a failing listener by code and class only, never its message", async () => {
+    const provider = new FakeProvider();
+    provider.enqueue(textScript("x"));
+    const { created, lines } = setup(provider);
+    const conversation = created.repositories.conversations.create({});
+    const chat = created.chat;
+    if (chat === undefined) throw new Error("expected a chat service");
+    const { runId } = chat.sendMessage({ conversationId: conversation.id, text: "go" });
+    created.bus.subscribe(runId, {
+      onEvent: () => {
+        throw new Error(SECRET_MARKER);
+      },
+      onClose: () => undefined,
+    });
+    const events = recordEvents(created, runId);
+    await waitUntil(() => events.some((event) => event.type === "run.completed"));
+
+    const listenerLines = lines.filter((line) => line.includes("Event listener failed"));
+    expect(listenerLines).toHaveLength(1);
+    expect(JSON.parse(listenerLines[0] ?? "")).toMatchObject({ errorName: "Error", runId });
+    expect(lines.join("\n")).not.toContain(SECRET_MARKER);
+  });
+});
+
+describe("shutdownChatServices", () => {
+  it("closes the bus and rethrows when the chat shutdown fails", async () => {
+    const failure = new Error("chat shutdown failed");
+    let busClosed = false;
+
+    await expect(
+      shutdownChatServices(
+        { shutdown: () => Promise.reject(failure) },
+        {
+          close: () => {
+            busClosed = true;
+          },
+        },
+      ),
+    ).rejects.toBe(failure);
+    expect(busClosed).toBe(true);
+  });
+});
+
+function recoveredCounts(lines: readonly string[]): number[] {
+  return lines
+    .map((line) => JSON.parse(line) as { recovered?: number })
+    .flatMap((fields) => (fields.recovered === undefined ? [] : [fields.recovered]));
+}
+
+function busErrorCode(action: () => unknown): string | undefined {
+  try {
+    action();
+  } catch (error) {
+    return error instanceof EventBusError ? error.code : undefined;
+  }
+  return undefined;
+}
