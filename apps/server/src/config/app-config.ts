@@ -39,6 +39,8 @@ export interface AppConfig {
     readonly host: string;
     readonly port: number;
   };
+  /** Extra browser origins allowed to call the API, as exact `scheme://host[:port]` strings. */
+  readonly allowedOrigins: readonly string[];
   readonly logging: {
     readonly level: LogLevel;
   };

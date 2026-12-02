@@ -14,6 +14,12 @@ export interface NewConversation {
   readonly title?: string;
 }
 
+/** Fields `ConversationRepository.update` can change. Absent means "leave as is". */
+export interface ConversationPatch {
+  readonly title?: string;
+  readonly archived?: boolean;
+}
+
 export const DEFAULT_CONVERSATION_TITLE = "New conversation";
 export const MAX_TITLE_LENGTH = 200;
 

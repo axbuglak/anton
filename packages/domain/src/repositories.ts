@@ -1,4 +1,4 @@
-import type { Conversation, NewConversation } from "./conversation.js";
+import type { Conversation, ConversationPatch, NewConversation } from "./conversation.js";
 import type { Page, PageRequest } from "./pagination.js";
 import type { Clock, IdGenerator } from "./ports.js";
 import type {
@@ -21,6 +21,12 @@ export interface ConversationRepository {
   rename(id: string, title: string): Conversation;
   /** Idempotent: `true` keeps an existing `archivedAt`, `false` sets null. Does not change `updatedAt`. */
   setArchived(id: string, archived: boolean): Conversation;
+  /**
+   * All or nothing: the title is validated first (`invalid_title`, then `conversation_not_found`),
+   * and either every given field is applied or none is. Archiving is idempotent like
+   * `setArchived`. An empty patch returns the current conversation. Does not change `updatedAt`.
+   */
+  update(id: string, patch: ConversationPatch): Conversation;
 }
 
 // `updatedAt` means last message activity: `append` raises it (never lowers it, even

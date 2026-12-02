@@ -49,7 +49,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P2-02](phase-2-chat/P2-02-conversation-and-message-repositories.md) | Conversation and message repositories (done) | M |
 | [P2-03](phase-2-chat/P2-03-event-bus-and-sse-contract.md) | Event bus and SSE contract (done) | M |
 | [P2-04](phase-2-chat/P2-04-send-message-use-case.md) | Send-message use case (no tools) (done) | M |
-| [P2-05](phase-2-chat/P2-05-conversation-api.md) | Conversation HTTP API and cancel | M |
+| [P2-05](phase-2-chat/P2-05-conversation-api.md) | Conversation HTTP API and cancel (done) | M |
 | [P2-06](phase-2-chat/P2-06-web-scaffold-and-api-client.md) | Web scaffold and typed API client | M |
 | [P2-07](phase-2-chat/P2-07-chat-ui-streaming.md) | Chat UI with streaming | M |
 | [P2-08](phase-2-chat/P2-08-conversation-history-ui.md) | Conversation history UI and status states | S |

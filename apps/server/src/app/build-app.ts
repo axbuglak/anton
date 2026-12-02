@@ -1,22 +1,83 @@
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import type { ChatApiDeps } from "../api/chat-api-deps.js";
+import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
-import { registerErrorHandling } from "./error-handling.js";
+import { registerMessageRoutes } from "../api/message-routes.js";
+import { registerRunRoutes } from "../api/run-routes.js";
+import { registerSseShutdown } from "../sse/register-sse-shutdown.js";
+import { enforceAccessPolicy, type AccessPolicy } from "./access-policy.js";
+import { registerJsonBodyParser } from "./json-body-parser.js";
+import { handleClientError } from "./client-error-handler.js";
+import { answerFrameworkError, registerErrorHandling } from "./error-handling.js";
 import { REQUEST_ID_HEADER, resolveRequestId } from "./request-id.js";
+
+// A 32,000 character message escaped as \uXXXX is about 192 KB of JSON, so 256 KiB fits the
+// largest valid send plus its envelope and rejects anything much bigger before it is parsed.
+const MAX_BODY_BYTES = 262_144;
+
+// Ids are at most 69 characters (prefix and 64). 128 leaves room, and an id longer than that is
+// answered by validation with a clean 400 instead of the router answering 414.
+const MAX_PARAM_LENGTH = 128;
+
+// A personal API on loopback: no legitimate request takes 30 s to arrive, so a client that stalls
+// mid-request (slowloris) is cut off. SSE is exempt because the stream route sets its own socket
+// timeout to 0 after hijacking, and the request timeout only covers receiving the request.
+const REQUEST_TIMEOUT_MS = 30_000;
+// Idle sockets (a connection that never sends a request) are dropped after two minutes.
+const CONNECTION_TIMEOUT_MS = 120_000;
+// Short, so idle keep-alive sockets do not pile up.
+const KEEP_ALIVE_TIMEOUT_MS = 5_000;
+// Bounds how long one connection can be reused before the client reconnects.
+const MAX_REQUESTS_PER_SOCKET = 1_000;
+// One user, a few tabs: well above real use, and it caps what a flood of connections can hold.
+const MAX_CONNECTIONS = 256;
+
+/** The timeouts of the HTTP server. Tests shorten them to prove their behaviour quickly. */
+export interface ServerTimeouts {
+  readonly requestMs: number;
+  readonly connectionMs: number;
+  /** How often Node looks for timed-out requests (30 s by default). Only tests set it. */
+  readonly checkIntervalMs?: number;
+}
+
+const DEFAULT_TIMEOUTS: ServerTimeouts = {
+  requestMs: REQUEST_TIMEOUT_MS,
+  connectionMs: CONNECTION_TIMEOUT_MS,
+};
 
 export interface AppDependencies {
   /** Fastify needs pino's own API. It is the one place the pino type is visible outside logging/. */
   readonly loggerInstance: FastifyBaseLogger;
   readonly version: string;
   readonly now: () => number;
+  readonly access: AccessPolicy;
+  /** Absent in tests that only need the health route. The composition root passes it last. */
+  readonly chatApi?: ChatApiDeps;
+  /** Only tests pass this, to shorten the defaults. */
+  readonly timeouts?: ServerTimeouts;
 }
 
 /** Builds the HTTP app without listening, so tests can use `app.inject`. */
 export function buildApp(dependencies: AppDependencies): FastifyInstance {
+  const timeouts = dependencies.timeouts ?? DEFAULT_TIMEOUTS;
   const app = Fastify({
     loggerInstance: dependencies.loggerInstance,
     genReqId: resolveRequestId,
+    bodyLimit: MAX_BODY_BYTES,
+    requestTimeout: timeouts.requestMs,
+    ...(timeouts.checkIntervalMs === undefined
+      ? {}
+      : { http: { connectionsCheckingInterval: timeouts.checkIntervalMs } }),
+    connectionTimeout: timeouts.connectionMs,
+    keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS,
+    maxRequestsPerSocket: MAX_REQUESTS_PER_SOCKET,
+    frameworkErrors: answerFrameworkError,
+    clientErrorHandler: handleClientError,
+    routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
     logController: new LogController({ requestIdLogLabel: "requestId" }),
   });
+
+  app.server.maxConnections = MAX_CONNECTIONS;
 
   // onSend runs for error responses too, so every response carries the ID.
   app.addHook("onSend", (request, reply, payload, done) => {
@@ -24,12 +85,22 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     done(null, payload);
   });
 
+  app.addHook("onRequest", enforceAccessPolicy(dependencies.access));
+
+  registerJsonBodyParser(app);
   registerErrorHandling(app);
   registerHealthRoute(app, {
     version: dependencies.version,
     startedAtMs: dependencies.now(),
     now: dependencies.now,
   });
+
+  if (dependencies.chatApi !== undefined) {
+    registerConversationRoutes(app, dependencies.chatApi);
+    registerMessageRoutes(app, dependencies.chatApi);
+    registerRunRoutes(app, dependencies.chatApi);
+    registerSseShutdown(app, dependencies.chatApi.sse.registry);
+  }
 
   return app;
 }

@@ -18,6 +18,7 @@ import {
   makeEvent,
   waitUntil,
 } from "./sse.test-support.js";
+import { TEST_ACCESS_POLICY } from "../app/access-policy.test-support.js";
 
 const TEST_TIMEOUT_MS = 10_000;
 const RUN_ID = "run_1";
@@ -46,6 +47,7 @@ async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
     loggerInstance: createPinoLogger({ level: "silent" }),
     version: "0.0.0",
     now: () => 0,
+    access: TEST_ACCESS_POLICY,
   });
   if (options.withShutdown === true) {
     registerSseShutdown(app, registry);

@@ -17,6 +17,8 @@ export interface ActiveRuns {
    */
   claim(conversationId: string, runId: string): ActiveRun | "busy" | "full";
   get(runId: string): ActiveRun | undefined;
+  /** Includes `cancelling` runs: the slot stays taken until the run releases it. */
+  getByConversation(conversationId: string): ActiveRun | undefined;
   /** Removes the run, frees its conversation and resolves `finished`. Unknown ids are ignored. */
   release(runId: string): void;
   /** Aborts every controller. Runs stay registered until they release themselves. */
@@ -74,6 +76,7 @@ export function createActiveRuns(maxConcurrent: number): ActiveRuns {
   return {
     claim,
     get: (runId) => byRun.get(runId),
+    getByConversation: (conversationId) => byConversation.get(conversationId),
     release,
     abortAll,
     get size() {

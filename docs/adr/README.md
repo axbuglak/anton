@@ -21,3 +21,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0013](0013-chat-repositories.md)                              | Chat repositories                                       | Accepted | 2026-12-02 |
 | [0014](0014-event-contract-and-sse-transport.md)               | Event contract and SSE transport                        | Accepted | 2026-12-02 |
 | [0015](0015-send-message-use-case-and-run-lifecycle.md)        | Send-message use case and run lifecycle                 | Accepted | 2026-12-02 |
+| [0016](0016-conversation-http-api.md)                          | Conversation HTTP API, access policy and dev fake model | Accepted | 2026-12-02 |

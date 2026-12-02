@@ -152,14 +152,14 @@ Only ids, kinds, codes, counts and durations are logged, and the end-of-run line
 
 ### Obligations for later PRDs
 
-P2-05 (conversation API):
+P2-05 (conversation API): fulfilled in P2-05 ([ADR-0016](0016-conversation-http-api.md)), except authorization and the P5-06 items:
 
-- Set an explicit `bodyLimit` of about 256 KiB. Validate the body with a strict Zod object: `text` as a string of at most 32,000 characters, plus the ids. Require a JSON content type.
-- Answer uniformly 404 for unknown and unauthorized conversations and runs. Authorize the conversation and the `runId` before cancel or stream.
-- Map `SendMessageError` codes to HTTP: `invalid_text` to 400, `conversation_not_found` to 404, `conversation_archived` and `conversation_busy` to 409, `capacity_exceeded` and `shutting_down` to 503. Map `RepositoryError` codes to fixed responses. Never log `request.body`.
-- Wire the services into `buildApp` (`main.ts` creates them but does not pass them yet). Answer 503 `model_unavailable` when `chat` is `undefined`.
-- The SSE route is GET only (ADR-0014). An idempotency key for sends comes later.
-- Rate limiting and an Origin and CSRF check must exist before any non-loopback access (P5-06).
+- Set an explicit `bodyLimit` of about 256 KiB. Validate the body with a strict Zod object. Require a JSON content type. Done: `bodyLimit` is 262,144, schemas are `z.strictObject`, other content types get 415.
+- Answer uniformly 404 for unknown and unauthorized conversations and runs. Authorize the conversation and the `runId` before cancel or stream. Unknown ids answer alike. Authorization is deferred to P5-06: there is no identity yet.
+- Map `SendMessageError` and `RepositoryError` codes to fixed responses. Never log `request.body`. Done: two exhaustive tables in `api/error-mapping.ts`, and the request logger records the method and path only.
+- Wire the services into `buildApp`. Answer 503 `model_unavailable` when `chat` is `undefined`. Done in `startServer`.
+- The SSE route is GET only. Done. An idempotency key for sends comes later (open).
+- Rate limiting and an Origin and CSRF check must exist before any non-loopback access (P5-06). Open for rate limiting. A Host and Origin allowlist and Fetch Metadata checks exist already, and the server only binds loopback.
 
 P3-01 (durable runs):
 

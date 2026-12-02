@@ -1,7 +1,12 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "outDir": "dist", "emitDeclarationOnly": false },
-  "exclude": ["src/**/*.test.ts", "src/**/*.test-support.ts", "src/**/*-test-harness.ts"],
+  "exclude": [
+    "src/dev/**",
+    "src/**/*.test.ts",
+    "src/**/*.test-support.ts",
+    "src/**/*-test-harness.ts"
+  ],
   "references": [
     { "path": "../../packages/shared/tsconfig.build.json" },
     { "path": "../../packages/model-providers/tsconfig.build.json" },

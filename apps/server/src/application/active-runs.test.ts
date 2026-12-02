@@ -44,6 +44,18 @@ describe("createActiveRuns", () => {
     expect(runs.size).toBe(2);
   });
 
+  it("finds the run of a conversation, also while it is cancelling, until release", () => {
+    const runs = createActiveRuns(2);
+    const run = claimed(runs.claim("conv_A", "run_1"));
+    expect(runs.getByConversation("conv_B")).toBeUndefined();
+
+    run.status = "cancelling";
+
+    expect(runs.getByConversation("conv_A")).toBe(run);
+    runs.release("run_1");
+    expect(runs.getByConversation("conv_A")).toBeUndefined();
+  });
+
   it("frees the conversation and a slot on release", () => {
     const runs = createActiveRuns(1);
     runs.claim("conv_A", "run_1");

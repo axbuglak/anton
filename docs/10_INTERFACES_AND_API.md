@@ -32,31 +32,111 @@ Use SSE for:
 ### WebSockets
 Reserve for live bidirectional sessions where SSE is insufficient, particularly low-latency audio streaming.
 
-## 10.3 Conceptual endpoints
+## 10.3 Endpoints
 
-Exact endpoint naming can be refined during implementation. Keep the API versioned.
+The API is versioned under `/api/v1`. The decisions behind the implemented part are in [ADR-0016](adr/0016-conversation-http-api.md). The remaining routes are planned and not implemented.
 
 ```text
-GET    /api/v1/health
-GET    /api/v1/conversations
-POST   /api/v1/conversations
-GET    /api/v1/conversations/:id
-PATCH  /api/v1/conversations/:id
-GET    /api/v1/conversations/:id/messages
-POST   /api/v1/conversations/:id/messages
-GET    /api/v1/runs/:id
-POST   /api/v1/runs/:id/cancel
-GET    /api/v1/runs/:id/events
-GET    /api/v1/approvals
-POST   /api/v1/approvals/:id/approve
-POST   /api/v1/approvals/:id/reject
-GET    /api/v1/memory/search
-GET    /api/v1/integrations
-POST   /api/v1/integrations/:id/enable
-POST   /api/v1/integrations/:id/disable
+GET    /api/v1/health                        implemented (P0-03)
+GET    /api/v1/conversations                 implemented (P2-05)
+POST   /api/v1/conversations                 implemented (P2-05)
+GET    /api/v1/conversations/:id             implemented (P2-05)
+PATCH  /api/v1/conversations/:id             implemented (P2-05)
+GET    /api/v1/conversations/:id/messages    implemented (P2-05)
+POST   /api/v1/conversations/:id/messages    implemented (P2-05)
+GET    /api/v1/runs/:id                      planned (P3-01)
+POST   /api/v1/runs/:id/cancel               implemented (P2-05)
+GET    /api/v1/runs/:id/events               implemented (P2-05, SSE)
+GET    /api/v1/approvals                     planned (P5-xx)
+POST   /api/v1/approvals/:id/approve         planned (P5-xx)
+POST   /api/v1/approvals/:id/reject          planned (P5-xx)
+GET    /api/v1/memory/search                 planned (P4-xx)
+GET    /api/v1/integrations                  planned (P6-xx, P7-xx)
+POST   /api/v1/integrations/:id/enable       planned (P6-xx, P7-xx)
+POST   /api/v1/integrations/:id/disable      planned (P6-xx, P7-xx)
 ```
 
 Do not expose a generic endpoint that lets a client invoke arbitrary tools without policy checks.
+
+### 10.3.1 Implemented routes
+
+Ids are prefixed: `conv_`, `msg_`, `run_` plus 1 to 64 letters or digits. A malformed id answers `400 validation_failed`. The types are the strict Zod schemas in `packages/shared/src/api` (`@anton/shared`), which the web client imports.
+
+| Method | Path                                    | Success                                              | Notes                                                                                   |
+| ------ | --------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/health`                        | 200 `{ status, version, uptimeSeconds }`             | Liveness only.                                                                          |
+| GET    | `/api/v1/conversations`                 | 200 page of conversations                            | Non-archived only, most recently updated first. `?limit=1..200` (default 50), `?cursor=`. |
+| POST   | `/api/v1/conversations`                 | 201 conversation, `Location` header                  | Body optional: `{ "title"?: string }`. Default title `New conversation`.                |
+| GET    | `/api/v1/conversations/:id`             | 200 conversation                                     |                                                                                         |
+| PATCH  | `/api/v1/conversations/:id`             | 200 conversation                                     | `{ "title"?: string, "archived"?: boolean }`, at least one key, applied atomically.     |
+| GET    | `/api/v1/conversations/:id/messages`    | 200 page of messages, oldest first                   | Same `limit` and `cursor` as the list.                                                  |
+| POST   | `/api/v1/conversations/:id/messages`    | 202 `{ "runId": "run_..." }`                         | Body `{ "text": string }`. The run starts in the background.                            |
+| GET    | `/api/v1/runs/:id/events`               | 200 `text/event-stream`                              | SSE, see 10.4. Optional `Last-Event-ID` header.                                         |
+| POST   | `/api/v1/runs/:id/cancel`               | 200 `{ "outcome": "cancel_requested" \| "not_active" }` | No body. Always 200, also for unknown or finished runs and when no model is configured. |
+
+Conversation (`ConversationDto`):
+
+```json
+{
+  "id": "conv_01K...",
+  "title": "Curl flow",
+  "createdAt": "2026-12-02T16:00:00.000Z",
+  "updatedAt": "2026-12-02T16:00:00.000Z",
+  "archivedAt": null,
+  "activeRunId": null
+}
+```
+
+`activeRunId` is the run that is streaming now, or `null`. A client that reloads reads it and reattaches to `/runs/:id/events`. `archivedAt` is a timestamp for an archived conversation.
+
+Message (`MessageDto`):
+
+```json
+{
+  "id": "msg_01K...",
+  "conversationId": "conv_01K...",
+  "sequence": 2,
+  "role": "assistant",
+  "status": "complete",
+  "text": "Hello!",
+  "createdAt": "2026-12-02T16:00:05.000Z"
+}
+```
+
+`role` is `user`, `assistant`, `system` or `tool` (system and tool rows have `text: ""`). `status` is `streaming`, `complete`, `failed` or `cancelled`: a failed or cancelled message keeps the partial text and no failure reason. Provider ids, metadata and usage are never returned.
+
+Page (`{ items, nextCursor }`): `nextCursor` is an opaque string, or `null` on the last page. Send it back unchanged as `?cursor=`.
+
+Limits: user text is at most 32,000 characters and a title at most 200, both counted in UTF-16 units after trimming. A request body is at most 256 KiB. One conversation has at most one active run, and the server runs at most 8 runs at once.
+
+Send and reload, with curl:
+
+```text
+curl -s -X POST http://127.0.0.1:3000/api/v1/conversations -H 'Content-Type: application/json' -d '{"title":"Demo"}'
+curl -s -X POST http://127.0.0.1:3000/api/v1/conversations/$CONV/messages -H 'Content-Type: application/json' -d '{"text":"Hello"}'
+curl -sN http://127.0.0.1:3000/api/v1/runs/$RUN/events
+curl -s -X POST http://127.0.0.1:3000/api/v1/runs/$RUN/cancel
+```
+
+`infrastructure/scripts/p2-05-curl-flow.sh` runs the whole flow, including validation errors, a send during a run, a cancel and an archive, and exits non-zero on the first unexpected status. It needs a running server. `pnpm dev:fake` starts one with a scripted fake model and no gateway credentials (development only, never for real data). A run of that script on 2026-12-02 used the scripted model, not the real gateway.
+
+#### Routing behaviour
+
+- Only the listed methods exist. Any other method, a HEAD request (GET routes do not get a HEAD twin, so HEAD cannot open a stream), and any unknown path answer `404 not_found`, not 405.
+- A trailing slash is not normalized. `GET` or `PATCH /api/v1/conversations/` is read as an empty id and answers `400 validation_failed`. `POST /api/v1/conversations/` answers `404`.
+- `POST` without a body is allowed where no body is needed (create and cancel). An empty body with a JSON content type counts as no body. `curl -d ''` sends a form content type and gets `415`.
+- Without a configured model provider, `POST .../messages` answers `503 model_unavailable`. Everything else keeps working.
+
+#### Access policy and CORS
+
+The server listens on loopback only (`ANTON_HOST` is `127.0.0.1`, `::1` or `localhost`) until authentication exists (P5-06), and checks every request before routing:
+
+- `Host` must be `localhost`, `127.0.0.1` or `[::1]` with the configured port, otherwise `403 forbidden` (DNS rebinding).
+- `Origin`, when present, must be the server's own origin or listed in `ANTON_ALLOWED_ORIGINS` (comma-separated, exact `scheme://host[:port]`, no path, no wildcard, at most 16). The development default is the Vite origins (`http://localhost:5173`, `http://127.0.0.1:5173`). The production default is none. A request without `Origin` (curl) is allowed.
+- A request marked cross-site by `Sec-Fetch-Site` needs an allowed `Origin`, and a top-level navigation (`Sec-Fetch-Mode: navigate`) is allowed only for GET.
+- The server sends no CORS headers and answers no preflight. Web clients use same-origin relative URLs: the Vite dev proxy forwards `/api` with `changeOrigin: true`, and production serves the client from the API origin.
+
+Request logs hold the method, the path without the query string and the request id. Bodies, headers and message text are never logged.
 
 ## 10.4 Streaming protocol
 
@@ -85,6 +165,10 @@ Potential event types:
 - `run.completed`
 - `run.failed`
 - `run.cancelled`
+
+Implemented in P2-03 to P2-05 (ADR-0014): the types are the six events `run.started`, `assistant.delta`, `assistant.message`, `run.completed`, `run.failed` and `run.cancelled`. The tool and approval events are planned (P3, P5). Each event is one SSE frame (`id: <seq>`, `event: <type>`, `data: <JSON>`), where `seq` starts at 1 per run and has no gaps. The stream starts with `retry: 3000`, sends a `: ping` comment every 15 seconds and ends after the terminal event (`run.completed`, `run.failed` or `run.cancelled`). A client that reconnects sends `Last-Event-ID: <last seq>` and receives only the later events. The server keeps at most 8,192 events or 1 MiB per run and the last 50 runs, for 5 minutes after the run ends.
+
+SSE errors arrive as a normal JSON error before the stream starts: `400 bad_request` (bad `Last-Event-ID`), `404 run_not_found` (unknown run, or a run lost in a restart), `410 replay_gap` (the missed events are no longer buffered: reload the conversation from `/messages`) and `503 sse_capacity` (32 open streams).
 
 Do not send hidden chain-of-thought. User-facing activity should be concise operational status.
 
@@ -121,10 +205,50 @@ For a single-user deployment:
 - Revoke sessions.
 - Do not embed gateway credentials in clients.
 
-## 10.7 API compatibility
+## 10.7 API compatibility and errors
 
-Generate and maintain an OpenAPI specification where practical. Use shared request/response types for web and future clients, but do not couple clients to internal database models.
+Use shared request/response types for web and future clients (`packages/shared/src/api`), but do not couple clients to internal database models. DTOs are separate from domain objects, so a new internal field never reaches a client unless a mapper copies it. New DTO fields are additive. The hand-written reference in 10.3 and the shared schemas are the contract. An OpenAPI document is deferred: Zod 4 can generate JSON Schema from the same schemas later.
 
+### 10.7.1 Error shape
 
----
+Every error response has this body and an `x-request-id` header with the same id:
 
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "The request is not valid.",
+    "requestId": "req_01K...",
+    "fields": [{ "path": "body.text", "code": "custom" }]
+  }
+}
+```
+
+`message` is fixed text per code and never quotes the request, a value, an upstream error or a stack. `fields` appears only on `validation_failed`: at most 10 entries, each a dotted path prefixed `body.`, `params.` or `query.` and a Zod issue code. A key name is echoed only if it is plain letters, digits or underscores, otherwise the segment is `?`. Unknown key names and submitted values are never returned. Server errors (5xx) are always `internal_error` with the text "Internal server error". The client can parse any error body with `apiErrorBodySchema`.
+
+| Status | Code                     | Meaning                                                                                      |
+| ------ | ------------------------ | -------------------------------------------------------------------------------------------- |
+| 400    | `validation_failed`      | Body, path parameter or query failed the schema, including oversize text or title. Has `fields`. |
+| 400    | `invalid_text`           | Message text is empty, or has control or hidden formatting characters.                       |
+| 400    | `invalid_title`          | Title is empty after trimming.                                                               |
+| 400    | `invalid_cursor`         | The page cursor is not one the server issued.                                                |
+| 400    | `invalid_page_limit`     | The page limit is not an integer from 1 to 200.                                              |
+| 400    | `bad_request`            | Malformed JSON, a poisoned object, a bad URL escape or a bad `Last-Event-ID`.                |
+| 403    | `forbidden`              | The access policy refused the Host, Origin or Fetch Metadata.                                |
+| 404    | `conversation_not_found` | Unknown conversation.                                                                        |
+| 404    | `message_not_found`      | Unknown message.                                                                             |
+| 404    | `run_not_found`          | Unknown run on the event stream (cancel never answers this).                                 |
+| 404    | `not_found`              | Unknown route, unsupported method or HEAD.                                                   |
+| 409    | `conversation_archived`  | The conversation is archived: unarchive it first.                                            |
+| 409    | `conversation_busy`      | The conversation already has a run in progress.                                              |
+| 410    | `replay_gap`             | The events after `Last-Event-ID` are no longer buffered.                                     |
+| 413    | `payload_too_large`      | The body is over 256 KiB.                                                                    |
+| 414    | `uri_too_long`           | A path parameter is over 128 characters.                                                     |
+| 415    | `unsupported_media_type` | The content type is not JSON. (`text/plain` is parsed and fails validation with 400.)        |
+| 500    | `internal_error`         | Unexpected failure. Details are only in the server log.                                      |
+| 503    | `model_unavailable`      | No model provider is configured.                                                             |
+| 503    | `capacity_exceeded`      | Too many runs are in progress (8).                                                           |
+| 503    | `shutting_down`          | The server is stopping.                                                                      |
+| 503    | `sse_capacity`           | Too many open event streams (32).                                                            |
+
+Also in the code list for errors Fastify or the network layer raise: `unauthorized` (401), `method_not_allowed` (405), `too_many_requests` (429) and `request_error` (any other 4xx such as 408 for a stalled request or 431 for oversized headers). The server does not send 401 or 429 yet: authentication and rate limits are planned (P5-06). Errors raised before routing (a bad URL escape, an over-long path parameter, oversized headers, a malformed request line) use the same body.

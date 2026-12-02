@@ -1,5 +1,6 @@
 export const SHARED_PACKAGE_NAME = "@anton/shared";
 
+export * from "./api/index.js";
 export * from "./events/index.js";
 // Re-exported so web clients import the event types from one package.
 export type {

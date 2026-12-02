@@ -1,0 +1,37 @@
+import { runIdSchema } from "@anton/shared";
+import type { CancelRunResponse } from "@anton/shared";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { streamRunEvents } from "../sse/stream-run-events.js";
+import type { ChatApiDeps } from "./chat-api-deps.js";
+import { parseParams } from "./validation.js";
+
+const HTTP_OK = 200;
+const NOT_ACTIVE: CancelRunResponse = { outcome: "not_active" };
+
+const runParamsSchema = z.strictObject({ id: runIdSchema });
+
+/**
+ * Owns GET /api/v1/runs/:id/events (SSE) and POST /api/v1/runs/:id/cancel.
+ * Fastify 5 adds a HEAD route for every GET, so the SSE route sets `exposeHeadRoute: false`.
+ */
+export function registerRunRoutes(app: FastifyInstance, deps: ChatApiDeps): void {
+  app.get("/api/v1/runs/:id/events", { exposeHeadRoute: false }, async (request, reply) => {
+    const { id } = parseParams(runParamsSchema, request.params);
+    // No async work before the helper: it takes a connection slot and hijacks the socket.
+    await streamRunEvents(
+      request,
+      reply,
+      { bus: deps.bus, registry: deps.sse.registry, scheduleInterval: deps.sse.scheduleInterval },
+      { runId: id },
+    );
+    return reply;
+  });
+
+  // Unknown, finished and foreign runs all answer `not_active`, so ids reveal nothing.
+  app.post("/api/v1/runs/:id/cancel", async (request, reply) => {
+    const { id } = parseParams(runParamsSchema, request.params);
+    const result: CancelRunResponse = deps.chat?.cancelRun(id) ?? NOT_ACTIVE;
+    return reply.status(HTTP_OK).send(result);
+  });
+}

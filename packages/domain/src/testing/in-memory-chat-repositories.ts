@@ -275,6 +275,22 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
         const archivedAt = archived ? (conversation.archivedAt ?? nowIso()) : null;
         return saveConversation({ ...conversation, archivedAt });
       },
+      update: (id, patch) => {
+        // Validate before the first write, so a rejected patch changes nothing.
+        const title = patch.title === undefined ? undefined : normalizeTitle(patch.title);
+        const conversation = requireConversation(id);
+        const archivedAt =
+          patch.archived === undefined
+            ? conversation.archivedAt
+            : patch.archived
+              ? (conversation.archivedAt ?? nowIso())
+              : null;
+        return saveConversation({
+          ...conversation,
+          title: title ?? conversation.title,
+          archivedAt,
+        });
+      },
     },
     messages: {
       append,

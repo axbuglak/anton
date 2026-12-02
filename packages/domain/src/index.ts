@@ -12,7 +12,7 @@ export type {
 } from "./messages.js";
 export { assistantMessage, systemMessage, toolResultMessage, userMessage } from "./messages.js";
 export type { Usage } from "./usage.js";
-export type { Conversation, NewConversation } from "./conversation.js";
+export type { Conversation, ConversationPatch, NewConversation } from "./conversation.js";
 export { DEFAULT_CONVERSATION_TITLE, MAX_TITLE_LENGTH, normalizeTitle } from "./conversation.js";
 export type { Page, PageRequest } from "./pagination.js";
 export { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, resolvePageLimit } from "./pagination.js";

@@ -188,6 +188,22 @@ describe("provider failures", () => {
 });
 
 describe("cancellation", () => {
+  it("reports the active run of a conversation until it settles", async () => {
+    const harness = createHarness();
+    harness.provider.enqueue(stallingScript("a"));
+    const conversationId = harness.createConversation();
+    expect(harness.service.activeRunId(conversationId)).toBeNull();
+    const { runId } = harness.service.sendMessage({ conversationId, text: "go" });
+    await harness.waitUntil(() => deltaCount(harness.eventsOf(runId)) === 1);
+
+    expect(harness.service.activeRunId(conversationId)).toBe(runId);
+    harness.service.cancelRun(runId);
+    expect(harness.service.activeRunId(conversationId)).toBe(runId);
+    await harness.waitForRun(runId);
+
+    expect(harness.service.activeRunId(conversationId)).toBeNull();
+  });
+
   it("stops the run, keeps the partial text and aborts the provider", async () => {
     const harness = createHarness();
     harness.provider.enqueue(stallingScript("a", "b"));

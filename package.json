@@ -17,7 +17,8 @@
     "docs:check": "node infrastructure/scripts/check-docs.mjs",
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts",
-    "provider:ask": "pnpm --filter @anton/server provider:ask"
+    "provider:ask": "pnpm --filter @anton/server provider:ask",
+    "dev:fake": "pnpm --filter @anton/server dev:fake"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

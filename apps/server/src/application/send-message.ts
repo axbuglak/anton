@@ -199,6 +199,10 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     return { outcome: "cancel_requested" };
   }
 
+  function activeRunId(conversationId: string): string | null {
+    return activeRuns.getByConversation(conversationId)?.runId ?? null;
+  }
+
   // Runs end through the normal cancelled path while the bus is still open.
   async function shutdown(): Promise<void> {
     shuttingDown = true;
@@ -206,7 +210,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     await activeRuns.idle();
   }
 
-  return { sendMessage, cancelRun, shutdown, whenIdle: () => activeRuns.idle() };
+  return { sendMessage, cancelRun, activeRunId, shutdown, whenIdle: () => activeRuns.idle() };
 }
 
 function requireOpenConversation(repositories: ChatRepositories, conversationId: string): void {
