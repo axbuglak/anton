@@ -55,10 +55,14 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy = {
 /** Visible ASCII only: anything else (a newline, a space) makes `fetch` reject the header value. */
 const API_KEY_PATTERN = /^[\x21-\x7E]+$/;
 const BASE_URL_SUFFIX_ADDED_BY_ADAPTER = /\/v1\/*$/;
+// A bearer key must not travel in cleartext, so plain http is for this machine only.
+// WHATWG URL keeps the brackets of an IPv6 host.
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Fixed texts only. Config values may hold credentials, so a problem never quotes one. */
 export const BASE_URL_PROBLEMS = {
   notHttpUrl: "must be a valid http or https URL",
+  plainHttpOffLoopback: "must use https unless the host is localhost, 127.0.0.1 or ::1",
   hasCredentialsQueryOrFragment: "must not contain credentials, a query or a fragment",
   endsWithVersionPath: "must not end with /v1: the adapter appends /v1/chat/completions",
 } as const;
@@ -70,6 +74,9 @@ export function findBaseUrlProblem(baseUrl: string): string | undefined {
   const url = URL.parse(baseUrl);
   if (url?.protocol !== "http:" && url?.protocol !== "https:") {
     return BASE_URL_PROBLEMS.notHttpUrl;
+  }
+  if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname)) {
+    return BASE_URL_PROBLEMS.plainHttpOffLoopback;
   }
   // `fetch` throws on userinfo and echoes the whole URL in its message, so it is refused up front.
   const hasUserInfo = url.username !== "" || url.password !== "";

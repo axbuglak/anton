@@ -15,7 +15,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docs:check": "node infrastructure/scripts/check-docs.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "provider:ask": "pnpm --filter @anton/server provider:ask"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

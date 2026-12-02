@@ -223,12 +223,12 @@ export async function runProbe({
   function finish() {
     const markdown = renderSummary({
       startedAt: now().toISOString(),
-      baseUrl: baseUrl.href,
+      baseUrl: baseUrl.origin,
       model,
       stages,
       findings,
     });
     recorder.writeSummary(markdown);
-    return { markdown, stages, findings, directory: recorder.directory };
+    return { markdown, stages, findings, model, directory: recorder.directory };
   }
 }

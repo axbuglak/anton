@@ -137,3 +137,7 @@ A tool-call request is still a pure completion: the **application** executes too
 - Image input (and the resolver, caps and allowlist it needs).
 - A flagged invalid tool call in the canonical contract (P3).
 - Still open from earlier ADRs: total deadline across retries, retry of a possibly billed POST, unobserved 429 and 5xx shapes, system-role and `max_tokens` fixtures, whether aborting a stream stops billing.
+
+## Amendments
+
+- **P1-07 ([ADR-0011](0011-provider-smoke-cli-and-live-tests.md)), the live checks above have tooling, and are still not run.** The echo tool round trip, the streamed tool-call chunk shape, tool history with no declared tools, `strict: true` with a nested schema and `stream_options.include_usage` are covered by the opt-in live suite (`ANTON_LIVE_TESTS=1 pnpm test:live`) and by the probe extras (`--extras-only`), which keep the raw wire samples the adapter would hide. A malformed streamed tool call in the live suite is reported as "synthetic streamed fixture may be wrong". The follow-up for `include_usage` (send it and set `streamUsage` back to `"required"` if accepted) is unchanged and waits for the results. Commands, the budget, the review checklist and an empty results table are in [docs/live-checks.md](../live-checks.md). The real gateway has not been called, so the streamed fixtures are still synthetic.

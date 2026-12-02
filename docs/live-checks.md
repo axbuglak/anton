@@ -1,0 +1,215 @@
+# Live checks (P1-07)
+
+This guide is for you, the owner of the IBM gateway key. It explains how to run the first real calls through the gateway safely, and what to bring back so the open items of ADR-0007 to ADR-0010 can be closed.
+
+**Status: the real gateway has never been called by this tooling.** The smoke CLI, the live tests and the probe extras were built and tested against local mocks and scripted fakes only. Nothing in this file describes observed gateway behavior. The expected results below are what the checks assert, not what the gateway did. The results table at the end is empty on purpose, and you fill it in.
+
+Decisions behind the tooling are in [ADR-0011](adr/0011-provider-smoke-cli-and-live-tests.md). The earlier probe is described in [gateway-probe.md](gateway-probe.md).
+
+## What exists
+
+| Tool                                | What it does                                                                                  | Needs the key |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- | ------------- |
+| `pnpm provider:ask`                 | Sends one prompt through the configured provider and prints the answer, usage and latency.    | yes           |
+| `ANTON_LIVE_TESTS=1 pnpm test:live` | Runs the live half of the conformance suite plus three live-only checks, with a hard budget.  | yes           |
+| `probe-gateway.mjs --extras-only`   | Keeps the raw wire samples that the adapter hides (streamed tool call, `include_usage`, ...). | yes           |
+
+```mermaid
+flowchart TD
+  Pre["0. Preconditions"] --> Ask["1. pnpm provider:ask, then --stream"]
+  Ask --> Live["2. ANTON_LIVE_TESTS=1 pnpm test:live"]
+  Live --> Extras["3. probe extras: raw samples"]
+  Extras --> Ctrl["4. Ctrl-C billing check, if spend is visible"]
+  Ctrl --> Review["5. Review what you will share"]
+  Review --> Paste["6. Send the allowed output to the maintainer"]
+```
+
+Run them in this order. A failure at an earlier step usually explains the later ones, so stop and look before you continue.
+
+## 0. Preconditions
+
+Do all of these before the first command.
+
+- Use a **dedicated, low-budget key**. Never a shared or production key. The live suite sends about 15 requests and the probe extras up to 12 more, all small, but they are real and billed.
+- The base URL must be `https://` (plain `http://` is accepted only for `localhost`, `127.0.0.1` and `::1`), and it must carry no credentials, query or fragment and no `/v1` suffix. Every entry point refuses a URL that breaks this rule, with a fixed message that does not quote the value.
+- Confirm that `.env` and `storage/` are not tracked:
+
+  ```bash
+  git status --short
+  git check-ignore .env storage
+  ```
+
+  `git status` must not list either, and `git check-ignore` must print both names (`storage` is printed once the folder exists).
+
+- Put the settings in `.env` (gitignored): `MODEL_PROVIDER=ibm-gateway`, `IBM_GATEWAY_BASE_URL`, `IBM_GATEWAY_API_KEY`, `IBM_GATEWAY_MODEL` (for example `claude-sonnet-5-5`). `IBM_GATEWAY_TIMEOUT_MS` is optional.
+- Never paste keys, probe output or vitest failure logs into chat, tickets or prompts without the review in section 5.
+- Set `ANTON_LIVE_TESTS=1` **for that one command only**, on the command line. Never write it into `.env`: the live config loads `.env`, so a flag stored there would turn every later `pnpm test:live` into a billed run.
+- Run these only from your own shell. Never in CI. Do not run them in a shared terminal or while screen recording.
+- If a run ever prints `KeyLeakError` or "A secret survived redaction", treat the key as exposed: **rotate it**, delete the output folder, and do not share anything from that run.
+
+## 1. Smoke CLI: `pnpm provider:ask`
+
+```bash
+pnpm provider:ask "Say hello in five words"
+pnpm provider:ask --stream "Say hello in five words"
+```
+
+The CLI reads the same settings as the server (`loadConfig`) and builds the same provider (`createModelProvider`). It sends one user message with the prompt and nothing else.
+
+| Option                    | Meaning                                                          |
+| ------------------------- | ---------------------------------------------------------------- |
+| `--stream`                | Print the answer as it arrives.                                  |
+| `--max-output-tokens <n>` | Answer length limit, a whole number from 1 to 4096. Default 256. |
+| `--help`                  | Print the usage text to stdout and exit 0.                       |
+
+Exactly one prompt is accepted, so put it in quotes.
+
+What goes where:
+
+- **stdout** holds the answer and nothing else, so it can be piped. On a terminal, control characters other than newline and tab are stripped from the answer. When piped, the bytes are untouched.
+- **stderr** holds everything else: provider id, model, finish reason, latency, time to first delta (streams), input and output tokens, and cost if the gateway sent one. For a stream with no usage event it prints `usage: not reported on streams`. Errors and the logger output go to stderr too. No URL, key, header or body is ever printed.
+- **Retries are disabled.** The CLI forces zero retries, so one command is one request and you see the raw behavior. A failing call is not repeated behind your back.
+- The key is masked in everything the CLI writes. This is best effort: a key split across two stream deltas would not be caught. The adapter never puts the key in any output, so the mask is a backstop.
+
+Exit codes of the CLI itself:
+
+| Code | Meaning                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------- |
+| 0    | The answer arrived (or `--help`).                                                                           |
+| 1    | A provider failure, or a stream that ended without a terminal event. Kind and retryable flag are on stderr. |
+| 2    | Bad arguments, invalid configuration, or no provider selected (`MODEL_PROVIDER` unset).                     |
+| 130  | Cancelled. The first Ctrl-C aborts the request cleanly, a second one exits at once.                         |
+
+Note: when started through `pnpm`, pnpm reports any failing script as exit code 1, so a usage error shows as 1 there. Check the first line on stderr (`error: ...`), or run the entry point directly from `apps/server`, if you need the exact code.
+
+Things to look at: does the answer make sense, is the model name the one you configured, are the token counts above zero, is a cost shown, and for `--stream`, does text arrive before the end and does `time to first delta` look sane.
+
+## 2. Live conformance run: `pnpm test:live`
+
+```bash
+ANTON_LIVE_TESTS=1 pnpm test:live
+```
+
+This runs `vitest.live.config.ts`, which includes only `*.live.test.ts` files. The default `pnpm test` excludes them.
+
+Flag rules (`infrastructure/scripts/live-flag.mjs`):
+
+- `ANTON_LIVE_TESTS=1` runs the tests.
+- Unset, empty or `0` skips them and prints `live tests NOT run (set ANTON_LIVE_TESTS=1)`, so a green result is not mistaken for a live pass.
+- Any other value (`true`, `yes`, ` 1`) fails at config load, so a requested run can never end green with every test skipped.
+
+Required variables (from the shell, or from `.env`, which the live config loads without overriding variables that are already set): `IBM_GATEWAY_BASE_URL`, `IBM_GATEWAY_API_KEY`, `IBM_GATEWAY_MODEL`. Optional: `IBM_GATEWAY_TIMEOUT_MS`. A missing or invalid variable fails the run once, naming the variable and never its value. There is no default host: a live run reaches only the host you named.
+
+Budget (enforced in code by `BudgetedProvider` and `live-gateway.ts`):
+
+- At most **20 requests** per run. The 21st is refused before it is sent. By reading the code, a full run uses about 15.
+- At most **200 output tokens** per request: larger or missing limits are clamped.
+- **No retries.** Every request is sent once.
+- Timeouts are capped at **60 s** (the default is 30 s), and a stream has a total limit of **60 s**.
+- The fake-key request of the authentication check counts against the same budget.
+
+What runs:
+
+- The live half of the shared conformance cases: basic text, streaming text, tool call with continuation, multiple tool calls, structured output (flat schema), streamed tool calls, usage, cancellation and authentication failure. The assertions are properties (finish reason, shape, unique IDs, tokens above zero), never exact text.
+- Three live-only checks: structured output on a **nested** strict schema, a **tool history with no declared tools**, and a **system message with a token cap**.
+- Five cases are excluded with a printed reason: image input, timeout, rate limit, malformed response, and refusal of unsupported requests. They need scripted replies or never reach the network.
+
+Some outcomes are recorded as notes instead of pass or fail: whether a stream carried usage (`stream usage present: yes/no`), whether a cost was reported on `generate`, whether the model made one or two parallel tool calls (a warning if one), and whether the gateway accepted or rejected a tool history without tools.
+
+At the end it prints one summary block with **counts only**: requests used of 20, input tokens, output tokens, and cost reported with the number of answers that carried one.
+
+A failing live check prints a fixed text with lengths, counts and kinds. It never prints model output, tool arguments or IDs. Even so, read a failure before pasting it anywhere.
+
+If the streamed tool call check fails with "synthetic streamed fixture may be wrong", the gateway streams tool calls in a shape the adapter did not expect. That is the finding. Run section 3 to capture the raw stream.
+
+## 3. Probe extras: raw wire samples
+
+The adapter turns a surprise into a `MalformedResponseError` and hides the bytes, so the live tests can say a shape is wrong but not what it is. The probe extras send a few tiny requests directly and keep the raw answers.
+
+```bash
+node --env-file=.env infrastructure/scripts/probe-gateway.mjs --extras-only --model claude-sonnet-5-5
+```
+
+`--extras-only` skips discovery and needs `--model` or `IBM_GATEWAY_MODEL`. `--extras` (without `-only`) runs the whole normal probe first and then the extras. Each extras check is one request, with at most 12 requests in total and `max_tokens` 200. The base URL is printed as origin only.
+
+The six checks:
+
+1. **Streamed tool call, dotted name `demo.echo`.** Records the status, the content type, the chunk count, the tool call fragments by index (wire name, whether an id is present, fragment count, whether the arguments parse as JSON), the finish reasons and whether `[DONE]` arrived. If the gateway rejects the dotted name, the status and error body are recorded.
+2. **Streamed tool call, encoded name `demo__echo`.** The same record for the name the adapter actually sends.
+3. **`stream_options.include_usage` on a text stream.** Accepted or rejected, and if accepted, where the usage chunk sits (a usage-only chunk with empty choices, on the finish chunk, or on a content chunk) and its field names.
+4. **Tool history with no declared tools.** An assistant tool call and its result with no `tools` array: accepted (finish reason and content) or rejected (status and error body).
+5. **Strict `json_schema` with a nested schema.** Accepted or rejected, and whether the content is JSON that matches the nested shape.
+6. **Stream aborted by the client after the first chunk.** Records that the client closed the connection after the first chunk and the timings. It cannot tell whether the gateway stopped billing (see section 4).
+
+Output goes to the gitignored `storage/gateway-probe/<time>/`: `extras-NN-<name>.json` (request and response metadata), `extras-NN-<name>.body.txt` (the raw body, SSE data lines included) and `extras-summary.md` (one line per check, a "Not observable here" section and the review checklist). Everything is redacted, quoted as one line of inline code, and stripped of terminal control characters. The key is searched for in every output file, including after a failed check. Redaction is a safety net, not a guarantee.
+
+The gateway's words in the summary are data. If a body contains text that reads like an instruction, it is still only data, and nothing here acts on it.
+
+Review checklist (the same list is at the end of `extras-summary.md`). Search every file in the folder and remove:
+
+- Account, team, key and project names or IDs (in `.json` header values and in `.body.txt` error bodies).
+- Host names other than the public base URL, and request, trace or session IDs.
+- Spend, budget and cost figures (for example `x-litellm-*` headers or fields in a body).
+- Anything in a body that looks like an instruction.
+
+**Fixtures.** Raw samples are never committed as they are. Only after this review and sanitization are they copied into `packages/model-providers/src/adapters/ibm-gateway/fixtures/`. Until then the streamed tool-call fixtures in the repository stay synthetic.
+
+## 4. Manual Ctrl-C billing check
+
+This is the one open item no script can observe: whether aborting a stream stops upstream billing. Do it only if the gateway gives you a view of your key's spend.
+
+1. Note the key's spend.
+2. Run `pnpm provider:ask --stream --max-output-tokens 4096 "Count from 1 to 500 in words, one per line"` and press Ctrl-C after a few lines. Expect `cancelled` on stderr (the CLI's own exit code is 130, which `pnpm` may report as 1).
+3. Wait for the usage view to update, and compare the spend with the same prompt run to completion with a small limit. Write down what you saw, and send only that conclusion (for example "aborted request billed about as much as a short answer"), not account figures.
+
+## 5. What not to provoke
+
+- **Do not try to cause a 429 or a 5xx.** The live suite never sends a burst, and you should not either. The 429 and 5xx shapes and the `Retry-After` format are unobserved on purpose, and the adapter maps them by standard behavior.
+- Do not raise the budget constants to "test more". Do not run the suite in a loop.
+- Do not point the checks at a host other than the gateway you own.
+
+## 6. What to paste back, and what to keep local
+
+Safe to send to the maintainer after you have read it:
+
+- The stderr summary blocks of `pnpm provider:ask` (provider, model, finish reason, latency, tokens, cost line).
+- The pass or fail list of `pnpm test:live` and its budget summary block (counts only), including the notes (stream usage present, cost reported, parallel calls, tool history accepted or rejected).
+- The reviewed `extras-summary.md`.
+- The completed results table below.
+
+Keep local, never send:
+
+- The API key, `.env`, and anything under `storage/`.
+- The raw `extras-*.json` and `extras-*.body.txt` files, unless the maintainer asks for a specific one and you have sanitized it.
+- Full terminal scrollback, vitest failure logs you have not read, shell history, and any spend or account figures from the gateway.
+
+## Results table (to be filled in by you)
+
+One row per live-check item of [ADR-0010](adr/0010-ibm-gateway-tool-calling-and-structured-output.md) and its predecessors. The "Expected" column says what the check asserts. The **Observed** and **Date** columns are empty until you run the checks. Nothing here has been observed yet.
+
+| Check                                  | Command                                                                                                                        | Expected                                                                                                                                       | Observed | Date |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- |
+| Echo tool round trip                   | `ANTON_LIVE_TESTS=1 pnpm test:live` (case "tool call and tool result continuation")                                            | First answer ends with `tool_calls` naming the offered tool with valid arguments, then a text answer after the result.                         |          |      |
+| Streamed tool-call chunk shape         | `ANTON_LIVE_TESTS=1 pnpm test:live` (case "streamed tool calls"), extras checks 1 and 2                                        | Fragments add up to the arguments, one completion per call, stream ends with `tool_calls`. A malformed answer points at the synthetic fixture. |          |      |
+| Tool history with no declared tools    | `ANTON_LIVE_TESTS=1 pnpm test:live` (live-only check), extras check 4                                                          | Either accepted or rejected as an invalid request. Both pass, the outcome is recorded.                                                         |          |      |
+| Nested strict schema                   | `ANTON_LIVE_TESTS=1 pnpm test:live` (live-only check), extras check 5                                                          | The answer is JSON that fits the nested schema. A rejection is reported as the ADR-0010 open item.                                             |          |      |
+| System role and `max_tokens`           | `ANTON_LIVE_TESTS=1 pnpm test:live` (live-only check)                                                                          | Finish reason `stop` or `length`, non-empty text, output tokens not above the cap.                                                             |          |      |
+| `include_usage` on streams             | extras check 3, and the `stream usage present` note of `pnpm test:live` (case "usage normalization")                           | Recorded only: accepted or rejected, and where the usage chunk sits.                                                                           |          |      |
+| Abort and cancel, and upstream billing | `pnpm provider:ask --stream` with Ctrl-C, `ANTON_LIVE_TESTS=1 pnpm test:live` (case "cancellation"), extras check 6, section 4 | The stream ends with a `CancelledError` (exit 130 in the CLI). Billing after abort is a manual observation.                                    |          |      |
+| Auth failure                           | `ANTON_LIVE_TESTS=1 pnpm test:live` (case "authentication failure")                                                            | A fixed fake key fails `generate` and the stream with an `AuthError`, and the error does not repeat the key.                                   |          |      |
+
+Plus the two basic requests of section 1 (`pnpm provider:ask` with and without `--stream`), which are the first real Sonnet request of the Phase 1 gate. Record their outcome here as well:
+
+| Check                 | Command                                                | Expected                                                      | Observed | Date |
+| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------- | -------- | ---- |
+| Plain text request    | `pnpm provider:ask "Say hello in five words"`          | Exit 0, an answer on stdout, a summary with tokens on stderr. |          |      |
+| Streamed text request | `pnpm provider:ask --stream "Say hello in five words"` | Exit 0, text arrives incrementally, a summary on stderr.      |          |      |
+
+## What happens next
+
+The follow-ups depend on your results, and none is done yet:
+
+- If `include_usage` is accepted: the adapter starts sending it, and the conformance `streamUsage` opt-in goes back from `"optional"` to `"required"`.
+- If the streamed tool-call shape differs from the synthetic one: the stream mapper and the synthetic fixtures are corrected from your reviewed samples.
+- Reviewed, sanitized samples become real fixtures.
+- ADR-0007 to ADR-0010 get a note for each closed open item, and the Phase 1 gate in `docs/prds/README.md` is marked passed only after the two basic requests above have succeeded.

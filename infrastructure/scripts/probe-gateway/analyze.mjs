@@ -4,13 +4,20 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const MAX_LISTED_MODELS = 15;
 const MAX_NOTE_LENGTH = 120;
 
-/** Refuses to send a key over plain HTTP, except to the local machine (tests, mock servers). */
+/**
+ * Refuses to send a key over plain HTTP, except to the local machine (tests, mock servers), and
+ * refuses a URL that carries userinfo, a query or a fragment: those can hold credentials, and the
+ * probe prints and stores the URL. Every message is fixed and never quotes the value.
+ */
 export function assertSafeBaseUrl(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`The gateway base URL is not a valid URL: ${value}`);
+  const url = URL.parse(value);
+  if (url === null) {
+    throw new Error("The gateway base URL is not a valid URL.");
+  }
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+    throw new Error(
+      "The gateway base URL must not contain credentials, a query or a fragment. Pass the key through IBM_GATEWAY_API_KEY.",
+    );
   }
   if (url.protocol !== "https:" && !LOOPBACK_HOSTS.has(url.hostname)) {
     throw new Error("Refusing to send the key over plain HTTP. Use an https base URL.");

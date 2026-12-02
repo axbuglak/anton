@@ -1,5 +1,5 @@
 import type { ToolCall, Usage } from "@anton/domain";
-import type { ModelProvider } from "../contracts/index.js";
+import type { ModelCapabilities, ModelProvider } from "../contracts/index.js";
 
 /**
  * A string a provider must never repeat in an error. Scenarios plant it in the simulated upstream
@@ -80,3 +80,26 @@ export interface ProviderUnderTest {
 export type ProviderFactory = (
   scenario: ConformanceScenario,
 ) => ProviderUnderTest | Promise<ProviderUnderTest>;
+
+/** What a live check can do besides calling the provider it is given. */
+export interface LiveContext {
+  /** What the provider declares, so a live check can skip a half that does not apply. */
+  readonly capabilities: ModelCapabilities;
+  /** Puts a note in the test report. A soft expectation that was not met is a "warning". */
+  readonly annotate: (message: string, type?: "notice" | "warning") => Promise<void>;
+  /** A provider for the same upstream that sends this key instead of the configured one. */
+  readonly withApiKey: (apiKey: string) => ModelProvider;
+}
+
+/**
+ * One conformance case against a real upstream. Property assertions only, because the exact text,
+ * tool calls and usage of a real answer cannot be known in advance.
+ */
+export type LiveVerify = (provider: ModelProvider, context: LiveContext) => Promise<void>;
+
+/** The real upstream a live run talks to. Both providers share one budget of requests and tokens. */
+export interface LiveProviderEnvironment {
+  readonly provider: ModelProvider;
+  /** A provider for the same upstream that sends `apiKey`. Used to provoke an authentication failure. */
+  withApiKey(apiKey: string): ModelProvider;
+}

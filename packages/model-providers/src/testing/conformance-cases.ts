@@ -1,6 +1,5 @@
 import { toolResultMessage, userMessage } from "@anton/domain";
 import type { ToolCall, Usage } from "@anton/domain";
-import { inspect } from "node:util";
 import { expect } from "vitest";
 import {
   AuthError,
@@ -18,8 +17,34 @@ import type {
   ModelStreamEvent,
   ToolDefinition,
 } from "../contracts/index.js";
+import {
+  collect,
+  expectNoLeak,
+  expectSingleTerminalEventLast,
+  expectStreamFailure,
+  expectWellFormedStreamedCall,
+  rejectionOf,
+  textOf,
+} from "./conformance-helpers.js";
+import { CLOCK_TOOL, SEARCH_TOOL } from "./conformance-tools.js";
+import {
+  liveAuthFailure,
+  liveBasicText,
+  liveCancellation,
+  liveMultipleToolCalls,
+  liveStreamedToolCalls,
+  liveStreamingText,
+  liveStructuredOutput,
+  liveToolRoundTrip,
+  liveUsage,
+} from "./live-verifications.js";
 import { LEAK_CANARY } from "./scenarios.js";
-import type { ConformanceScenario, RequestFacts, StreamUsagePolicy } from "./scenarios.js";
+import type {
+  ConformanceScenario,
+  LiveVerify,
+  RequestFacts,
+  StreamUsagePolicy,
+} from "./scenarios.js";
 
 /** Reports the requests that reached the upstream. Throws when the provider cannot observe them. */
 export type SentRequests = () => RequestFacts[];
@@ -46,6 +71,12 @@ export interface ConformanceCase {
     skipHalf: SkipHalf,
     options: CaseOptions,
   ) => Promise<void>;
+  /**
+   * The same case against a real upstream, with property assertions only (the exact text, calls
+   * and usage of a scripted reply cannot be known). A case without it must be listed in
+   * `LIVE_EXCLUDED_CASES` with a reason, which a default-CI test enforces.
+   */
+  readonly liveVerify?: LiveVerify;
 }
 
 const STALL_TIMEOUT_MS = 50;
@@ -59,17 +90,6 @@ const RETRY_AFTER_MS = 2000;
 const ANSWER_TEXT = "The answer is 42.";
 const ANSWER_USAGE: Usage = { inputTokens: 11, outputTokens: 7 };
 const STRUCTURED_TEXT = JSON.stringify({ city: "Berlin", population: 3_700_000 });
-
-const SEARCH_TOOL: ToolDefinition = {
-  name: "obsidian.search",
-  description: "Search notes",
-  inputSchema: { type: "object", properties: { query: { type: "string" } } },
-};
-const CLOCK_TOOL: ToolDefinition = {
-  name: "clock.now",
-  description: "Current time",
-  inputSchema: { type: "object", properties: {} },
-};
 
 const SEARCH_CALL: ToolCall = {
   id: "call_search_1",
@@ -109,41 +129,6 @@ function hangedAfterCancellation(label: string): string {
   return `${label} did not stop after cancellation`;
 }
 
-/** The error a promise rejects with, or `undefined` if it resolved. */
-function rejectionOf(operation: Promise<unknown>): Promise<unknown> {
-  return operation.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
-}
-
-async function collect(events: AsyncIterable<ModelStreamEvent>): Promise<ModelStreamEvent[]> {
-  const collected: ModelStreamEvent[] = [];
-  for await (const event of events) {
-    collected.push(event);
-  }
-  return collected;
-}
-
-/** The rule every stream must follow: exactly one terminal event, and it is the last one. */
-function expectSingleTerminalEventLast(events: readonly ModelStreamEvent[]): ModelStreamEvent {
-  const terminalIndexes = events.flatMap((event, index) =>
-    event.type === "done" || event.type === "error" ? [index] : [],
-  );
-  expect(terminalIndexes, "a stream ends with exactly one done or error event").toEqual([
-    events.length - 1,
-  ]);
-  return events[events.length - 1] as ModelStreamEvent;
-}
-
-function expectStreamFailure(events: readonly ModelStreamEvent[]) {
-  const last = expectSingleTerminalEventLast(events);
-  expect(last.type, "a failed stream must end with an error event, not stop silently").toBe(
-    "error",
-  );
-  return last.type === "error" ? last.error : undefined;
-}
-
 /**
  * Whether a case's streaming half applies. A provider without streaming skips it with a reason
  * that reaches the report, because the half is not covered.
@@ -156,22 +141,9 @@ function runsStreamHalf(capabilities: ModelCapabilities, skipHalf: SkipHalf): bo
   return false;
 }
 
-function textOf(events: readonly ModelStreamEvent[]): string {
-  return events.map((event) => (event.type === "text-delta" ? event.text : "")).join("");
-}
-
-function expectNoLeak(error: Error): void {
-  expect(error.message, "error messages must not repeat the upstream body").not.toContain(
-    LEAK_CANARY,
-  );
-  // A log serializer prints `cause`, so the body must stay out of it too.
-  expect(inspect(error.cause), "error causes must not repeat the upstream body").not.toContain(
-    LEAK_CANARY,
-  );
-}
-
 const basicText: ConformanceCase = {
   name: "basic text request",
+  liveVerify: liveBasicText,
   scenario: {
     replies: [{ kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE }],
     expectRequest: (facts) => {
@@ -190,6 +162,7 @@ const basicText: ConformanceCase = {
 
 const streamingText: ConformanceCase = {
   name: "streaming text",
+  liveVerify: liveStreamingText,
   requires: "streaming",
   scenario: { replies: [{ kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE }] },
   async verify(provider) {
@@ -202,6 +175,7 @@ const streamingText: ConformanceCase = {
 
 const toolCallRoundTrip: ConformanceCase = {
   name: "tool call and tool result continuation",
+  liveVerify: liveToolRoundTrip,
   requires: "toolCalling",
   scenario: {
     replies: [
@@ -245,6 +219,7 @@ const toolCallRoundTrip: ConformanceCase = {
 
 const multipleToolCalls: ConformanceCase = {
   name: "multiple tool calls in one answer",
+  liveVerify: liveMultipleToolCalls,
   requires: "parallelToolCalls",
   scenario: {
     replies: [{ kind: "tool-calls", toolCalls: [SEARCH_CALL, CLOCK_CALL], usage: ANSWER_USAGE }],
@@ -266,6 +241,7 @@ const multipleToolCalls: ConformanceCase = {
 
 const structuredOutput: ConformanceCase = {
   name: "structured output",
+  liveVerify: liveStructuredOutput,
   requires: "structuredOutput",
   scenario: {
     replies: [{ kind: "text", text: STRUCTURED_TEXT, usage: ANSWER_USAGE }],
@@ -319,53 +295,13 @@ function toolRequest(question: string, tools: readonly ToolDefinition[]): ModelR
   return { messages: [userMessage(question)], tools };
 }
 
-/** The tool-call events of a stream, in order, for the call with this ID. */
-function eventsOfToolCall(events: readonly ModelStreamEvent[], toolCallId: string) {
-  return events.filter(
-    (event) =>
-      (event.type === "tool-call-delta" && event.toolCallId === toolCallId) ||
-      (event.type === "tool-call-complete" && event.toolCall.id === toolCallId),
-  );
-}
-
-/** The fragments of one call joined in arrival order, parsed as the JSON object they must form. */
-function reassembledArguments(events: readonly ModelStreamEvent[], toolCall: ToolCall): unknown {
-  const joined = eventsOfToolCall(events, toolCall.id)
-    .map((event) => (event.type === "tool-call-delta" ? event.argumentsDelta : ""))
-    .join("");
-  try {
-    return JSON.parse(joined);
-  } catch (cause) {
-    throw new Error(
-      `the argument fragments of ${toolCall.id} do not form JSON: ${JSON.stringify(joined)}`,
-      { cause },
-    );
-  }
-}
-
 /** Checks one streamed tool-call answer against the calls its scenario scripted. */
 function expectStreamedToolCalls(
   events: readonly ModelStreamEvent[],
   expectedCalls: readonly ToolCall[],
 ): void {
   for (const expected of expectedCalls) {
-    expect(
-      reassembledArguments(events, expected),
-      `the fragments of ${expected.id} must add up to its arguments`,
-    ).toEqual(expected.arguments);
-
-    const completions = eventsOfToolCall(events, expected.id).filter(
-      (event) => event.type === "tool-call-complete",
-    );
-    expect(completions, `${expected.id} must complete exactly once`).toEqual([
-      { type: "tool-call-complete", toolCall: expected },
-    ]);
-
-    // A call is complete only after its last fragment, or a consumer would act on partial input.
-    const callEvents = eventsOfToolCall(events, expected.id);
-    expect(callEvents.at(-1)?.type, `${expected.id} must complete after its last fragment`).toBe(
-      "tool-call-complete",
-    );
+    expectWellFormedStreamedCall(events, expected);
   }
   const completed = events.filter((event) => event.type === "tool-call-complete");
   expect(completed, "no tool call may complete that the upstream did not send").toHaveLength(
@@ -392,6 +328,7 @@ const PARALLEL_HALF_SKIPPED =
  */
 const streamedToolCalls: ConformanceCase = {
   name: "streamed tool calls",
+  liveVerify: liveStreamedToolCalls,
   requires: "toolCalling",
   skipWhen: (capabilities) =>
     capabilities.streaming ? undefined : "provider does not declare the streaming capability",
@@ -481,6 +418,7 @@ const rateLimitHandling: ConformanceCase = {
 
 const authFailure: ConformanceCase = {
   name: "authentication failure",
+  liveVerify: liveAuthFailure,
   scenario: {
     replies: [
       { kind: "auth-failure", upstreamBody: LEAK_CANARY },
@@ -506,6 +444,7 @@ const authFailure: ConformanceCase = {
 
 const usageNormalization: ConformanceCase = {
   name: "usage normalization",
+  liveVerify: liveUsage,
   scenario: {
     replies: [
       { kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE },
@@ -550,6 +489,7 @@ const usageNormalization: ConformanceCase = {
 
 const cancellation: ConformanceCase = {
   name: "cancellation",
+  liveVerify: liveCancellation,
   requires: "cancellation",
   scenario: { replies: [{ kind: "stall" }, { kind: "stall" }, { kind: "stall" }] },
   async verify(provider, capabilities, _sentRequests, skipHalf) {
@@ -688,3 +628,16 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
   refusesUnsupportedRequests,
   streamedToolCalls,
 ];
+
+/**
+ * Cases that have no `liveVerify`, each with the reason. They need a scripted reply (a stall, a 429,
+ * a broken body), assert an exact scripted value, or never reach the network. A new case must have
+ * a `liveVerify` or an entry here, which a default-CI test enforces.
+ */
+export const LIVE_EXCLUDED_CASES: ReadonlyMap<string, string> = new Map([
+  ["image input", "the gateway adapter declares imageInput false, so there is nothing to send"],
+  ["timeout handling", "needs an upstream that stalls, which a real gateway cannot be told to do"],
+  ["rate-limit handling", "needs a scripted 429, and a live run must not provoke rate limits"],
+  ["malformed or truncated response", "needs an upstream that sends a broken body"],
+  ["refuses unsupported requests before sending", "refuses locally and never sends anything"],
+]);

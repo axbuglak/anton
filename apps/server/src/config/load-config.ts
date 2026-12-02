@@ -17,9 +17,6 @@ const DEFAULT_GATEWAY_TIMEOUT_MS = 60_000;
 const MAX_GATEWAY_TIMEOUT_MS = 600_000;
 const DEFAULT_GATEWAY_MAX_RETRIES = 2;
 const MAX_GATEWAY_MAX_RETRIES = 5;
-// A bearer key must not travel in cleartext, so plain http is for this machine only.
-// WHATWG URL keeps the brackets of an IPv6 host.
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
@@ -30,27 +27,13 @@ const wholeNumber = (min: number, max: number) =>
     .transform(Number)
     .pipe(z.number().min(min).max(max));
 
-function parseHttpUrl(value: string): URL | undefined {
-  const url = URL.parse(value);
-  return url?.protocol === "http:" || url?.protocol === "https:" ? url : undefined;
-}
-
-const gatewayBaseUrl = z
-  .string()
-  .superRefine((value, context) => {
-    // The same rules the adapter enforces itself. The problem text is fixed, never the value.
-    const problem = findBaseUrlProblem(value);
-    if (problem !== undefined) {
-      context.addIssue({ code: "custom", message: problem, continue: false });
-    }
-  })
-  .refine(
-    (value) => {
-      const url = parseHttpUrl(value);
-      return url?.protocol === "https:" || LOOPBACK_HOSTS.has(url?.hostname ?? "");
-    },
-    { error: "must use https unless the host is localhost, 127.0.0.1 or ::1" },
-  );
+const gatewayBaseUrl = z.string().superRefine((value, context) => {
+  // The same rules the adapter enforces itself. The problem text is fixed, never the value.
+  const problem = findBaseUrlProblem(value);
+  if (problem !== undefined) {
+    context.addIssue({ code: "custom", message: problem, continue: false });
+  }
+});
 
 const GATEWAY_REQUIRED_VARIABLES = [
   "IBM_GATEWAY_BASE_URL",

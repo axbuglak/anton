@@ -157,3 +157,7 @@ No usage chunk was observed (ADR-0007), and `stream_options.include_usage` is **
 - **The idle limit default of 60 seconds is unmeasured.** Measure time to first byte and the gaps on the live gateway.
 - **From ADR-0008, still open:** the total deadline across retries, and retrying transport errors on a POST that may already have been billed.
 - **The live streaming check moved to P1-07** (smoke CLI, Ctrl-C mid-stream).
+
+## Amendments
+
+- **P1-07 ([ADR-0011](0011-provider-smoke-cli-and-live-tests.md)), the live streaming checks have tooling, and are still not run.** The open items "does aborting the socket stop upstream billing", "the live SSE content type, the shape of a mid-stream error chunk and a usage chunk" and "the real time to first byte and gaps between chunks" are covered by `pnpm provider:ask --stream` (Ctrl-C), the live cancellation and usage checks, and the probe extras (`--extras-only`, a client-side abort and an `include_usage` stream). Upstream billing after an abort stays a manual observation. Steps and a results table are in [docs/live-checks.md](../live-checks.md). The real gateway has not been called, so nothing about streaming is newly verified.

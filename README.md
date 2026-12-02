@@ -2,7 +2,7 @@
 
 Personal, self-hosted, AI-provider-agnostic assistant. One backend, many clients. See `CLAUDE.md` for the rules and `docs/prds/README.md` for the build plan.
 
-Status: early build. Phase 0 is done (tooling, config and logging, a server with a health endpoint, docs and ADRs). There is no chat or model access yet.
+Status: early build. Phase 0 is done (tooling, config and logging, a server with a health endpoint, docs and ADRs). Phase 1 tooling is done through P1-07: a provider contract, a fake provider, an IBM gateway adapter, the `provider:ask` smoke CLI and opt-in live tests. The real gateway has not been called yet, so the Phase 1 gate is pending your live run (see [live checks](docs/live-checks.md)). There is no chat yet.
 
 ## Documentation
 
@@ -18,16 +18,18 @@ Status: early build. Phase 0 is done (tooling, config and logging, a server with
 
 ## Commands
 
-| Command          | What it does                                                    |
-| ---------------- | --------------------------------------------------------------- |
-| `pnpm install`   | Install dependencies                                            |
-| `pnpm typecheck` | Type-check all packages, including tests                        |
-| `pnpm lint`      | ESLint, including import-cycle and package boundary rules       |
-| `pnpm test`      | Run Vitest                                                      |
-| `pnpm build`     | Compile to `dist/` (tests excluded)                             |
-| `pnpm dev`       | Run the server with file watching                               |
-| `pnpm start`     | Run the built server                                            |
-| `pnpm format`    | Format with Prettier (`format:check` verifies without changing) |
+| Command                             | What it does                                                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                      | Install dependencies                                                                                                                               |
+| `pnpm typecheck`                    | Type-check all packages, including tests                                                                                                           |
+| `pnpm lint`                         | ESLint, including import-cycle and package boundary rules                                                                                          |
+| `pnpm test`                         | Run Vitest                                                                                                                                         |
+| `pnpm build`                        | Compile to `dist/` (tests excluded)                                                                                                                |
+| `pnpm dev`                          | Run the server with file watching                                                                                                                  |
+| `pnpm start`                        | Run the built server                                                                                                                               |
+| `pnpm format`                       | Format with Prettier (`format:check` verifies without changing)                                                                                    |
+| `pnpm provider:ask "<prompt>"`      | Send one prompt through the configured provider (`--stream`, `--max-output-tokens`). Needs the `IBM_GATEWAY_*` settings and calls the real gateway |
+| `ANTON_LIVE_TESTS=1 pnpm test:live` | Opt-in live tests against the real gateway (billed, never in CI). Without the flag they are skipped. See `docs/live-checks.md`                     |
 
 ## Layout
 
