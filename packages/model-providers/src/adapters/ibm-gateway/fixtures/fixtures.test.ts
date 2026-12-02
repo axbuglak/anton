@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { chatCompletionResponseSchema } from "../wire-schema.js";
 
 const FIXTURE_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const SONNET_MODEL_ID = "claude-sonnet-5-5";
@@ -93,6 +94,25 @@ describe("IBM gateway fixtures describe the verified wire format", () => {
     expect(new Set(calls.map((call) => call.id)).size).toBe(2);
     expect(JSON.parse(calls[1]?.function.arguments ?? "")).toEqual({ city: "Tokyo" });
   });
+
+  it.each(["openai-tool-call", "openai-parallel-tools"])(
+    "%s parses with the wire response schema, empty content and extra index key included",
+    (name) => {
+      const body = readFixture(name).response.body;
+      const parsed = chatCompletionResponseSchema.parse(body);
+      const rawMessage = (body as { choices: Array<{ message: { tool_calls: object[] } }> })
+        .choices[0]?.message;
+
+      expect(parsed.choices[0]?.message.content).toBe("");
+      expect(rawMessage?.tool_calls.length).toBeGreaterThan(0);
+      for (const rawCall of rawMessage?.tool_calls ?? []) {
+        expect(rawCall).toHaveProperty("index");
+      }
+      expect(parsed.choices[0]?.message.tool_calls).toHaveLength(
+        rawMessage?.tool_calls.length ?? -1,
+      );
+    },
+  );
 
   it("answers a tool result with a tool message that refers back to the call ID", () => {
     const fixture = readFixture("openai-tool-result");

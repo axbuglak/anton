@@ -1,28 +1,39 @@
 import { assistantMessage } from "@anton/domain";
-import type { Usage } from "@anton/domain";
+import type { ToolCall, Usage } from "@anton/domain";
 import { MalformedResponseError } from "../../contracts/index.js";
 import type { FinishReason, ModelResponse } from "../../contracts/index.js";
+import { mapFinishReason } from "./finish-reason.js";
+import {
+  MAX_TOOL_CALLS_PER_TURN,
+  MAX_TOTAL_TOOL_ARGUMENT_CHARS,
+  buildToolCall,
+} from "./tool-arguments.js";
+import type { ToolNameTable } from "./tool-name-mapper.js";
 import { chatCompletionResponseSchema } from "./wire-schema.js";
+import type { ChatCompletionResponse } from "./wire-schema.js";
 import type { ZodError } from "zod";
+
+type WireCall = NonNullable<
+  ChatCompletionResponse["choices"][number]["message"]["tool_calls"]
+>[number];
 
 /** The only response header that carries cost (ADR-0007). Cost is never estimated locally. */
 export const COST_HEADER_NAME = "x-litellm-response-cost";
 
-// `tool_calls` is a valid gateway value, but tool calling arrives in P1-06, so it is unexpected here.
-// A Map, not an object: a reason such as "constructor" must not resolve through the prototype.
-export const TEXT_FINISH_REASONS: ReadonlyMap<string, FinishReason> = new Map([
-  ["stop", "stop"],
-  ["length", "length"],
-]);
 // Decimal, with an optional negative exponent because the gateway sends tiny costs as
 // "7.999999999999999e-05" (ADR-0007). `Number()` alone would also accept "0x10" and "1e3".
 const DECIMAL_COST_PATTERN = /^\d+(\.\d+)?(e-\d+)?$/i;
 
 /**
  * Maps a gateway chat completion to the canonical response. Gateway bodies are untrusted input:
- * anything unexpected is a `MalformedResponseError` whose message never includes response content.
+ * anything unexpected is a `MalformedResponseError` whose message never includes response content,
+ * tool names or tool arguments.
  */
-export function fromChatCompletion(body: unknown, costHeader: string | null): ModelResponse {
+export function fromChatCompletion(
+  body: unknown,
+  costHeader: string | null,
+  table: ToolNameTable,
+): ModelResponse {
   const parsed = chatCompletionResponseSchema.safeParse(body);
   if (!parsed.success) {
     throw new MalformedResponseError(
@@ -34,19 +45,13 @@ export function fromChatCompletion(body: unknown, costHeader: string | null): Mo
   if (choice === undefined) {
     throw new MalformedResponseError("Gateway response has no choices");
   }
-  if (choice.message.tool_calls !== undefined && choice.message.tool_calls !== null) {
-    if (choice.message.tool_calls.length > 0) {
-      throw new MalformedResponseError("Gateway response has tool calls that were not requested");
-    }
-  }
 
-  const finishReason = TEXT_FINISH_REASONS.get(choice.finish_reason ?? "");
-  if (finishReason === undefined) {
-    throw new MalformedResponseError("Gateway response has an unsupported finish reason");
-  }
+  const finishReason = mapFinishReason(choice.finish_reason);
+  const toolCalls = buildToolCalls(choice.message.tool_calls ?? [], table);
+  assertFinishReasonMatchesCalls(finishReason, toolCalls.length);
 
   return {
-    message: assistantMessage(choice.message.content ?? ""),
+    message: assistantMessage(choice.message.content ?? "", toolCalls),
     finishReason,
     usage: buildUsage(
       parsed.data.usage.prompt_tokens,
@@ -54,6 +59,48 @@ export function fromChatCompletion(body: unknown, costHeader: string | null): Mo
       costHeader,
     ),
   };
+}
+
+function buildToolCalls(wireCalls: readonly WireCall[], table: ToolNameTable): ToolCall[] {
+  if (wireCalls.length === 0) {
+    return [];
+  }
+  if (!table.offered) {
+    throw new MalformedResponseError("Gateway response has tool calls that were not requested");
+  }
+  if (wireCalls.length > MAX_TOOL_CALLS_PER_TURN) {
+    throw new MalformedResponseError("Gateway response has too many tool calls");
+  }
+
+  const totalArgumentChars = wireCalls.reduce(
+    (sum, call) => sum + call.function.arguments.length,
+    0,
+  );
+  if (totalArgumentChars > MAX_TOTAL_TOOL_ARGUMENT_CHARS) {
+    throw new MalformedResponseError("Tool call arguments of this turn exceed the size limit");
+  }
+
+  const seenIds = new Set<string>();
+  return wireCalls.map((wireCall) => {
+    if (seenIds.has(wireCall.id)) {
+      throw new MalformedResponseError("Gateway response repeats a tool call id");
+    }
+    seenIds.add(wireCall.id);
+    return buildToolCall(wireCall.id, wireCall.function.name, wireCall.function.arguments, table);
+  });
+}
+
+/**
+ * `length` with calls means the arguments may be cut off, and `stop` with calls contradicts itself:
+ * executing either would act on input the model did not finish or mean.
+ */
+function assertFinishReasonMatchesCalls(finishReason: FinishReason, callCount: number): void {
+  if (finishReason === "tool_calls" && callCount === 0) {
+    throw new MalformedResponseError("Gateway response ends with tool_calls but has none");
+  }
+  if (finishReason !== "tool_calls" && callCount > 0) {
+    throw new MalformedResponseError("Gateway response has tool calls but another finish reason");
+  }
 }
 
 function buildUsage(inputTokens: number, outputTokens: number, costHeader: string | null): Usage {

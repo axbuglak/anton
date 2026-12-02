@@ -314,6 +314,116 @@ const imageInput: ConformanceCase = {
   },
 };
 
+/** Offers the tools a scenario's calls need, so the request itself is valid for the capability. */
+function toolRequest(question: string, tools: readonly ToolDefinition[]): ModelRequest {
+  return { messages: [userMessage(question)], tools };
+}
+
+/** The tool-call events of a stream, in order, for the call with this ID. */
+function eventsOfToolCall(events: readonly ModelStreamEvent[], toolCallId: string) {
+  return events.filter(
+    (event) =>
+      (event.type === "tool-call-delta" && event.toolCallId === toolCallId) ||
+      (event.type === "tool-call-complete" && event.toolCall.id === toolCallId),
+  );
+}
+
+/** The fragments of one call joined in arrival order, parsed as the JSON object they must form. */
+function reassembledArguments(events: readonly ModelStreamEvent[], toolCall: ToolCall): unknown {
+  const joined = eventsOfToolCall(events, toolCall.id)
+    .map((event) => (event.type === "tool-call-delta" ? event.argumentsDelta : ""))
+    .join("");
+  try {
+    return JSON.parse(joined);
+  } catch (cause) {
+    throw new Error(
+      `the argument fragments of ${toolCall.id} do not form JSON: ${JSON.stringify(joined)}`,
+      { cause },
+    );
+  }
+}
+
+/** Checks one streamed tool-call answer against the calls its scenario scripted. */
+function expectStreamedToolCalls(
+  events: readonly ModelStreamEvent[],
+  expectedCalls: readonly ToolCall[],
+): void {
+  for (const expected of expectedCalls) {
+    expect(
+      reassembledArguments(events, expected),
+      `the fragments of ${expected.id} must add up to its arguments`,
+    ).toEqual(expected.arguments);
+
+    const completions = eventsOfToolCall(events, expected.id).filter(
+      (event) => event.type === "tool-call-complete",
+    );
+    expect(completions, `${expected.id} must complete exactly once`).toEqual([
+      { type: "tool-call-complete", toolCall: expected },
+    ]);
+
+    // A call is complete only after its last fragment, or a consumer would act on partial input.
+    const callEvents = eventsOfToolCall(events, expected.id);
+    expect(callEvents.at(-1)?.type, `${expected.id} must complete after its last fragment`).toBe(
+      "tool-call-complete",
+    );
+  }
+  const completed = events.filter((event) => event.type === "tool-call-complete");
+  expect(completed, "no tool call may complete that the upstream did not send").toHaveLength(
+    expectedCalls.length,
+  );
+  expect(expectSingleTerminalEventLast(events)).toEqual({
+    type: "done",
+    finishReason: "tool_calls",
+  });
+}
+
+const STREAMED_SINGLE_CALL_REQUEST = toolRequest(TOOL_QUESTION, [SEARCH_TOOL]);
+const STREAMED_PARALLEL_CALLS_REQUEST = toolRequest("Search and tell me the time", [
+  SEARCH_TOOL,
+  CLOCK_TOOL,
+]);
+const PARALLEL_HALF_SKIPPED =
+  "parallel half skipped: provider does not declare the parallelToolCalls capability";
+
+/**
+ * Beyond the twelve cases of spec 5.8 (ADR-0006): the spec has no case for tool calls that arrive
+ * as a stream, and that is where an adapter reassembles partial JSON. One request per half, so the
+ * scenario holds two replies.
+ */
+const streamedToolCalls: ConformanceCase = {
+  name: "streamed tool calls",
+  requires: "toolCalling",
+  skipWhen: (capabilities) =>
+    capabilities.streaming ? undefined : "provider does not declare the streaming capability",
+  scenario: {
+    replies: [
+      { kind: "tool-calls", toolCalls: [SEARCH_CALL], usage: ANSWER_USAGE },
+      { kind: "tool-calls", toolCalls: [SEARCH_CALL, CLOCK_CALL], usage: ANSWER_USAGE },
+    ],
+    expectRequest: (facts, index) => {
+      expect(facts.toolNames, "tool definitions must be sent on every request").toEqual(
+        (index === 0 ? STREAMED_SINGLE_CALL_REQUEST : STREAMED_PARALLEL_CALLS_REQUEST).tools?.map(
+          (tool) => tool.name,
+        ),
+      );
+    },
+  },
+  async verify(provider, capabilities, _sentRequests, skipHalf) {
+    expectStreamedToolCalls(await collect(provider.stream(STREAMED_SINGLE_CALL_REQUEST)), [
+      SEARCH_CALL,
+    ]);
+
+    if (!capabilities.parallelToolCalls) {
+      skipHalf(PARALLEL_HALF_SKIPPED);
+      return;
+    }
+    expectStreamedToolCalls(await collect(provider.stream(STREAMED_PARALLEL_CALLS_REQUEST)), [
+      SEARCH_CALL,
+      CLOCK_CALL,
+    ]);
+  },
+};
+
 const timeoutHandling: ConformanceCase = {
   name: "timeout handling",
   // One stalled reply per half: the generate half and the stream half each send a request.
@@ -558,7 +668,10 @@ const refusesUnsupportedRequests: ConformanceCase = {
   },
 };
 
-/** The twelve cases of spec §5.8 in the spec's order, then the extra refusal case (ADR-0006). */
+/**
+ * The twelve cases of spec §5.8 in the spec's order, then two extra cases (ADR-0006): the refusal
+ * case and the streamed tool calls case.
+ */
 export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
   basicText,
   streamingText,
@@ -573,4 +686,5 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
   cancellation,
   malformedResponse,
   refusesUnsupportedRequests,
+  streamedToolCalls,
 ];

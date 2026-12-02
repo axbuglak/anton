@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import { assistantMessage, toolResultMessage, userMessage } from "@anton/domain";
+import type { ToolCall } from "@anton/domain";
 import { describe, expect, it, vi } from "vitest";
 import {
   AuthError,
@@ -205,7 +206,10 @@ describe("IbmGatewayProvider.generate", () => {
     expect(capabilities).toEqual(IBM_GATEWAY_CAPABILITIES);
     expect(capabilities).toMatchObject({
       streaming: true,
-      toolCalling: false,
+      toolCalling: true,
+      parallelToolCalls: true,
+      structuredOutput: true,
+      imageInput: false,
       cancellation: true,
       contextLength: 1_000_000,
     });
@@ -385,47 +389,329 @@ describe("IbmGatewayProvider cancellation and timeout", () => {
 });
 
 describe("IbmGatewayProvider unsupported requests", () => {
-  const TOOL = { name: "clock.now", description: "Current time", inputSchema: {} };
-  const unsupported: ReadonlyArray<readonly [string, ModelRequest, string]> = [
-    ["tools", { ...PING, tools: [TOOL] }, "toolCalling"],
-    [
-      "a tool result message",
-      { messages: [userMessage("hi"), toolResultMessage("call_1", "12:00")] },
-      "toolCalling",
-    ],
-    [
-      "an assistant tool call",
+  const IMAGE_REQUEST: ModelRequest = {
+    messages: [
       {
-        messages: [
-          userMessage("hi"),
-          assistantMessage("", [{ id: "call_1", name: "clock.now", arguments: {} }]),
-        ],
+        role: "user",
+        content: [{ type: "image", reference: "img_1", mediaType: "image/png" }],
       },
-      "toolCalling",
     ],
-    ["a response schema", { ...PING, responseSchema: { type: "object" } }, "structuredOutput"],
-    [
-      "an image",
-      {
-        messages: [
-          {
-            role: "user",
-            content: [{ type: "image", reference: "img_1", mediaType: "image/png" }],
-          },
-        ],
-      },
-      "imageInput",
-    ],
-  ];
+  };
 
-  it.each(unsupported)("refuses %s before sending", async (_name, request, capability) => {
+  it("refuses an image before sending: a reference cannot be turned into bytes yet", async () => {
     const { provider, requests } = harness(okReply);
+
+    const failure = await failureOf(provider.generate(IMAGE_REQUEST));
+
+    expect(failure).toBeInstanceOf(UnsupportedCapabilityError);
+    expect((failure as UnsupportedCapabilityError).capability).toBe("imageInput");
+    expect(requests).toHaveLength(0);
+  });
+});
+
+const SEARCH_TOOL = {
+  name: "obsidian.search",
+  description: "Search the vault",
+  inputSchema: { type: "object", properties: { query: { type: "string" } } },
+};
+const CLOCK_TOOL = { name: "clock.now", description: "Current time", inputSchema: {} };
+const TOOL_REQUEST: ModelRequest = { ...PING, tools: [SEARCH_TOOL, CLOCK_TOOL] };
+const USAGE = { prompt_tokens: 30, completion_tokens: 9 };
+
+interface WireCallInput {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: string;
+}
+
+/** A gateway answer that carries tool calls, in the captured OpenAI shape (with the extra `index`). */
+function toolCallsBody(calls: readonly WireCallInput[], finishReason = "tool_calls"): string {
+  return JSON.stringify({
+    choices: [
+      {
+        finish_reason: finishReason,
+        message: {
+          content: "",
+          tool_calls: calls.map((call, index) => ({
+            index,
+            type: "function",
+            id: call.id,
+            function: { name: call.name, arguments: call.arguments },
+          })),
+        },
+      },
+    ],
+    usage: USAGE,
+  });
+}
+
+function sentBody(requests: readonly HttpPostRequest[], position = 0): Record<string, unknown> {
+  return JSON.parse(requests[position]?.body ?? "{}") as Record<string, unknown>;
+}
+
+describe("IbmGatewayProvider.generate: tool calling", () => {
+  it("maps a tool call answer to decoded dotted names and the tool_calls finish reason", async () => {
+    const wire = toolCallsBody([
+      { id: "call_1", name: "obsidian__search", arguments: '{"query":"anton"}' },
+    ]);
+    const { provider, requests } = harness(respond(200, wire));
+
+    const response = await provider.generate(TOOL_REQUEST);
+
+    expect(response.finishReason).toBe("tool_calls");
+    expect(response.message).toEqual(
+      assistantMessage("", [
+        { id: "call_1", name: "obsidian.search", arguments: { query: "anton" } },
+      ]),
+    );
+    expect(response.usage).toEqual({ inputTokens: 30, outputTokens: 9 });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("returns parallel tool calls in order", async () => {
+    const wire = toolCallsBody([
+      { id: "call_1", name: "obsidian__search", arguments: '{"query":"a"}' },
+      { id: "call_2", name: "clock__now", arguments: "" },
+    ]);
+    const { provider } = harness(respond(200, wire));
+
+    const response = await provider.generate(TOOL_REQUEST);
+
+    expect(response.message.toolCalls).toEqual([
+      { id: "call_1", name: "obsidian.search", arguments: { query: "a" } },
+      { id: "call_2", name: "clock.now", arguments: {} },
+    ]);
+  });
+
+  it("sends the tools with encoded names and never tool_choice, parallel_tool_calls or stream_options", async () => {
+    const { provider, requests } = harness(okReply);
+
+    await provider.generate(TOOL_REQUEST);
+
+    const body = sentBody(requests);
+    expect(body["tools"]).toEqual([
+      {
+        type: "function",
+        function: {
+          name: "obsidian__search",
+          description: "Search the vault",
+          parameters: SEARCH_TOOL.inputSchema,
+        },
+      },
+      {
+        type: "function",
+        function: { name: "clock__now", description: "Current time", parameters: {} },
+      },
+    ]);
+    for (const forbidden of ["tool_choice", "parallel_tool_calls", "stream_options"]) {
+      expect(requests[0]?.body).not.toContain(forbidden);
+    }
+  });
+
+  it("continues a tool round trip with encoded names, stringified arguments and an error prefix", async () => {
+    const { provider, requests } = harness(okReply);
+    const call: ToolCall = { id: "call_1", name: "obsidian.search", arguments: { query: "a" } };
+    const failedCall: ToolCall = { id: "call_2", name: "clock.now", arguments: {} };
+
+    await provider.generate({
+      messages: [
+        userMessage("find a and the time"),
+        assistantMessage("", [call, failedCall]),
+        toolResultMessage("call_1", "3 notes"),
+        toolResultMessage("call_2", "clock unavailable", true),
+      ],
+      tools: [SEARCH_TOOL, CLOCK_TOOL],
+    });
+
+    expect(sentBody(requests)["messages"]).toEqual([
+      { role: "user", content: "find a and the time" },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "obsidian__search", arguments: '{"query":"a"}' },
+          },
+          { id: "call_2", type: "function", function: { name: "clock__now", arguments: "{}" } },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_1", content: "3 notes" },
+      { role: "tool", tool_call_id: "call_2", content: "Error: clock unavailable" },
+    ]);
+  });
+
+  it("sends a response schema as response_format json_schema", async () => {
+    const { provider, requests } = harness(okReply);
+    const schema = { type: "object", properties: { answer: { type: "string" } } };
+
+    await provider.generate({ ...PING, responseSchema: schema });
+
+    const format = sentBody(requests)["response_format"] as {
+      type: string;
+      json_schema: { strict: boolean; schema: unknown };
+    };
+    expect(format.type).toBe("json_schema");
+    expect(format.json_schema.strict).toBe(true);
+    expect(format.json_schema.schema).toEqual(schema);
+  });
+
+  it("fails with MalformedResponseError and no retry on arguments that are not JSON", async () => {
+    const wire = toolCallsBody([{ id: "call_1", name: "clock__now", arguments: "{not json" }]);
+    const { provider, requests } = harness(respond(200, wire), okReply);
+
+    const failure = await failureOf(provider.generate(TOOL_REQUEST));
+
+    expect(failure).toBeInstanceOf(MalformedResponseError);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("rejects a tool call answer to a request that offered no tools", async () => {
+    const wire = toolCallsBody([{ id: "call_1", name: "clock__now", arguments: "{}" }]);
+    const { provider } = harness(respond(200, wire));
+
+    await expect(provider.generate(PING)).rejects.toBeInstanceOf(MalformedResponseError);
+  });
+
+  it("refuses colliding wire names with InvalidRequestError before any HTTP call", async () => {
+    const { provider, requests } = harness(okReply);
+    const colliding = [
+      { ...CLOCK_TOOL, name: "a__b" },
+      { ...CLOCK_TOOL, name: "a.b" },
+    ];
+
+    const failure = await failureOf(provider.generate({ ...PING, tools: colliding }));
+
+    expect(failure).toBeInstanceOf(InvalidRequestError);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("refuses unserializable stored arguments with InvalidRequestError, not a RangeError", async () => {
+    const { provider, requests } = harness(okReply);
+    let nested: Record<string, unknown> = {};
+    for (let level = 0; level < 100_000; level += 1) {
+      nested = { a: nested };
+    }
+    const request: ModelRequest = {
+      messages: [
+        userMessage("go"),
+        assistantMessage("", [
+          { id: "call_1", name: "clock.now", arguments: nested as ToolCall["arguments"] },
+        ]),
+      ],
+      tools: [CLOCK_TOOL],
+    };
 
     const failure = await failureOf(provider.generate(request));
 
-    expect(failure).toBeInstanceOf(UnsupportedCapabilityError);
-    expect((failure as UnsupportedCapabilityError).capability).toBe(capability);
+    expect(failure).toBeInstanceOf(InvalidRequestError);
     expect(requests).toHaveLength(0);
+  });
+
+  it("answers a hostile unoffered tool name with MalformedResponseError", async () => {
+    const wire = toolCallsBody([{ id: "call_1", name: "rm -rf!", arguments: "{}" }]);
+    const { provider } = harness(respond(200, wire));
+
+    const failure = await failureOf(provider.generate({ ...PING, tools: [CLOCK_TOOL] }));
+
+    expect(failure).toBeInstanceOf(MalformedResponseError);
+  });
+
+  it("sends a stored name that collides with a tool offered now", async () => {
+    const { provider, requests } = harness(okReply);
+    const request: ModelRequest = {
+      messages: [
+        userMessage("go"),
+        assistantMessage("", [{ id: "call_1", name: "x__y", arguments: {} }]),
+        toolResultMessage("call_1", "ok"),
+      ],
+      tools: [{ ...CLOCK_TOOL, name: "x.y" }],
+    };
+
+    await provider.generate(request);
+
+    expect(requests).toHaveLength(1);
+  });
+
+  it("refuses a tool name outside the allowlist without echoing it", async () => {
+    const { provider, requests } = harness(okReply);
+    const hostile = { ...CLOCK_TOOL, name: `bad name ${BODY_CANARY}` };
+
+    const failure = await failureOf(provider.generate({ ...PING, tools: [hostile] }));
+
+    expect(failure).toBeInstanceOf(InvalidRequestError);
+    expectNoSecrets(failure);
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe("IbmGatewayProvider.generate: tool data stays out of errors and events", () => {
+  const ID_CANARY = "sk-call-id-canary-5555";
+  const NAME_CANARY = "sk_name_canary_6666";
+  const ARGS_CANARY = "sk-args-canary-7777";
+  const ALL = [ID_CANARY, NAME_CANARY, ARGS_CANARY, BODY_CANARY];
+
+  function expectNone(...values: unknown[]): void {
+    const text = values.map((value) => `${dump(value)}${JSON.stringify(value)}`).join("");
+    for (const canary of ALL) {
+      expect(text).not.toContain(canary);
+    }
+  }
+
+  const leaky: ReadonlyArray<readonly [string, string]> = [
+    [
+      "arguments that are not JSON",
+      toolCallsBody([{ id: ID_CANARY, name: NAME_CANARY, arguments: `{"k": ${ARGS_CANARY}` }]),
+    ],
+    [
+      "arguments that are not an object",
+      toolCallsBody([{ id: ID_CANARY, name: NAME_CANARY, arguments: `["${ARGS_CANARY}"]` }]),
+    ],
+    [
+      "a repeated call id",
+      toolCallsBody([
+        { id: ID_CANARY, name: NAME_CANARY, arguments: "{}" },
+        { id: ID_CANARY, name: NAME_CANARY, arguments: `{"k":"${ARGS_CANARY}"}` },
+      ]),
+    ],
+    [
+      "tool calls with the stop finish reason",
+      toolCallsBody(
+        [{ id: ID_CANARY, name: NAME_CANARY, arguments: `{"k":"${ARGS_CANARY}"}` }],
+        "stop",
+      ),
+    ],
+  ];
+
+  it.each(leaky)("keeps canaries out of the error for %s", async (_name, wire) => {
+    const { provider, events } = harness(respond(200, wire));
+
+    const failure = await failureOf(provider.generate(TOOL_REQUEST));
+
+    expect(failure).toBeInstanceOf(MalformedResponseError);
+    expectNone(failure, events);
+  });
+
+  it("keeps canaries out of the events when an unknown tool name is returned as data", async () => {
+    const wire = toolCallsBody([{ id: ID_CANARY, name: NAME_CANARY, arguments: "{}" }]);
+    const { provider, events } = harness(respond(200, wire));
+
+    const response = await provider.generate(TOOL_REQUEST);
+
+    // The unknown name is passed on unchanged for the runtime to reject; only logs must stay clean.
+    expect(response.message.toolCalls[0]?.name).toBe(NAME_CANARY);
+    expectNone(events);
+  });
+
+  it("keeps a canary in an upstream error body out of the error of a tool request", async () => {
+    const body = JSON.stringify({ error: { message: `bad tools ${ARGS_CANARY} ${BODY_CANARY}` } });
+    const { provider, events } = harness(respond(400, body));
+
+    const failure = await failureOf(provider.generate(TOOL_REQUEST));
+
+    expect(failure).toBeInstanceOf(InvalidRequestError);
+    expectNone(failure, events);
   });
 });
 

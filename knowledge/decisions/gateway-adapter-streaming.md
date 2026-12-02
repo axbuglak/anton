@@ -3,11 +3,13 @@ type: Decision
 title: "IBM gateway adapter: streaming and cancellation (P1-05)"
 description: "Streaming is a pull-based SSE reader with one terminal event, an idle limit equal to IBM_GATEWAY_TIMEOUT_MS plus a 10 minute total limit, retry only before the headers, and no stream usage because stream_options is not sent."
 tags: [gateway, adapter, p1-05, streaming, sse, cancellation, timeouts, conformance]
-generated: { by: agent/mcp, at: "2026-12-02T00:33:17Z" }
+generated: { by: agent/mcp, at: "2026-12-02T01:21:29Z" }
 status: stable
 ---
 
 Decided 2026-12-02 in `docs/adr/0009-ibm-gateway-streaming-and-cancellation.md`. Built and tested against a mock gateway (P1-03 stream fixture plus scripted faults). The real gateway has NOT been called: nothing about streaming is newly live-verified. The first live check is the P1-07 smoke CLI.
+
+Update (P1-06, ADR-0010): `toolCalling`, `parallelToolCalls` and `structuredOutput` are now true and streamed tool calls are accumulated and released at `[DONE]` (see `decisions/gateway-adapter-tool-calling`). The stream usage decision below is unchanged, and the IBM adapter now skips only the image input case.
 
 ## Structure
 `HttpClient.openStream` returns headers and a lazy body. A pure SSE parser (`sse-parser.ts`), a pure stream mapper (`stream-mapper.ts`), an attempt guard (`idle-watchdog.ts`) and `stream-reader.ts` (pull loop and error normalization) are composed by `IbmGatewayProvider.stream()`. Pull-based backpressure: a chunk is read only when the consumer asks.
@@ -19,8 +21,8 @@ Decided 2026-12-02 in `docs/adr/0009-ibm-gateway-streaming-and-cancellation.md`.
 - Timeouts: idle limit = `IBM_GATEWAY_TIMEOUT_MS` (time to first byte and between chunks, reset on every byte including comments, paused while the consumer holds an event). Total limit 10 minutes (`maxStreamDurationMs`, no env var), never retried. No new environment variable was added.
 - Retry only in the open phase, never after 2xx headers.
 - Usage: no usage chunk observed (ADR-0007) and `stream_options.include_usage` is deliberately not sent until a live probe verifies it. Stream usage is absent in practice, so the runtime takes usage from `generate`.
-- Capabilities: `streaming` true. toolCalling, parallelToolCalls, structuredOutput, imageInput stay false until P1-06.
-- Conformance: `streamUsage: "required" | "optional"` on ProviderUnderTest (default required, IBM opts in to optional citing ADR-0007), timeout case has a stream half, skipped halves are printed as warnings. The IBM adapter skips four cases (tools, parallel tools, structured output, image input).
+- Capabilities at P1-05: `streaming` true, the tool and structured output flags false. Since P1-06 the tool, parallel tool and structured output flags are true and only imageInput is false.
+- Conformance: `streamUsage: "required" | "optional"` on ProviderUnderTest (default required, IBM opts in to optional citing ADR-0007), timeout case has a stream half, skipped halves are printed as warnings. At P1-05 the IBM adapter skipped four cases. Since P1-06 it skips only image input.
 - Security: validation messages capped (5 paths, 200 chars), usage counts bounded at 100,000,000, redirect manual, canary tests on chunks and headers.
 
 ## Open items
@@ -34,3 +36,4 @@ Decided 2026-12-02 in `docs/adr/0009-ibm-gateway-streaming-and-cancellation.md`.
 - [IBM gateway adapter: text and errors (P1-04)](gateway-adapter-text-and-errors.md): Builds on the P1-04 adapter: replaces the stream() placeholder and resolves the stream deadline it left open
 - [Provider-agnostic model layer](provider-agnostic-models.md): Extends the conformance suite (streamUsage opt-in, timeout stream half, skipped-half reporting)
 - [IBM gateway (first model route)](../facts/ibm-gateway.md): Maps the observed stream format (SSE, no usage chunk) and marks what is mock-verified only
+- [IBM gateway adapter: tool calling and structured output (P1-06)](gateway-adapter-tool-calling.md): Adds streamed tool calls on top of this reader

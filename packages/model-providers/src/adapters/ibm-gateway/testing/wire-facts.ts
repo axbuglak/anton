@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { RequestFacts } from "../../../testing/scenarios.js";
+import { WIRE_TOOL_NAME_PATTERN, decodeToolName } from "./wire-tool-names.js";
 
 /**
  * Only the parts of an OpenAI-format request body the conformance cases look at. Everything else is
@@ -38,13 +39,24 @@ export function factsOfWireBody(body: unknown): RequestFacts {
     userTexts: userParts.flatMap((part) =>
       part.type === TEXT_PART_TYPE && part.text !== undefined ? [part.text] : [],
     ),
-    toolNames: (wire.tools ?? []).map((tool) => tool.function.name),
+    toolNames: (wire.tools ?? []).map((tool) => internalNameOf(tool.function.name)),
     toolResultIds: wire.messages.flatMap((message) =>
       message.role === "tool" && message.tool_call_id !== undefined ? [message.tool_call_id] : [],
     ),
     hasResponseSchema: wire.response_format?.type === JSON_SCHEMA_FORMAT,
     imageCount: userParts.filter((part) => part.type === IMAGE_PART_TYPE).length,
   };
+}
+
+/**
+ * The mock plays the gateway, so it rejects a tool name the real gateway would not accept instead
+ * of decoding it: a dotted name on the wire is an adapter bug, not a fact to report.
+ */
+function internalNameOf(wireName: string): string {
+  if (!WIRE_TOOL_NAME_PATTERN.test(wireName)) {
+    throw new Error("A tool name on the wire has characters the gateway does not accept");
+  }
+  return decodeToolName(wireName);
 }
 
 /** Plain string content is one text part, so both wire shapes read the same. */

@@ -12,6 +12,7 @@ import type { HttpStreamResponse } from "./http-client.js";
 import type { AttemptGuard } from "./idle-watchdog.js";
 import { SseLineTooLongError, createSseParser } from "./sse-parser.js";
 import { createStreamMapper } from "./stream-mapper.js";
+import type { ToolNameTable } from "./tool-name-mapper.js";
 
 const EVENT_STREAM_MEDIA_TYPE = "text/event-stream";
 const CONTENT_TYPE_HEADER = "content-type";
@@ -47,10 +48,11 @@ export async function* readStreamEvents(
   body: AsyncIterable<Uint8Array>,
   guard: AttemptGuard,
   callerSignal: AbortSignal | undefined,
+  table: ToolNameTable,
   onCleanupFailure: () => void,
 ): AsyncGenerator<ModelStreamEvent> {
   const parser = createSseParser();
-  const mapper = createStreamMapper();
+  const mapper = createStreamMapper(table);
   let doneEvent: ModelStreamEvent | undefined;
 
   try {

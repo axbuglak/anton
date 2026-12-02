@@ -20,11 +20,13 @@ export type {
   HttpStreamResponse,
   TransportFault,
 } from "./http-client.js";
-export { toChatCompletionRequest } from "./request-mapper.js";
+export { TOOL_ERROR_PREFIX, toChatCompletionRequest } from "./request-mapper.js";
 export type { RequestMappingOptions } from "./request-mapper.js";
 export { COST_HEADER_NAME, fromChatCompletion } from "./response-mapper.js";
 export { abortableSleep, withRetry } from "./retry.js";
 export type { RetryOptions, Sleep } from "./retry.js";
+export { createToolNameTable } from "./tool-name-mapper.js";
+export type { ToolNameTable } from "./tool-name-mapper.js";
 export type { ChatCompletionRequest, ChatCompletionResponse } from "./wire-schema.js";
 export {
   IBM_GATEWAY_CAPABILITIES,

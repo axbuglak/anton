@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ToolCall } from "@anton/domain";
 import { wireReplyFor } from "./scenario-replies.js";
 import type { MockReply } from "./mock-gateway-server.js";
 
@@ -92,3 +93,116 @@ describe("status scenarios", () => {
     ).toMatchObject({ status: 429 });
   });
 });
+
+describe("tool-calls scenario", () => {
+  const search: ToolCall = {
+    id: "call_a",
+    name: "obsidian.search",
+    arguments: { query: "plan b" },
+  };
+  const clock: ToolCall = { id: "call_b", name: "clock.now", arguments: {} };
+  const longer: ToolCall = {
+    id: "call_c",
+    name: "files.read",
+    arguments: { path: "notes/a-rather-long-path.md", lines: [1, 2, 3] },
+  };
+  const reply = wireReplyFor({
+    kind: "tool-calls",
+    toolCalls: [search, clock, longer],
+    usage: USAGE,
+  });
+  const { complete, stream } = halvesOf(reply);
+
+  it("answers generate in the captured shape with encoded names and no cost header", () => {
+    if (complete.kind !== "respond") {
+      throw new Error("expected a respond reply");
+    }
+    const body = complete.json as {
+      choices: Array<{
+        finish_reason: string;
+        message: { content: string; tool_calls: Array<Record<string, unknown>> };
+      }>;
+      usage: Record<string, number>;
+    };
+    const message = body.choices[0]?.message;
+
+    expect(body.choices[0]?.finish_reason).toBe("tool_calls");
+    expect(message?.content).toBe("");
+    expect(message?.tool_calls).toEqual([
+      {
+        index: 0,
+        id: "call_a",
+        type: "function",
+        function: { name: "obsidian__search", arguments: '{"query":"plan b"}' },
+      },
+      {
+        index: 1,
+        id: "call_b",
+        type: "function",
+        function: { name: "clock__now", arguments: "{}" },
+      },
+      expect.objectContaining({ index: 2, id: "call_c" }),
+    ]);
+    expect(body.usage).toMatchObject({ prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 });
+    expect(Object.keys(complete.headers ?? {})).not.toContain("x-litellm-response-cost");
+  });
+
+  const streamChunks = streamedEvents(stream)
+    .filter((event) => event !== "data: [DONE]")
+    .map((event) => parseDataLine(event) as { choices: Array<Record<string, unknown>> });
+  const streamedCalls = streamChunks.flatMap(
+    (chunk) =>
+      (chunk.choices[0]?.["delta"] as { tool_calls?: Array<Record<string, unknown>> }).tool_calls ??
+      [],
+  );
+
+  it("opens each call with its id, encoded name and empty arguments, before any fragment", () => {
+    const openings = streamedCalls.slice(0, 3);
+
+    expect(openings).toEqual([
+      {
+        index: 0,
+        id: "call_a",
+        type: "function",
+        function: { name: "obsidian__search", arguments: "" },
+      },
+      { index: 1, id: "call_b", type: "function", function: { name: "clock__now", arguments: "" } },
+      {
+        index: 2,
+        id: "call_c",
+        type: "function",
+        function: { name: "files__read", arguments: "" },
+      },
+    ]);
+  });
+
+  it("splits arguments into fragments that carry only the index, interleaved across calls", () => {
+    const fragments = streamedCalls.slice(3);
+    const fragmentsOf = (index: number) =>
+      fragments.filter((fragment) => fragment["index"] === index);
+
+    for (const fragment of fragments) {
+      expect(Object.keys(fragment).sort()).toEqual(["function", "index"]);
+    }
+    expect(fragmentsOf(2).length).toBeGreaterThan(1);
+    expect(fragmentsOf(0).map(argumentsOf).join("")).toBe('{"query":"plan b"}');
+    expect(fragmentsOf(1).map(argumentsOf).join("")).toBe("{}");
+    expect(JSON.parse(fragmentsOf(2).map(argumentsOf).join(""))).toEqual(longer.arguments);
+    // Interleaved: the first fragment of the second call comes before the last of the first.
+    expect(fragments.findIndex((fragment) => fragment["index"] === 2)).toBeLessThan(
+      fragments.findLastIndex((fragment) => fragment["index"] === 0),
+    );
+  });
+
+  it("ends with a tool_calls finish chunk and [DONE], and carries no usage", () => {
+    const events = streamedEvents(stream);
+
+    expect(events.at(-1)).toBe("data: [DONE]");
+    expect(events.at(-2)).toContain('"finish_reason":"tool_calls"');
+    expect(events.join("")).not.toContain('"usage"');
+  });
+});
+
+function argumentsOf(fragment: Record<string, unknown>): string {
+  return (fragment["function"] as { arguments: string }).arguments;
+}

@@ -81,5 +81,6 @@ A LiteLLM proxy (response header `x-litellm-version: 1.105.0`) behind Cloudflare
 - **P1-05** has to resolve stream usage, handle `data: [DONE]`, and treat a stream that ends without it as malformed.
 - **P1-06** verifies tool names with dots, parallel calls and structured output on a harder schema with a live opt-in test.
 - The model list is account-specific, so the committed `models.json` fixture keeps only the Sonnet entry.
+- **P1-06 note ([ADR-0010](0010-ibm-gateway-tool-calling-and-structured-output.md)).** The open item "tool-name restrictions (dots)" is moot: the adapter always encodes `.` as `__` through a per-request table, so it no longer depends on the gateway accepting dots. The open item "structured output on complex schemas" is **still open**: `strict: true` is mapped, and a nested schema has not been checked live (assigned to P1-07). Streamed tool-call chunks were never captured live, so ADR-0010's streamed fixtures are synthetic.
 - The probe wrote the key's account spend to local disk, because its header filter did not match `x-litellm-key-spend`. That is fixed (any header with `spend` in its name is dropped) and tested. The probe output stays in the gitignored `storage/`, and no committed file contains it.
 - `Usage.costUsd` comes only from the gateway's response header, never from a local price table, so cost is absent for streams.

@@ -4,14 +4,15 @@ Significant decisions and deviations from the specification are recorded here (s
 
 The project's searchable memory of decisions is the OKF bundle in `knowledge/`. ADRs are the human-readable record, and each ADR with lasting effect has a matching OKF decision.
 
-| ADR                                                    | Title                                               | Status   | Date       |
-| ------------------------------------------------------ | --------------------------------------------------- | -------- | ---------- |
-| [0001](0001-tooling.md)                                | Monorepo tooling                                    | Accepted | 2026-11-27 |
-| [0002](0002-docs-split.md)                             | Split the specification into docs/                  | Accepted | 2026-11-27 |
-| [0003](0003-log-sanitizer.md)                          | Sanitize the final log line                         | Accepted | 2026-11-27 |
-| [0004](0004-retire-spec-rebuild-check.md)              | Retire the exact-rebuild check of the specification | Accepted | 2026-11-30 |
-| [0005](0005-provider-contract.md)                      | Provider contract and workspace package resolution  | Accepted | 2026-11-30 |
-| [0006](0006-conformance-suite-and-fake-provider.md)    | Conformance suite and fake provider                 | Accepted | 2026-11-30 |
-| [0007](0007-ibm-gateway-contract.md)                   | IBM gateway contract                                | Accepted | 2026-12-01 |
-| [0008](0008-ibm-gateway-adapter-text-and-errors.md)    | IBM gateway adapter, text and errors                | Accepted | 2026-12-02 |
-| [0009](0009-ibm-gateway-streaming-and-cancellation.md) | IBM gateway adapter, streaming and cancellation     | Accepted | 2026-12-02 |
+| ADR                                                            | Title                                                   | Status   | Date       |
+| -------------------------------------------------------------- | ------------------------------------------------------- | -------- | ---------- |
+| [0001](0001-tooling.md)                                        | Monorepo tooling                                        | Accepted | 2026-11-27 |
+| [0002](0002-docs-split.md)                                     | Split the specification into docs/                      | Accepted | 2026-11-27 |
+| [0003](0003-log-sanitizer.md)                                  | Sanitize the final log line                             | Accepted | 2026-11-27 |
+| [0004](0004-retire-spec-rebuild-check.md)                      | Retire the exact-rebuild check of the specification     | Accepted | 2026-11-30 |
+| [0005](0005-provider-contract.md)                              | Provider contract and workspace package resolution      | Accepted | 2026-11-30 |
+| [0006](0006-conformance-suite-and-fake-provider.md)            | Conformance suite and fake provider                     | Accepted | 2026-11-30 |
+| [0007](0007-ibm-gateway-contract.md)                           | IBM gateway contract                                    | Accepted | 2026-12-01 |
+| [0008](0008-ibm-gateway-adapter-text-and-errors.md)            | IBM gateway adapter, text and errors                    | Accepted | 2026-12-02 |
+| [0009](0009-ibm-gateway-streaming-and-cancellation.md)         | IBM gateway adapter, streaming and cancellation         | Accepted | 2026-12-02 |
+| [0010](0010-ibm-gateway-tool-calling-and-structured-output.md) | IBM gateway adapter, tool calling and structured output | Accepted | 2026-12-02 |

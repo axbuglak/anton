@@ -3,7 +3,7 @@ type: Architecture
 title: Tool execution pipeline
 description: "Every tool call, native or MCP, passes one ordered pipeline; the model proposes and the application decides."
 tags: [tools, pipeline, policy]
-generated: { by: claude-code/sonnet-5-5, at: "2026-11-26T23:05:45Z" }
+generated: { by: agent/mcp, at: "2026-12-02T01:21:29Z" }
 status: stable
 ---
 
@@ -22,6 +22,21 @@ Order of steps for any tool call:
 
 Rejections (unknown tool, bad arguments, disabled, denied) go back to the model as safe tool errors so it can recover. Internal details stay in logs. MCP tools use the same path, and unconfigured MCP tools default to high risk.
 
+## Adapter obligations (from ADR-0010, P1-06)
+The gateway adapter delivers bounded, faithfully represented tool calls and authorizes nothing. The P3 runtime and the P5 policy and approval layers must still:
+- Resolve each call's name against the set offered in THIS turn by exact match. An unknown name becomes an error result without echoing the model's string.
+- Act only after `done` with finish reason `tool_calls`, from the validated `tool-call-complete` events, never from `tool-call-delta`.
+- Keep call ids unique per conversation (the adapter checks only per response).
+- Validate arguments with strict per-tool Zod schemas, no passthrough, and never `Object.assign` or merge onto arguments.
+- Hash canonically with an iterative walk over the validated object, so the approved value is the executed value.
+- Reject NUL, control characters and lone surrogates in path-like and identifier arguments (the adapter checks only JSON validity and number representability).
+- Frame tool results and displayed deltas as untrusted.
+- Not persist or replay model-provided names or ids that failed the offered-set check.
+- Validate structured-output JSON against the requested schema.
+- Never take approvals or policy from model output.
+- Not retry after the first text-delta of a stream (ADR-0009).
+
 # Related Concepts
 - [Approval integrity](../requirements/approval-integrity.md): pauses for approvals bound to exact arguments
 - [Untrusted content handling](../requirements/untrusted-content-handling.md): labels tool results as untrusted data
+- [IBM gateway adapter: tool calling and structured output (P1-06)](../decisions/gateway-adapter-tool-calling.md): the adapter side of these obligations

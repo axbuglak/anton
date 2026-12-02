@@ -33,29 +33,41 @@ const ibmGatewayFactory: ProviderFactory = async (scenario) => {
   };
 };
 
-// Cases the adapter cannot serve yet are reported as skipped with the capability reason in the
-// test report: tools, structured output and images until P1-06.
-runProviderConformanceSuite("IbmGatewayProvider (text, errors and streaming)", ibmGatewayFactory);
+// A case the adapter cannot serve is reported as skipped with the capability reason in the test
+// report: only image input, which has no PRD yet.
+runProviderConformanceSuite(
+  "IbmGatewayProvider (text, errors, streaming, tools and structured output)",
+  ibmGatewayFactory,
+);
 
 /** The cases skipped today, so enabling a capability later forces this list to be revisited. */
-const EXPECTED_SKIPPED_CASES = [
-  "tool call and tool result continuation",
-  "multiple tool calls in one answer",
-  "structured output",
-  "image input",
-];
+const EXPECTED_SKIPPED_CASES = ["image input"];
+const EXPECTED_SKIP_REASON = "provider does not declare the imageInput capability";
 
 describe("IbmGatewayProvider conformance coverage", () => {
-  it("skips only the cases that need tools, structured output or images", async () => {
-    const skipped: string[] = [];
+  it("skips only the image input case", async () => {
+    const skipped: Array<{ name: string; reason: string }> = [];
     for (const conformanceCase of CONFORMANCE_CASES) {
       const outcome = await runConformanceCase(ibmGatewayFactory, conformanceCase);
       if (outcome.status === "skipped") {
-        skipped.push(conformanceCase.name);
-        expect(outcome.reason).toMatch(/does not declare/);
+        skipped.push({ name: conformanceCase.name, reason: outcome.reason });
       }
     }
 
-    expect(skipped).toEqual(EXPECTED_SKIPPED_CASES);
+    expect(skipped.map(({ name }) => name)).toEqual(EXPECTED_SKIPPED_CASES);
+    expect(skipped.map(({ reason }) => reason)).toEqual([EXPECTED_SKIP_REASON]);
+  });
+
+  it("runs every half of every case it does not skip", async () => {
+    // A dropped stream half or parallel half of a case would otherwise pass unnoticed.
+    const casesWithSkippedHalves: string[] = [];
+    for (const conformanceCase of CONFORMANCE_CASES) {
+      const outcome = await runConformanceCase(ibmGatewayFactory, conformanceCase);
+      if (outcome.status === "passed" && outcome.skippedHalves.length > 0) {
+        casesWithSkippedHalves.push(`${conformanceCase.name}: ${outcome.skippedHalves.join("; ")}`);
+      }
+    }
+
+    expect(casesWithSkippedHalves).toEqual([]);
   });
 });

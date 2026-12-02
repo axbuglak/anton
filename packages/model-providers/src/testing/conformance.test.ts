@@ -218,6 +218,47 @@ class ToolCallDroppingProvider extends BrokenProvider {
   }
 }
 
+/** Rewrites the events of a stream, so a test can break the tool-call part of it. */
+class StreamEventRewritingProvider extends BrokenProvider {
+  constructor(
+    scenario: ConformanceScenario,
+    private readonly rewrite: (events: ModelStreamEvent[]) => ModelStreamEvent[],
+  ) {
+    super(scenario);
+  }
+
+  override async *stream(request: ModelRequest, options?: GenerateOptions) {
+    const events: ModelStreamEvent[] = [];
+    for await (const event of super.stream(request, options)) {
+      events.push(event);
+    }
+    yield* this.rewrite(events);
+  }
+}
+
+const dropFirstDelta = (events: ModelStreamEvent[]): ModelStreamEvent[] => {
+  const index = events.findIndex((event) => event.type === "tool-call-delta");
+  return events.filter((_event, position) => position !== index);
+};
+const completeEachCallTwice = (events: ModelStreamEvent[]): ModelStreamEvent[] =>
+  events.flatMap((event): ModelStreamEvent[] =>
+    event.type === "tool-call-complete" ? [event, event] : [event],
+  );
+const finishWithStop = (events: ModelStreamEvent[]): ModelStreamEvent[] =>
+  events.map((event) =>
+    event.type === "done" ? { type: "done", finishReason: "stop" as const } : event,
+  );
+const completeBeforeLastFragment = (events: ModelStreamEvent[]): ModelStreamEvent[] => {
+  const isCompletion = (event: ModelStreamEvent) => event.type === "tool-call-complete";
+  return [...events.filter(isCompletion), ...events.filter((event) => !isCompletion(event))];
+};
+const dropCompletions = (events: ModelStreamEvent[]): ModelStreamEvent[] =>
+  events.filter((event) => event.type !== "tool-call-complete");
+const twoTerminalEvents = (events: ModelStreamEvent[]): ModelStreamEvent[] => [
+  ...events,
+  { type: "done", finishReason: "tool_calls" },
+];
+
 /** Changes the request on its way to the upstream, the way a buggy request mapper would. */
 class RequestRewritingProvider extends BrokenProvider {
   constructor(
@@ -393,6 +434,42 @@ describe("the suite rejects a broken provider", () => {
       reason: /deeply equal/,
     },
     {
+      flaw: "drops an argument fragment of a streamed tool call",
+      create: (scenario) => new StreamEventRewritingProvider(scenario, dropFirstDelta),
+      failingCases: ["streamed tool calls"],
+      reason: /the fragments of call_search_1 must add up to its arguments|do not form JSON/,
+    },
+    {
+      flaw: "completes a streamed tool call twice",
+      create: (scenario) => new StreamEventRewritingProvider(scenario, completeEachCallTwice),
+      failingCases: ["streamed tool calls"],
+      reason: /must complete exactly once/,
+    },
+    {
+      flaw: "never completes a streamed tool call",
+      create: (scenario) => new StreamEventRewritingProvider(scenario, dropCompletions),
+      failingCases: ["streamed tool calls"],
+      reason: /must complete exactly once/,
+    },
+    {
+      flaw: "completes a streamed tool call before its last fragment",
+      create: (scenario) => new StreamEventRewritingProvider(scenario, completeBeforeLastFragment),
+      failingCases: ["streamed tool calls"],
+      reason: /must complete after its last fragment/,
+    },
+    {
+      flaw: "ends a streamed tool call answer with the wrong finish reason",
+      create: (scenario) => new StreamEventRewritingProvider(scenario, finishWithStop),
+      failingCases: ["streamed tool calls"],
+      reason: /finishReason/,
+    },
+    {
+      flaw: "ends a streamed tool call answer with two terminal events",
+      create: (scenario) => new StreamEventRewritingProvider(scenario, twoTerminalEvents),
+      failingCases: ["streamed tool calls"],
+      reason: /exactly one done or error event/,
+    },
+    {
       flaw: "drops the tool result from the request",
       create: (scenario) => new RequestRewritingProvider(scenario, dropToolResults),
       failingCases: ["tool call and tool result"],
@@ -445,7 +522,11 @@ describe("the suite rejects a broken provider", () => {
   it("passes the same cases for the unbroken fake, so the failures above are the flaws", async () => {
     // The refusal case has nothing to check when every capability is on, so it is skipped here
     // and covered by its own tests below.
-    const casesThatRun = CONFORMANCE_CASES.filter((candidate) => candidate.skipWhen === undefined);
+    const fullCapabilities = await createFakeProviderForScenario({ replies: [] }).getCapabilities();
+    const casesThatRun = CONFORMANCE_CASES.filter(
+      (candidate) => skipReason(candidate, fullCapabilities) === undefined,
+    );
+    expect(casesThatRun).toHaveLength(CONFORMANCE_CASES.length - 1);
     for (const conformanceCase of casesThatRun) {
       await expect(runConformanceCase(fakeProviderFactory(), conformanceCase)).resolves.toEqual({
         status: "passed",
@@ -497,13 +578,45 @@ describe("the suite rejects a broken provider", () => {
 });
 
 describe("capability-aware skipping", () => {
-  it("covers the twelve cases of spec 5.8 plus the refusal case, with distinct names", () => {
+  it("covers the twelve cases of spec 5.8 plus two extra cases, with distinct names", () => {
     const names = CONFORMANCE_CASES.map((conformanceCase) => conformanceCase.name);
 
-    expect(names).toHaveLength(13);
-    expect(new Set(names).size).toBe(13);
-    // Case 13 is an addition beyond spec 5.8 (ADR-0006).
-    expect(names[12]).toBe("refuses unsupported requests before sending");
+    expect(names).toHaveLength(14);
+    expect(new Set(names).size).toBe(14);
+    // Cases 13 and 14 are additions beyond spec 5.8 (ADR-0006): the refusal case, and the streamed
+    // tool calls case that P1-06 added.
+    expect(names.slice(12)).toEqual([
+      "refuses unsupported requests before sending",
+      "streamed tool calls",
+    ]);
+  });
+
+  it("skips the streamed tool calls case with a reason unless tools and streaming are both on", async () => {
+    for (const capabilities of [{ streaming: false }, { toolCalling: false }] as const) {
+      const outcome = await runConformanceCase(
+        fakeProviderFactory({ capabilities }),
+        caseNamed("streamed tool calls"),
+      );
+
+      expect(outcome).toEqual({
+        status: "skipped",
+        reason: expect.stringMatching(
+          /does not declare the (streaming|toolCalling) capability/,
+        ) as string,
+      });
+    }
+  });
+
+  it("reports the skipped parallel half of the streamed tool calls case that still passes", async () => {
+    const outcome = await runConformanceCase(
+      fakeProviderFactory({ capabilities: { parallelToolCalls: false } }),
+      caseNamed("streamed tool calls"),
+    );
+
+    expect(outcome).toEqual({
+      status: "passed",
+      skippedHalves: [expect.stringMatching(/parallel half skipped.*parallelToolCalls/)],
+    });
   });
 
   it("skips the refusal case with a reason when no capability is off", async () => {
