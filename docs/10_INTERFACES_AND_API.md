@@ -176,6 +176,8 @@ Do not send hidden chain-of-thought. User-facing activity should be concise oper
 
 The web app (`apps/web`) reaches the API only through `packages/api-client` (`@anton/api-client`), a framework-agnostic typed client that mobile and desktop clients can reuse. It validates every response with the shared schemas, reads the event stream with `fetch` (not `EventSource`) so it can resume with `Last-Event-ID`, and reconnects with backoff. The client is documented in [ADR-0017](adr/0017-web-client-and-api-client.md). In development the browser calls relative URLs and the Vite proxy forwards `/api/` to the backend.
 
+Chat UI (P2-07, [ADR-0018](adr/0018-chat-ui-run-state-and-markdown-rendering.md)): one `useRun` hook per conversation owns history, the send, the event subscription and cancel. Deltas are shown as a preview and the final `assistant.message` text replaces them. A lost stream is recovered once by reloading the history and `activeRunId` and replaying the run from `seq` 0, then it shows a Reload action. Leaving a conversation aborts the stream but never cancels the run. Assistant text is rendered as sanitized Markdown (no raw HTML, no images, links limited to http, https and mailto), user text as plain text, and error text is always a fixed client-side string.
+
 Initial UI:
 - Responsive two-panel layout.
 - Conversation sidebar.

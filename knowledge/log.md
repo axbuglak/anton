@@ -1,4 +1,11 @@
 ## 2026-12-02
+* **Update** [2026-12-02T21:14:08Z]: Updated concept `decisions/web-client-and-api-client.md`. — Point P2-07 obligations to the P2-07 decision
+* **Update** [2026-12-02T21:14:08Z]: Updated concept `plan/prd-roadmap.md`. — P2-07 done except browser check; P2-08 next
+* **Relate** [2026-12-02T21:13:35Z]: Linked `decisions/chat-ui-and-markdown-rendering.md` to `decisions/event-contract-and-sse.md` (Consumes the event stream: seq dedupe, replay from seq 0 on reattach, authoritative final assistant.message.).
+* **Relate** [2026-12-02T21:13:35Z]: Linked `decisions/chat-ui-and-markdown-rendering.md` to `decisions/send-message-use-case.md` (Relies on one active run per conversation (409 conversation_busy attach), terminal events and retry as a new user message.).
+* **Relate** [2026-12-02T21:13:35Z]: Linked `decisions/chat-ui-and-markdown-rendering.md` to `requirements/untrusted-content-handling.md` (Model output is untrusted in the UI: a typed-AST Markdown renderer with no raw HTML, no images and restricted link schemes.).
+* **Relate** [2026-12-02T21:13:35Z]: Linked `decisions/chat-ui-and-markdown-rendering.md` to `decisions/web-client-and-api-client.md` (Builds the chat UI on the P2-06 client and shell and fulfils its P2-07 obligations (replay_gap and activeRunId recovery, sanitizing renderer); user-event and jest-dom were not added.).
+* **Creation** [2026-12-02T21:13:28Z]: Documented concept `decisions/chat-ui-and-markdown-rendering.md` (Chat UI, run state and Markdown rendering (P2-07)). — Record P2-07 chat UI and Markdown renderer decision (ADR-0018)
 * **Update** [2026-12-02T18:55:36Z]: Updated concept `decisions/monorepo-tooling.md`. — P2-06: Vitest projects, web scripts, React hooks lint.
 * **Update** [2026-12-02T18:55:36Z]: Updated concept `architecture/package-boundaries.md`. — Record apps/web and packages/api-client as the first client packages (P2-06).
 * **Update** [2026-12-02T18:55:36Z]: Updated concept `plan/prd-roadmap.md`. — P2-06 done except the manual browser check; P2-07 next.

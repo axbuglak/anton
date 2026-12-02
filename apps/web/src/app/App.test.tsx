@@ -29,7 +29,7 @@ describe("App", () => {
     );
     render(<App createClient={() => createFakeApiClient(getHealth)} />);
 
-    expect(screen.getByRole("heading", { name: "Select or start a conversation" })).toBeDefined();
+    expect(screen.getByRole("log", { name: "Conversation" })).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe("Connecting…");
 
     await advance(0);

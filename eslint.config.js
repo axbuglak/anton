@@ -52,6 +52,57 @@ const VENDOR_SDK_FREE_FILES = [
   "packages/model-providers/src/contracts/**/*.ts",
 ];
 
+const UNTRUSTED_HTML_MESSAGE =
+  "Model and tool output is untrusted. Render it as text, never as HTML (CLAUDE.md security rules).";
+
+// Every way to turn a string into live DOM or code. This is a best-effort guard against honest
+// mistakes and lazy bypasses, not a security boundary: a name built at runtime ("inner" + "HTML")
+// cannot be seen by a lint rule. The real defence is that the renderer builds React elements from
+// a typed AST and the tests run assertSafeDom over its output.
+const HTML_SINK_NAMES = [
+  "innerHTML",
+  "outerHTML",
+  "insertAdjacentHTML",
+  "createContextualFragment",
+  "setHTMLUnsafe",
+  "parseHTMLUnsafe",
+  "srcdoc",
+  "dangerouslySetInnerHTML",
+].join("|");
+const DOCUMENT_WRITE_NAMES = "write|writeln";
+// `document`, `window.document`, `globalThis.document` and `anything.document`.
+const DOCUMENT_OBJECT_MATCHES = ["[object.name='document']", "[object.property.name='document']"];
+
+// A sink name as a plain identifier, a string literal, or a template literal without holes.
+// The "i" flag also catches React's camelCase `srcDoc`.
+const sinkNameBans = (names) => [
+  `MemberExpression[property.name=/^(${names})$/i]`,
+  `MemberExpression[computed=true][property.value=/^(${names})$/i]`,
+  `MemberExpression[computed=true][property.type='TemplateLiteral'][property.quasis.0.value.cooked=/^(${names})$/i]`,
+  `Property[key.name=/^(${names})$/i]`,
+  `Property[key.value=/^(${names})$/i]`,
+  `Property[key.type='TemplateLiteral'][key.quasis.0.value.cooked=/^(${names})$/i]`,
+  // Reflect.set(el, "innerHTML", ...), el.setAttribute("srcdoc", ...), and any other call that
+  // takes the property name as a string argument.
+  `CallExpression > Literal[value=/^(${names})$/i]`,
+  `CallExpression > TemplateLiteral[quasis.0.value.cooked=/^(${names})$/i]`,
+];
+
+const documentWriteBans = DOCUMENT_OBJECT_MATCHES.flatMap((objectMatch) => [
+  `MemberExpression${objectMatch}[property.name=/^(${DOCUMENT_WRITE_NAMES})$/]`,
+  `MemberExpression${objectMatch}[computed=true][property.value=/^(${DOCUMENT_WRITE_NAMES})$/]`,
+]);
+
+const UNTRUSTED_HTML_BANS = [
+  "JSXAttribute[name.name=/^(dangerouslySetInnerHTML|srcDoc)$/i]",
+  ...sinkNameBans(HTML_SINK_NAMES),
+  ...documentWriteBans,
+  // Inline event handlers set through the DOM: el.setAttribute("onclick", ...).
+  "CallExpression[callee.property.name=/^setAttribute(NS|Node)?$/] > Literal[value=/^on[a-z]+$/i]",
+  // DOMParser turns a string into a document. Nothing here needs it.
+  "Identifier[name='DOMParser']",
+].map((selector) => ({ selector, message: UNTRUSTED_HTML_MESSAGE }));
+
 const CLIENT_APPS = ["web", "mobile", "desktop"];
 
 // An element may always import itself, so each entry lists only its outward dependencies.
@@ -185,14 +236,12 @@ export default tseslint.config(
     rules: {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
-          message:
-            "Model and tool output is untrusted. Render it as text, never as HTML (CLAUDE.md security rules).",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...UNTRUSTED_HTML_BANS],
+      // Model output must never reach code. typescript-eslint's no-implied-eval is already on
+      // through strictTypeChecked: it is listed so the intent survives a preset change.
+      "no-eval": "error",
+      "no-new-func": "error",
+      "@typescript-eslint/no-implied-eval": "error",
     },
   },
 

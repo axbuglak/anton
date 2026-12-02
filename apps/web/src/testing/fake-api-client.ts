@@ -5,9 +5,13 @@ const HEALTHY: HealthResponse = { status: "ok", version: "test", uptimeSeconds: 
 
 type GetHealth = (options?: CallOptions) => Promise<HealthResponse>;
 
-/** Only `getHealth` is wired. Any other call fails loudly, so a test never hits the network. */
+/**
+ * Only `getHealth` is wired. Any other call fails loudly, so a test never hits the network.
+ * `overrides` replaces single methods (after `getHealth`), so a test wires exactly what it uses.
+ */
 export function createFakeApiClient(
   getHealth: GetHealth = () => Promise.resolve(HEALTHY),
+  overrides: Partial<ApiClient> = {},
 ): ApiClient {
   const unexpected = (name: string) => () => {
     throw new Error(`Unexpected call to ${name} in a test`);
@@ -22,5 +26,6 @@ export function createFakeApiClient(
     sendMessage: unexpected("sendMessage"),
     cancelRun: unexpected("cancelRun"),
     streamRunEvents: unexpected("streamRunEvents"),
+    ...overrides,
   };
 }

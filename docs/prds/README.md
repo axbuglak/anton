@@ -51,7 +51,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P2-04](phase-2-chat/P2-04-send-message-use-case.md) | Send-message use case (no tools) (done) | M |
 | [P2-05](phase-2-chat/P2-05-conversation-api.md) | Conversation HTTP API and cancel (done) | M |
 | [P2-06](phase-2-chat/P2-06-web-scaffold-and-api-client.md) | Web scaffold and typed API client (done except browser check) | M |
-| [P2-07](phase-2-chat/P2-07-chat-ui-streaming.md) | Chat UI with streaming | M |
+| [P2-07](phase-2-chat/P2-07-chat-ui-streaming.md) | Chat UI with streaming (done except browser check) | M |
 | [P2-08](phase-2-chat/P2-08-conversation-history-ui.md) | Conversation history UI and status states | S |
 
 ## Phase 3 — Agent runtime and safe native tools
