@@ -174,6 +174,8 @@ Do not send hidden chain-of-thought. User-facing activity should be concise oper
 
 ## 10.5 Web UI features
 
+The web app (`apps/web`) reaches the API only through `packages/api-client` (`@anton/api-client`), a framework-agnostic typed client that mobile and desktop clients can reuse. It validates every response with the shared schemas, reads the event stream with `fetch` (not `EventSource`) so it can resume with `Last-Event-ID`, and reconnects with backoff. The client is documented in [ADR-0017](adr/0017-web-client-and-api-client.md). In development the browser calls relative URLs and the Vite proxy forwards `/api/` to the backend.
+
 Initial UI:
 - Responsive two-panel layout.
 - Conversation sidebar.

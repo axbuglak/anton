@@ -1,0 +1,26 @@
+import type { ApiClient, CallOptions } from "@anton/api-client";
+import type { HealthResponse } from "@anton/shared";
+
+const HEALTHY: HealthResponse = { status: "ok", version: "test", uptimeSeconds: 1 };
+
+type GetHealth = (options?: CallOptions) => Promise<HealthResponse>;
+
+/** Only `getHealth` is wired. Any other call fails loudly, so a test never hits the network. */
+export function createFakeApiClient(
+  getHealth: GetHealth = () => Promise.resolve(HEALTHY),
+): ApiClient {
+  const unexpected = (name: string) => () => {
+    throw new Error(`Unexpected call to ${name} in a test`);
+  };
+  return {
+    getHealth,
+    listConversations: unexpected("listConversations"),
+    createConversation: unexpected("createConversation"),
+    getConversation: unexpected("getConversation"),
+    updateConversation: unexpected("updateConversation"),
+    listMessages: unexpected("listMessages"),
+    sendMessage: unexpected("sendMessage"),
+    cancelRun: unexpected("cancelRun"),
+    streamRunEvents: unexpected("streamRunEvents"),
+  };
+}

@@ -13,3 +13,4 @@ docs/[0-9][0-9]_*.md
 .claude
 CLAUDE.md
 AGENTS.md
+.cache

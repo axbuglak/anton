@@ -1,0 +1,20 @@
+import { createApiClient } from "@anton/api-client";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./app/App.js";
+import { readApiBaseUrl } from "./config/api-base-url.js";
+import { createRootOptions } from "./root-options.js";
+import "./styles/theme.css";
+import "./styles/base.css";
+import "./styles/shell.css";
+
+const container = document.getElementById("root");
+if (container === null) {
+  throw new Error("Missing #root element");
+}
+
+createRoot(container, createRootOptions(import.meta.env.DEV)).render(
+  <StrictMode>
+    <App createClient={() => createApiClient({ baseUrl: readApiBaseUrl() })} />
+  </StrictMode>,
+);

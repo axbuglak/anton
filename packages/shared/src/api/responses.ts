@@ -90,3 +90,10 @@ export const apiErrorBodySchema = z.strictObject({
   }),
 });
 export type ApiErrorBody = z.infer<typeof apiErrorBodySchema>;
+
+export const healthResponseSchema = z.strictObject({
+  status: z.literal("ok"),
+  version: z.string(),
+  uptimeSeconds: z.number().int().min(0),
+});
+export type HealthResponse = z.infer<typeof healthResponseSchema>;

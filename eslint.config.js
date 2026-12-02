@@ -1,6 +1,7 @@
 import js from "@eslint/js";
 import boundaries from "eslint-plugin-boundaries";
 import importX from "eslint-plugin-import-x";
+import reactHooks from "eslint-plugin-react-hooks";
 import { createTypeScriptImportResolver } from "eslint-import-resolver-typescript";
 import tseslint from "typescript-eslint";
 
@@ -90,14 +91,26 @@ const dependencyPolicies = Object.entries(ALLOWED_DEPENDENCIES).map(([from, allo
 }));
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "coverage/**", "storage/**", "knowledge/**"] },
+  {
+    ignores: [
+      "**/dist/**",
+      "**/.cache/**",
+      "**/node_modules/**",
+      "coverage/**",
+      "storage/**",
+      "knowledge/**",
+    ],
+  },
 
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ["*.config.ts", "*.config.js"] },
+        projectService: {
+          // vitest.config.ts is not listed: apps/web/tsconfig.node.json already includes it.
+          allowDefaultProject: ["vitest.live.config.ts", "eslint.config.js"],
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -148,7 +161,7 @@ export default tseslint.config(
   },
 
   {
-    files: ["{apps,packages,integrations}/**/*.ts"],
+    files: ["{apps,packages,integrations}/**/*.{ts,tsx}"],
     plugins: { boundaries, "import-x": importX },
     settings: {
       "boundaries/elements": ELEMENT_TYPES,
@@ -163,6 +176,37 @@ export default tseslint.config(
     rules: {
       "import-x/no-cycle": "error",
       "boundaries/dependencies": ["error", { default: "disallow", policies: dependencyPolicies }],
+    },
+  },
+
+  {
+    files: ["apps/web/**/*.{ts,tsx}"],
+    plugins: { "react-hooks": reactHooks },
+    rules: {
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "error",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message:
+            "Model and tool output is untrusted. Render it as text, never as HTML (CLAUDE.md security rules).",
+        },
+      ],
+    },
+  },
+
+  {
+    // The client is framework- and platform-agnostic (mobile and desktop reuse it), so it may
+    // not touch browser globals. Everything environmental is injected through ClientOptions.
+    files: ["packages/api-client/**/*.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        ...["window", "document", "localStorage", "sessionStorage", "navigator", "location"].map(
+          (name) => ({ name, message: "api-client must not use browser globals. Inject them." }),
+        ),
+      ],
     },
   },
 );

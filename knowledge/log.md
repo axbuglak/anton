@@ -1,4 +1,13 @@
 ## 2026-12-02
+* **Update** [2026-12-02T18:55:36Z]: Updated concept `decisions/monorepo-tooling.md`. — P2-06: Vitest projects, web scripts, React hooks lint.
+* **Update** [2026-12-02T18:55:36Z]: Updated concept `architecture/package-boundaries.md`. — Record apps/web and packages/api-client as the first client packages (P2-06).
+* **Update** [2026-12-02T18:55:36Z]: Updated concept `plan/prd-roadmap.md`. — P2-06 done except the manual browser check; P2-07 next.
+* **Relate** [2026-12-02T18:55:12Z]: Linked `decisions/web-client-and-api-client.md` to `requirements/untrusted-content-handling.md` (Server responses and model output are untrusted in the client: strict parsing, no raw HTML, CSP required before serving.).
+* **Relate** [2026-12-02T18:55:12Z]: Linked `decisions/web-client-and-api-client.md` to `decisions/monorepo-tooling.md` (Adds Vitest projects, web scripts and React lint rules to the tooling.).
+* **Relate** [2026-12-02T18:55:12Z]: Linked `decisions/web-client-and-api-client.md` to `architecture/package-boundaries.md` (Adds apps/web and packages/api-client under the client rule: api-client and shared only, no credentials, no orchestration.).
+* **Relate** [2026-12-02T18:55:12Z]: Linked `decisions/web-client-and-api-client.md` to `decisions/event-contract-and-sse.md` (Reads the SSE stream with Last-Event-ID replay, heartbeats and the 404 or 410 or 503 pre-stream errors defined there.).
+* **Relate** [2026-12-02T18:55:11Z]: Linked `decisions/web-client-and-api-client.md` to `decisions/conversation-http-api.md` (Consumes the P2-05 routes and fulfils its client obligations (relative URLs, proxy changeOrigin, JSON content type, shared schemas).).
+* **Creation** [2026-12-02T18:55:03Z]: Documented concept `decisions/web-client-and-api-client.md` (Web client scaffold and typed API client (P2-06)). — Record P2-06 decision (ADR-0017).
 * **Update** [2026-12-02T17:45:54Z]: Updated concept `decisions/config-and-logging.md`. — ANTON_ALLOWED_ORIGINS, loopback-only ANTON_HOST and the request log serializer (P2-05).
 * **Update** [2026-12-02T17:45:54Z]: Updated concept `decisions/event-contract-and-sse.md`. — P2-05 obligations fulfilled (ADR-0016), authorization left for P5-06.
 * **Update** [2026-12-02T17:45:54Z]: Updated concept `decisions/send-message-use-case.md`. — P2-05 obligations fulfilled (ADR-0016), authorization left for P5-06.

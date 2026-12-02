@@ -31,6 +31,8 @@ Use React with Vite for the first web client. Keep the frontend independent from
 
 Use a modest component system. Avoid overbuilding a design system before the product's visual language is established.
 
+Pinned web libraries (P2-06, [ADR-0017](adr/0017-web-client-and-api-client.md)): `react` and `react-dom` 19.3.1, `vite` 8.3.8, `@vitejs/plugin-react` 6.3.0, and for tests `jsdom` 31.0.1 with `@testing-library/react` 16.3.3. Lint uses `eslint-plugin-react-hooks` 7.1.1. There is no data-fetching library yet: the shell uses plain hooks, and the choice is revisited in P2-08 when conversation lists need caching. There is no router until P2-08. The web app talks to the backend only through `packages/api-client`, and the built UI is not served by the backend until P10-01.
+
 ### Future mobile
 React Native with Expo is a candidate because it shares TypeScript skills and can reuse API contracts. This is a future decision, not a dependency of the first release.
 

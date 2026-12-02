@@ -1,0 +1,80 @@
+import type {
+  AntonEvent,
+  CancelRunResponse,
+  ConversationDto,
+  CreateConversationRequest,
+  HealthResponse,
+  MessageDto,
+  Page,
+  SendMessageResponse,
+  UpdateConversationRequest,
+} from "@anton/shared";
+
+export type FetchLike = typeof globalThis.fetch;
+
+/** Handle returned by `SetTimer`. Opaque so both browser and Node timers fit. */
+export type TimerHandle = unknown;
+export type SetTimer = (callback: () => void, delayMs: number) => TimerHandle;
+export type ClearTimer = (handle: TimerHandle) => void;
+
+export interface ClientOptions {
+  /** Origin and path prefix of the backend. Empty means same-origin relative URLs. */
+  readonly baseUrl?: string;
+  readonly fetch?: FetchLike;
+  /** Per-request deadline for non-streaming calls. Default 15,000 ms. */
+  readonly requestTimeoutMs?: number;
+  /** Source of jitter for reconnect delays, in [0, 1). Default `Math.random`. */
+  readonly random?: () => number;
+  readonly setTimer?: SetTimer;
+  readonly clearTimer?: ClearTimer;
+}
+
+export interface CallOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface ListOptions extends CallOptions {
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export interface ReconnectInfo {
+  readonly attempt: number;
+  readonly delayMs: number;
+  readonly lastSeq: number;
+}
+
+export interface StreamOptions {
+  /**
+   * Resume after this `seq`. Sent as `Last-Event-ID`. Default 0 (from the start). Pass the last
+   * `seq` received: never a terminal one, since a terminal event ends the stream. Past the
+   * terminal `seq` of a finished run the stream retries until `StreamAbandonedError`. At most
+   * 999,999,999,999,999 (the server reads 15 digits).
+   */
+  readonly afterSeq?: number;
+  readonly signal?: AbortSignal;
+  readonly onReconnect?: (info: ReconnectInfo) => void;
+}
+
+export interface ApiClient {
+  getHealth(options?: CallOptions): Promise<HealthResponse>;
+  listConversations(options?: ListOptions): Promise<Page<ConversationDto>>;
+  createConversation(
+    input?: CreateConversationRequest,
+    options?: CallOptions,
+  ): Promise<ConversationDto>;
+  getConversation(id: string, options?: CallOptions): Promise<ConversationDto>;
+  updateConversation(
+    id: string,
+    patch: UpdateConversationRequest,
+    options?: CallOptions,
+  ): Promise<ConversationDto>;
+  listMessages(conversationId: string, options?: ListOptions): Promise<Page<MessageDto>>;
+  sendMessage(
+    conversationId: string,
+    text: string,
+    options?: CallOptions,
+  ): Promise<SendMessageResponse>;
+  cancelRun(runId: string, options?: CallOptions): Promise<CancelRunResponse>;
+  streamRunEvents(runId: string, options?: StreamOptions): AsyncGenerator<AntonEvent, void, void>;
+}

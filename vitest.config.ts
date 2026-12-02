@@ -9,14 +9,23 @@ export const workspaceSourceAlias = {
 };
 
 export default defineConfig({
-  resolve: { alias: [workspaceSourceAlias] },
   test: {
-    include: [
-      "{apps,packages,integrations}/*/src/**/*.test.ts",
-      "infrastructure/scripts/**/*.test.mjs",
-    ],
-    // Live tests call the real gateway: they run only through vitest.live.config.ts.
-    exclude: [...configDefaults.exclude, "**/*.live.test.ts"],
     passWithNoTests: false,
+    projects: [
+      {
+        resolve: { alias: [workspaceSourceAlias] },
+        test: {
+          name: "node",
+          include: [
+            "{apps,packages,integrations}/*/src/**/*.test.ts",
+            "infrastructure/scripts/**/*.test.mjs",
+          ],
+          // Live tests call the real gateway: they run only through vitest.live.config.ts.
+          // The web app has its own jsdom project.
+          exclude: [...configDefaults.exclude, "**/*.live.test.ts", "apps/web/**"],
+        },
+      },
+      "apps/web",
+    ],
   },
 });

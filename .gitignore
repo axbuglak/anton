@@ -24,3 +24,6 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Typecheck output (declarations, tsbuildinfo), kept out of the build output
+.cache/

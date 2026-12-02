@@ -57,6 +57,15 @@ describe("buildApp", () => {
       expect(response.statusCode).toBe(200);
       expect(response.json()).toEqual({ status: "ok", version: TEST_VERSION, uptimeSeconds: 5 });
     });
+
+    it("never reports a negative uptime when the wall clock steps backwards", async () => {
+      current = createTestApp();
+      current.advanceClock(-60_000);
+
+      const response = await current.app.inject({ method: "GET", url: "/api/v1/health" });
+
+      expect(response.json()).toMatchObject({ uptimeSeconds: 0 });
+    });
   });
 
   describe("request IDs", () => {
