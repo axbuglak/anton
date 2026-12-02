@@ -41,6 +41,7 @@ export interface RepositoryFaults {
   append?(input: NewMessage): void;
   listRecent?(): void;
   transitionStatus?(change: StatusChange): void;
+  rename?(title: string): void;
 }
 
 export interface ChatHarnessOptions {
@@ -310,7 +311,13 @@ export function withRepositoryFaults(
   faults: RepositoryFaults,
 ): ChatRepositories {
   return {
-    conversations: base.conversations,
+    conversations: {
+      ...base.conversations,
+      rename: (id, title) => {
+        faults.rename?.(title);
+        return base.conversations.rename(id, title);
+      },
+    },
     messages: {
       ...base.messages,
       append: (input) => {

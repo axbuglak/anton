@@ -87,3 +87,16 @@
     display: block;
   }
 }
+
+.not-found {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  max-width: 32rem;
+  margin: var(--space-6) auto;
+  padding: 0 var(--space-4);
+}
+
+.not-found__title:focus {
+  outline: none;
+}

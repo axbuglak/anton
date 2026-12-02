@@ -1,14 +1,29 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useIsNarrow } from "./use-is-narrow.js";
 
 const MAIN_ID = "main-content";
 const SIDEBAR_ID = "app-sidebar";
 
+export interface SidebarControls {
+  /** Closes the overlay after the person chose something. A no-op on wide layouts. */
+  readonly closeSidebar: () => void;
+}
+
 interface Props {
   /** Connection indicator, shown in the header. */
   readonly status: ReactNode;
-  /** Content of the conversation navigation (P2-08). */
-  readonly sidebar?: ReactNode;
+  /**
+   * Content of the conversation navigation (P2-08). A function receives the drawer controls,
+   * so a list can close the overlay once a conversation was picked.
+   */
+  readonly sidebar?: ReactNode | ((controls: SidebarControls) => ReactNode);
   /** Content of the main area (P2-07). */
   readonly children: ReactNode;
 }
@@ -18,6 +33,8 @@ const SIDEBAR_PLACEHOLDER = <p className="muted">Conversations will appear here.
 export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, children }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const restoreFocusRef = useRef(false);
 
   const isNarrow = useIsNarrow();
 
@@ -26,6 +43,22 @@ export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, children }: Pr
   useEffect(() => {
     if (!isNarrow) setSidebarOpen(false);
   }, [isNarrow]);
+
+  const closeSidebar = useCallback((): void => {
+    // On wide layouts the sidebar is never open: nothing disappears, so focus stays where it is.
+    restoreFocusRef.current = sidebarOpen;
+    setSidebarOpen(false);
+  }, [sidebarOpen]);
+
+  // The element that was chosen sits in the sidebar, which disappears now: focus would fall to
+  // the page. Anything that took focus meanwhile (the composer after a navigation) wins.
+  useEffect(() => {
+    if (sidebarOpen || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    const active = document.activeElement;
+    const focusLost = active === null || active === document.body;
+    if (focusLost || sidebarRef.current?.contains(active) === true) toggleRef.current?.focus();
+  }, [sidebarOpen]);
 
   // Escape bubbles from anywhere in the shell. Another handler (an open menu, an input method
   // composition) may already own it, so only an untouched Escape closes the sidebar.
@@ -62,12 +95,15 @@ export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, children }: Pr
         {status}
       </header>
       <aside
+        ref={sidebarRef}
         id={SIDEBAR_ID}
         className="shell__sidebar"
         data-open={sidebarOpen}
         aria-label="Sidebar"
       >
-        <nav aria-label="Conversations">{sidebar}</nav>
+        <nav aria-label="Conversations">
+          {typeof sidebar === "function" ? sidebar({ closeSidebar }) : sidebar}
+        </nav>
       </aside>
       <main id={MAIN_ID} className="shell__main" tabIndex={-1} inert={mainInert}>
         {children}

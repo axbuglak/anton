@@ -152,6 +152,10 @@ Deferred. The hand-written reference in `docs/10_INTERFACES_AND_API.md` and the 
 | Per-identity SSE cap          | P5-06       | The global cap of 32 (ADR-0014) is enough without identities.                                 |
 | Conversation-count cap, quota | P5-06       | One user, local disk.                                                                         |
 
+## Amendment (P2-08, 2026-12-03): auto-title
+
+The send-message use case now sets the conversation title from the first message when the title still equals the default `New conversation`: whitespace collapsed to single spaces, control, bidi, zero-width and invisible characters stripped, at most 60 code points plus `…`, and no change when nothing visible remains. An explicit title is never overwritten, and a rename failure is logged by error code only and never fails the send. A person who explicitly set `New conversation` before the first message is auto-titled (documented edge). `ConversationDto.title`, the list responses and the sidebar therefore carry the start of the first user message by design; a secret pasted at the start of a first message would appear in the title. This is accepted and has no redaction logic. Details and tests: [ADR-0019](0019-conversation-navigation-and-history-ui.md).
+
 ## Alternatives
 
 - **`fastify-type-provider-zod`, `@fastify/swagger`.** Rejected: new dependencies for a contract the shared schemas and a hand-written document already give. Zod 4 can emit JSON Schema later.
@@ -169,7 +173,7 @@ Deferred. The hand-written reference in `docs/10_INTERFACES_AND_API.md` and the 
 - A browser client must use same-origin relative URLs. A client on another origin works only if it is listed in `ANTON_ALLOWED_ORIGINS` and, since no CORS headers are sent, still cannot read responses. This is intended.
 - Sending twice quickly gives 409 for the second request. A client that loses a 202 cannot tell whether the run started: it reads `activeRunId` on the conversation.
 - The server refuses to start on any non-loopback host. Docker (P10-01) binds inside a container to a non-loopback address, so that deployment cannot start under this rule. See the open question below.
-- Failures have no stored reason, and archived conversations cannot be listed. Both are visible gaps for P2-08.
+- Failures have no stored reason, and archived conversations cannot be listed. Both stayed gaps after P2-08 (archive has an Undo toast only, see ADR-0019).
 - Request limits are fixed constants. A measured need can change them.
 
 ### Obligations for later PRDs

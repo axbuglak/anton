@@ -1,0 +1,69 @@
+/*
+ * Toast (P2-08). Theme tokens only. Contrast, computed with the WCAG formula (light / dark):
+ * message and buttons (--color-text on --color-surface): 15.80 / 13.31. Button hover
+ * (--color-text on --color-border-subtle): 10.88 / 9.94. Toast outline (--color-border on
+ * --color-surface, graphic): 3.73 / 3.56. Error edge (--color-danger on --color-surface, graphic):
+ * 6.57 / 6.70, and it never carries the meaning alone: the edge is thicker and the toast has a
+ * visually hidden "Error:" label for screen readers.
+ */
+
+.toast {
+  position: fixed;
+  z-index: 20;
+  /*
+   * Above the composer and the home indicator on phones. The default fits a composer of a few
+   * lines (about 7rem for one line); a layout with a taller composer sets --toast-clearance.
+   * Not verified in a real browser.
+   */
+  bottom: calc(var(--toast-clearance, 8rem) + env(safe-area-inset-bottom, 0px));
+  left: 0;
+  right: 0;
+  width: min(32rem, calc(100% - 2 * var(--space-4)));
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.2);
+  animation: toast-in 150ms ease-out;
+}
+
+.toast[data-kind="error"] {
+  border-left: 0.375rem solid var(--color-danger);
+}
+
+.toast__message {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast__action,
+.toast__dismiss {
+  flex: none;
+  min-width: var(--touch-target);
+}
+
+.toast__dismiss {
+  padding: 0;
+  font-size: var(--font-size-title);
+  line-height: 1;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

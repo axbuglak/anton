@@ -5,7 +5,7 @@ import type { AntonEvent } from "@anton/shared";
 import { describe, expect, it } from "vitest";
 import { stallingScript, textScript } from "../application/chat-test-harness.js";
 import { waitUntil } from "../sse/sse.test-support.js";
-import { useApiHarness } from "./api-test-harness.js";
+import { createSteppingClock, useApiHarness } from "./api-test-harness.js";
 import type { ApiHarness } from "./api-test-harness.js";
 
 // Contract test: the real client (global fetch, real HTTP) against the real Fastify app. It
@@ -213,6 +213,56 @@ describe("api-client against the real server", { timeout: TEST_TIMEOUT_MS }, () 
 
       const restored = await client.updateConversation(id, { archived: false });
       expect(restored.archivedAt).toBeNull();
+    });
+  });
+
+  describe("history", () => {
+    it("shows the auto-title through getConversation and the list after the first send", async () => {
+      const harness = await startHarness();
+      const { client } = createClient(harness);
+      const { id } = await client.createConversation();
+      harness.provider.enqueue(textScript("ok"));
+
+      await client.sendMessage(id, "  Plan my\ntrip to Rome  ");
+      await harness.waitForIdle(id);
+
+      expect((await client.getConversation(id)).title).toBe("Plan my trip to Rome");
+      const listed = await client.listConversations();
+      expect(listed.items.find((item) => item.id === id)?.title).toBe("Plan my trip to Rome");
+    });
+
+    it("lists the conversation with the newest message activity first", async () => {
+      // A stepping clock: on the real clock the two creates can share a millisecond, and a tie
+      // falls back to the random id order.
+      const harness = await startHarness({ clock: createSteppingClock() });
+      const { client } = createClient(harness);
+      const older = await client.createConversation({ title: "older" });
+      const newer = await client.createConversation({ title: "newer" });
+      expect((await client.listConversations()).items.map((item) => item.id)).toEqual([
+        newer.id,
+        older.id,
+      ]);
+
+      harness.provider.enqueue(textScript("ok"));
+      await client.sendMessage(older.id, "wake up");
+      await harness.waitForIdle(older.id);
+
+      expect((await client.listConversations()).items.map((item) => item.id)).toEqual([
+        older.id,
+        newer.id,
+      ]);
+    });
+
+    it("hides an archived conversation from the list and shows it again after a restore", async () => {
+      const harness = await startHarness();
+      const { client } = createClient(harness);
+      const { id } = await client.createConversation({ title: "keep" });
+
+      await client.updateConversation(id, { archived: true });
+      expect((await client.listConversations()).items.map((item) => item.id)).not.toContain(id);
+
+      await client.updateConversation(id, { archived: false });
+      expect((await client.listConversations()).items.map((item) => item.id)).toContain(id);
     });
   });
 

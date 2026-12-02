@@ -1,0 +1,151 @@
+/*
+ * Conversation sidebar (P2-08). Theme tokens only. Contrast, computed with the WCAG formula
+ * (light / dark): row title and action icons (--color-text) on --color-surface 15.80 / 13.31 and
+ * on the hover and active row (--color-border-subtle) 10.88 / 9.94. "Answering..." marker
+ * (--color-text-muted) on --color-surface 6.42 / 7.04. On the hover and active row it switches to
+ * --color-text, because muted on --color-border-subtle is only 4.42 in light. Active row edge
+ * (--color-accent on --color-surface, a graphic) 5.82 / 6.84. Rename input outline
+ * (--color-border on --color-surface) 3.73 / 3.56. New conversation (--color-on-accent on
+ * --color-accent) 5.82 / 7.84. The active row is not shown by colour alone: it also has a
+ * heavier left edge and aria-current.
+ */
+
+.conversation-sidebar {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* The "New conversation" link is an anchor styled as a button. */
+.conversation-sidebar__new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.conversation-list {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.conversation-list__items {
+  display: grid;
+  gap: 0.125rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversation-list__more {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.conversation-item {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius);
+  transition: background-color var(--transition);
+}
+
+.conversation-item:hover,
+.conversation-item:focus-within,
+.conversation-item[data-active="true"] {
+  background: var(--color-border-subtle);
+}
+
+.conversation-item[data-active="true"] {
+  border-left-color: var(--color-accent);
+}
+
+.conversation-item[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.conversation-item__link {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.conversation-item__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-item__activity {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  line-height: 1.25;
+}
+
+.conversation-item:hover .conversation-item__activity,
+.conversation-item:focus-within .conversation-item__activity,
+.conversation-item[data-active="true"] .conversation-item__activity {
+  color: var(--color-text);
+}
+
+.conversation-item__actions {
+  display: flex;
+  flex: none;
+  /* Hidden by opacity, not display, so the buttons stay in the tab order and :focus-within shows them. */
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.conversation-item:hover .conversation-item__actions,
+.conversation-item:focus-within .conversation-item__actions {
+  opacity: 1;
+}
+
+/* Touch screens have no hover: the actions are always there. */
+@media (hover: none) {
+  .conversation-item__actions {
+    opacity: 1;
+  }
+}
+
+.conversation-item__action {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.conversation-item__action:hover:not(:disabled) {
+  background: var(--color-surface);
+}
+
+.conversation-item__action:disabled {
+  cursor: default;
+}
+
+.conversation-item__rename {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}

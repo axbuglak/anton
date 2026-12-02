@@ -1,9 +1,15 @@
 import type { ApiClient } from "@anton/api-client";
 import { useCallback, useState } from "react";
-import { ChatController } from "../chat/ChatController.js";
+import { ComposerFocusProvider } from "../conversations/composer-focus.js";
+import { RoutedChat } from "../conversations/RoutedChat.js";
+import { useConversationList } from "../conversations/use-conversation-list.js";
+import { WorkspaceSidebar } from "../conversations/WorkspaceSidebar.js";
 import { ConnectionIndicator } from "../connection/ConnectionIndicator.js";
 import { useConnectionStatus } from "../connection/use-connection-status.js";
 import { AppShell } from "../layout/AppShell.js";
+import { RouterProvider } from "../routing/RouterProvider.js";
+import { ToastRegion } from "../toast/ToastRegion.js";
+import { useToasts } from "../toast/use-toasts.js";
 import { ApiProvider, useApiClient } from "./ApiProvider.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 
@@ -15,6 +21,10 @@ interface Props {
   readonly createClient: () => ApiClient;
 }
 
+/**
+ * Owns the conversation list and the toasts above the shell, so both survive the drawer closing
+ * and the chat reporting activity can refresh the list.
+ */
 function Workspace() {
   const api = useApiClient();
   const probe = useCallback(
@@ -24,11 +34,33 @@ function Workspace() {
     [api],
   );
   const status = useConnectionStatus({ probe });
+  const list = useConversationList();
+  const toasts = useToasts();
 
   return (
-    <AppShell status={<ConnectionIndicator status={status} />}>
-      <ChatController />
-    </AppShell>
+    <ComposerFocusProvider>
+      <AppShell
+        status={<ConnectionIndicator status={status} />}
+        sidebar={({ closeSidebar }) => (
+          <WorkspaceSidebar list={list} toasts={toasts.controller} closeSidebar={closeSidebar} />
+        )}
+      >
+        <RoutedChat onConversationActivity={list.refresh} />
+      </AppShell>
+      {/*
+        Outside the shell, so a toast stays visible when the drawer closes. After it, so the
+        skip link stays the first stop in the tab order (the toast is position: fixed).
+      */}
+      <ToastRegion toasts={toasts} />
+    </ComposerFocusProvider>
+  );
+}
+
+function RoutedWorkspace() {
+  return (
+    <RouterProvider>
+      <Workspace />
+    </RouterProvider>
   );
 }
 
@@ -36,7 +68,7 @@ function ConnectedApp({ createClient }: Props) {
   const [client] = useState(createClient);
   return (
     <ApiProvider client={client}>
-      <Workspace />
+      <RoutedWorkspace />
     </ApiProvider>
   );
 }

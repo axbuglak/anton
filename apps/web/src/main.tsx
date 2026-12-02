@@ -9,6 +9,8 @@ import "./styles/base.css";
 import "./styles/shell.css";
 import "./styles/chat.css";
 import "./styles/markdown.css";
+import "./styles/conversations.css";
+import "./styles/toast.css";
 
 const container = document.getElementById("root");
 if (container === null) {

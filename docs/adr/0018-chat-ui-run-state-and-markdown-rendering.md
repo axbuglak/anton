@@ -36,7 +36,7 @@ flowchart TD
 
 All of it lives in `apps/web/src/chat/`. Components stay presentational: `useRun` owns history, the send, the event subscription and cancel for one conversation, and the reducer holds all state transitions.
 
-- **`ChatController`** holds `activeConversationId`. This is the seam P2-08 replaces with routing (`onConversationCreated` becomes a navigation). When the first message creates a conversation, the hook adopts the new id so the live stream is not reset by the id change.
+- **`ChatController`** (removed in P2-08, see [ADR-0019](0019-conversation-navigation-and-history-ui.md): `RoutedChat` derives the id from the route) holds `activeConversationId`. This is the seam P2-08 replaces with routing (`onConversationCreated` becomes a navigation). When the first message creates a conversation, the hook adopts the new id so the live stream is not reset by the id change.
 - **`ChatView`** wires the list, the notice, the announcer and the composer to one `useRun`.
 
 ### `useRun` and the state machine
@@ -179,17 +179,17 @@ Documented limitation: the lint bans are best effort. Checked and clean: no `dan
 
 ### Deferred, with the owner
 
-| Item                                                                                                          | Owner                   |
-| ------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Routing (`/c/:id`): replace `ChatController` state, `onConversationCreated` becomes navigation, keep adoption | P2-08                   |
-| Conversation list, list caching decision (query library or plain hooks), router decision                      | P2-08                   |
-| Server tail or descending parameter for messages, then drop the oldest-to-end walk and the 10,000 limit       | P2-08 (or a server PRD) |
-| Keep the `useRun` seam (`conversationId`, `onConversationCreated`) unchanged when routing arrives             | P2-08                   |
-| Move the user-text validator to `packages/shared` and use it in the composer                                  | later                   |
-| Trim messages beyond the 500 cap during a session                                                             | later                   |
-| Tables in Markdown (see Alternatives for the path)                                                            | later                   |
-| Copy button on code blocks                                                                                    | later                   |
-| Virtualized message list                                                                                      | later                   |
-| Draft persistence across reloads                                                                              | later                   |
-| Real-browser end-to-end tests                                                                                 | a later PRD (known gap) |
-| Production serving, CSP and security headers                                                                  | P10-01                  |
+| Item                                                                                                          | Owner                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Routing (`/c/:id`): replace `ChatController` state, `onConversationCreated` becomes navigation, keep adoption | P2-08, done ([ADR-0019](0019-conversation-navigation-and-history-ui.md)): `ChatController` removed, `RoutedChat` navigates with replace |
+| Conversation list, list caching decision (query library or plain hooks), router decision                      | P2-08, done: plain hooks and a reducer, in-house router (ADR-0019)                                                                      |
+| Server tail or descending parameter for messages, then drop the oldest-to-end walk and the 10,000 limit       | still deferred: a hardening PRD with retention (ADR-0019)                                                                               |
+| Keep the `useRun` seam (`conversationId`, `onConversationCreated`) unchanged when routing arrives             | P2-08, done: the options are unchanged                                                                                                  |
+| Move the user-text validator to `packages/shared` and use it in the composer                                  | later                                                                                                                                   |
+| Trim messages beyond the 500 cap during a session                                                             | later                                                                                                                                   |
+| Tables in Markdown (see Alternatives for the path)                                                            | later                                                                                                                                   |
+| Copy button on code blocks                                                                                    | later                                                                                                                                   |
+| Virtualized message list                                                                                      | later                                                                                                                                   |
+| Draft persistence across reloads                                                                              | later                                                                                                                                   |
+| Real-browser end-to-end tests                                                                                 | a later PRD (known gap)                                                                                                                 |
+| Production serving, CSP and security headers                                                                  | P10-01                                                                                                                                  |

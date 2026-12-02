@@ -3,7 +3,7 @@ type: Decision
 title: "Conversation HTTP API, access policy and dev fake model (P2-05)"
 description: "Versioned /api/v1 routes for conversations, messages, SSE and cancel with strict shared Zod DTOs, one exhaustive error mapping, a loopback-only Host/Origin/Fetch Metadata guard with no CORS, fixed limits and timeouts, and a dev-only fake model entry (pnpm dev:fake)."
 tags: [http-api, routes, validation, access-policy, cors, dev-fake, p2-05, security, limits]
-generated: { by: agent/mcp, at: "2026-12-02T17:45:02Z" }
+generated: { by: agent/mcp, at: "2026-12-02T23:24:03Z" }
 status: stable
 ---
 
@@ -13,6 +13,10 @@ Full record: docs/adr/0016-conversation-http-api.md. Reference: docs/10_INTERFAC
 - GET and POST /conversations (201 with Location), GET and PATCH /conversations/:id (PATCH is {title?, archived?}, atomic through ConversationRepository.update), GET and POST /conversations/:id/messages (POST gives 202 {runId}), GET /runs/:id/events (SSE, Last-Event-ID), POST /runs/:id/cancel (always 200: cancel_requested or not_active). Lists use limit 1 to 200 (default 50) and an opaque cursor. GET /conversations lists non-archived only.
 - GET routes set exposeHeadRoute false so HEAD cannot reach the SSE code. HEAD, unsupported methods and unknown paths answer 404 not_found (not 405). A trailing slash on the collection gives 400 validation_failed for GET and PATCH, 404 for POST.
 - Without a provider: POST messages gives 503 model_unavailable, cancel gives not_active, CRUD and SSE keep working.
+
+## Amendment (P2-08): auto-title
+- The first message of a conversation whose title still equals the default New conversation becomes its title: whitespace collapsed to single spaces, control, bidi, zero-width and invisible characters stripped, at most 60 code points plus an ellipsis, unchanged when nothing visible remains. An explicit title is never overwritten; a rename failure is logged by error code only and never fails the send. Edge: a person who explicitly set New conversation before the first message is auto-titled.
+- By design ConversationDto.title, list responses and the sidebar now carry the start of the first user message. A secret pasted at the start of a first message would appear in the title: accepted, no redaction logic, a known limitation. Logs still hold no text. See decisions/conversation-navigation-and-history-ui and ADR-0019.
 
 ## Contract and validation
 - Strict Zod schemas and DTOs in packages/shared/src/api. DTOs are separate from domain objects, built field by field. MessageDto: id, conversationId, sequence, role, status, text, createdAt (never providerMetadata, providerId or usage). ConversationDto adds read-only activeRunId (ChatService.activeRunId) so a reloaded UI can reattach.
@@ -32,16 +36,16 @@ bodyLimit 262,144 (256 KiB), maxParamLength 128, requestTimeout 30,000 ms, conne
 ## startServer and dev entry
 - start-server.ts holds the wiring shared by main.ts and the dev entry. Shutdown order: HTTP close (preClose ends SSE streams), chat shutdown, bus close, database close.
 - pnpm dev:fake runs the real startServer with a scripted FakeProvider (eight chunks, 400 ms apart). It refuses NODE_ENV=production, uses a temp database unless ANTON_DATABASE_PATH is set (setting it to a real database would write fake answers into real data), is excluded from the production build, and dev-code-isolation.test.ts guards production sources. The production entry cannot select a fake provider by config.
-- The curl script passed all checks against dev:fake on 2026-12-02. That is the scripted model, not the real gateway.
+- The curl script passed all checks against dev:fake on 2026-12-02 and again on 2026-12-03 (P2-08, temp database). That is the scripted model, not the real gateway.
 
 ## Deferred
-OpenAPI (Zod 4 z.toJSONSchema can generate later), rate limiting, idempotency key for sends, per-identity SSE cap, conversation-count caps and quotas, and authentication and authorization (P5-06). Known gaps: archived conversations cannot be listed; messages store no failure reason.
+OpenAPI (Zod 4 z.toJSONSchema can generate later), rate limiting, idempotency key for sends, per-identity SSE cap, conversation-count caps and quotas, and authentication and authorization (P5-06). Known gaps: archived conversations cannot be listed (still true after P2-08: only an Undo toast); messages store no failure reason.
 
 ## Obligations for later PRDs
 - P2-06 and P2-07: relative URLs, Vite proxy changeOrigin true, always JSON content type, no secrets in VITE_* or the bundle, use shared schemas and types, reattach via activeRunId, reload from the messages endpoint on 410 replay_gap, send only JSON.
-- P2-08: show failed and cancelled from status; archived listing if needed. P3-08: DTO fields are additive.
+- P2-08 (done): failed and cancelled shown from status. P3-08: DTO fields are additive.
 - P5-06: auth for every route including SSE (no tokens in query strings), relax the loopback guard with a configurable host list, require Origin or Sec-Fetch-Site on state-changing requests, rate limits, per-identity caps and quotas, TLS or Tailscale-only bind, redact Authorization and Cookie in logs.
-- P10-01 (open question): a container must bind a non-loopback address while the host publishes only on loopback or Tailscale, which the loopback-only ANTON_HOST rule refuses. Recommended: an explicit host allowlist extension accepted only together with auth.
+- P10-01 (open question): a container must bind a non-loopback address while the host publishes only on loopback or Tailscale, which the loopback-only ANTON_HOST rule refuses. Recommended: an explicit host allowlist extension accepted only together with auth. Also (P2-08): serve index.html for non-API GET paths and keep a JSON 404 for unknown /api/*.
 - Rejected: fastify-type-provider-zod and swagger plugins, a CORS plugin, wildcard origins, DELETE for cancel, auth now, a fake provider switch in production config.
 
 # Related Concepts
