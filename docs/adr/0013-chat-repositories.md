@@ -125,10 +125,10 @@ Repositories receive `ChatRepositoryDeps { clock, ids }`. `domain` defines the p
 
 - P2-04 and P2-05 must Zod-validate title, limit, cursor, ids and message content at the HTTP boundary, and map `RepositoryError` codes to fixed HTTP responses (404, 400, 409). Log only the code and the safe id, never the stack or the message of an unknown error.
 - Verify the message belongs to the route's conversation (already enforced by the scoped `transitionStatus`).
-- Decide the policy for appending to an archived conversation.
+- Decide the policy for appending to an archived conversation. Decided in P2-04: the use case rejects it with `conversation_archived` (ADR-0015).
 - Never feed titles or stored text to the model or the logs without untrusted-data framing.
 - Do not call the repositories inside another transaction: `withTransaction` refuses nesting. A caller that needs it needs a savepoint-based design first.
-- Orphaned `streaming` rows after a crash need a startup recovery step (P2-04 or P3-01).
+- Orphaned `streaming` rows after a crash need a startup recovery step (P2-04 or P3-01). Done in P2-04: `failInterruptedStreaming` runs once at startup (ADR-0015). P3-01 replaces it.
 - The 1,000,000 character cap may be too small for big tool results in P3: truncate them or store them by reference.
 - Catch all exceptions in the agent loop, so a repository error cannot leave a message in `streaming`.
-- Wire `createSystemClock`, `createIdGenerator` and `createSqliteChatRepositories` in `apps/server` (P2-04).
+- Wire `createSystemClock`, `createIdGenerator` and `createSqliteChatRepositories` in `apps/server` (P2-04). Done in P2-04 (`createChatServices`, ADR-0015).

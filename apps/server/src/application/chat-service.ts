@@ -1,0 +1,38 @@
+import type { ChatRepositories, Clock, EventBus, IdGenerator } from "@anton/domain";
+import type { ModelProvider } from "@anton/model-providers";
+import type { Logger } from "../logging/logger.js";
+
+/** Runs `callback` once after `delayMs`. The returned function cancels it and is safe to call twice. */
+export type ScheduleTimeout = (callback: () => void, delayMs: number) => () => void;
+
+export interface ChatServiceDeps {
+  readonly provider: ModelProvider;
+  readonly repositories: ChatRepositories;
+  readonly bus: EventBus;
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+  readonly logger: Logger;
+  /** Arms the total run deadline. Defaults to a real, unref'd timer. */
+  readonly scheduleTimeout?: ScheduleTimeout;
+}
+
+export interface SendMessageInput {
+  readonly conversationId: string;
+  /** Unvalidated: the use case validates it at its boundary. */
+  readonly text: unknown;
+}
+
+export interface CancelRunResult {
+  readonly outcome: "cancel_requested" | "not_active";
+}
+
+export interface ChatService {
+  /** Throws `SendMessageError` before any run starts. Otherwise answers at once and runs in the background. */
+  sendMessage(input: SendMessageInput): { readonly runId: string };
+  cancelRun(runId: string): CancelRunResult;
+  /** Refuses new sends, aborts active runs and resolves when all of them have settled. */
+  shutdown(): Promise<void>;
+}
+
+/** The factory result also exposes `whenIdle`, for tests and shutdown only. */
+export type ChatServiceWithIdle = ChatService & { whenIdle(): Promise<void> };

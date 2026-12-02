@@ -51,6 +51,14 @@ export interface MessageRepository {
     messageId: string,
     change: StatusChange,
   ): StatusTransitionResult;
+  /**
+   * Startup recovery: a message still `streaming` belongs to a run that died with
+   * the previous process, so it becomes `failed`. Returns the number of messages
+   * changed. Content, sequence and `updatedAt` stay as they were.
+   * Call it only at startup, before any run exists: with live runs it would fail them.
+   * P3-01 replaces it with run-aware reconciliation.
+   */
+  failInterruptedStreaming(): number;
 }
 
 export interface ChatRepositories {

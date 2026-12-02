@@ -249,6 +249,17 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
     return { outcome: "updated", message: cloneJson(updated) };
   }
 
+  function failInterruptedStreaming(): number {
+    let recovered = 0;
+    for (const stored of messages.values()) {
+      if (stored.status === "streaming") {
+        messages.set(stored.id, { ...stored, status: "failed" });
+        recovered += 1;
+      }
+    }
+    return recovered;
+  }
+
   return {
     conversations: {
       create,
@@ -265,6 +276,12 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
         return saveConversation({ ...conversation, archivedAt });
       },
     },
-    messages: { append, list: listMessages, listRecent, transitionStatus },
+    messages: {
+      append,
+      list: listMessages,
+      listRecent,
+      transitionStatus,
+      failInterruptedStreaming,
+    },
   };
 }

@@ -1,4 +1,15 @@
 ## 2026-12-02
+* **Update** [2026-12-02T16:38:23Z]: Updated concept `decisions/event-contract-and-sse.md`. — P2-04 obligations fulfilled; P2-05 and P5-06 remain
+* **Update** [2026-12-02T16:38:23Z]: Updated concept `decisions/chat-repositories.md`. — Orphaned streaming recovery and wiring done in P2-04
+* **Update** [2026-12-02T16:38:23Z]: Updated concept `plan/prd-roadmap.md`. — P2-04 done, next P2-05
+* **Relate** [2026-12-02T16:37:50Z]: Linked `decisions/send-message-use-case.md` to `requirements/untrusted-content-handling.md` (User text is validated strictly, provider errors become fixed messages, and prompts, answers and error text are never logged.).
+* **Relate** [2026-12-02T16:37:50Z]: Linked `decisions/send-message-use-case.md` to `architecture/tool-execution-pipeline.md` (No tools are offered in P2-04: tool_calls finishes fail and tool-call events are ignored until the loop and pipeline arrive in Phase 3.).
+* **Relate** [2026-12-02T16:37:50Z]: Linked `decisions/send-message-use-case.md` to `architecture/package-boundaries.md` (The use case lives in apps/server/src/application until agent-runtime exists (P3-04); it imports only provider contract types.).
+* **Relate** [2026-12-02T16:37:49Z]: Linked `decisions/send-message-use-case.md` to `plan/prd-roadmap.md` (P2-04 is done and recorded here; P2-05, P3-01, P3-04 and P3-05 inherit the obligations.).
+* **Relate** [2026-12-02T16:37:49Z]: Linked `decisions/send-message-use-case.md` to `decisions/sqlite-foundation.md` (Wired in main.ts after the database starts; shutdown closes the database last.).
+* **Relate** [2026-12-02T16:37:49Z]: Linked `decisions/send-message-use-case.md` to `decisions/chat-repositories.md` (Uses the repositories (compare-and-swap status transitions) and adds failInterruptedStreaming; rejects appends to archived conversations.).
+* **Relate** [2026-12-02T16:37:49Z]: Linked `decisions/send-message-use-case.md` to `decisions/event-contract-and-sse.md` (Fulfils the P2-04 obligations of the event contract: run.started before the runId, one terminal event, safe errors, run prefix.).
+* **Creation** [2026-12-02T16:37:39Z]: Documented concept `decisions/send-message-use-case.md` (Send-message use case and run lifecycle (P2-04)). — P2-04 decision record (ADR-0015)
 * **Relate** [2026-12-02T05:47:45Z]: Linked `plan/prd-roadmap.md` to `decisions/event-contract-and-sse.md` (P2-03 is done and recorded here; P2-04 inherits its obligations.).
 * **Update** [2026-12-02T05:47:44Z]: Updated concept `plan/prd-roadmap.md`. — P2-03 done, next P2-04
 * **Relate** [2026-12-02T05:47:31Z]: Linked `decisions/event-contract-and-sse.md` to `requirements/untrusted-content-handling.md` (Event text is untrusted: fixed run error messages, no payload logging, and model text stays inside the JSON data line.).

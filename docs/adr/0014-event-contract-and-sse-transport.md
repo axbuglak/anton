@@ -108,7 +108,7 @@ Every event has `type`, `version` (the literal `1`), `runId`, `conversationId`, 
 - **Shutdown.** `registerSseShutdown(app, registry)` adds a `preClose` hook that calls `registry.closeAll()`. `app.close()` would otherwise wait forever for streams that do not end by themselves.
 - **Logging.** Only `runId` and the last event ID are logged (`event stream closed`, and warnings on seq jump, write failure, or a client that does not read). Event payloads are never logged.
 
-Nothing is registered in `main.ts` and there is no route yet. P2-05 adds the route and the wiring.
+Nothing is registered in `main.ts` and there is no route yet. P2-05 adds the route and the wiring. (Since P2-04, `main.ts` creates the bus through `createChatServices`, but no route uses it.)
 
 ## Alternatives
 
@@ -130,6 +130,8 @@ Nothing is registered in `main.ts` and there is no route yet. P2-05 adds the rou
 ### Obligations for later PRDs
 
 P2-04 (send-message use case):
+
+Fulfilled in P2-04 (ADR-0015): the `run.started` order, the terminal event in every path, safe error mapping, the `run` prefix and the one-run-per-conversation cap. Still open: P2-05 and P5-06 below.
 
 - Publish `run.started` synchronously before returning the `runId`.
 - ALWAYS publish a terminal event in a `finally`. Live runs have no TTL, so 50 stuck runs mean `run_limit`.

@@ -37,7 +37,7 @@ export interface TestClock extends Clock {
 // Counter ids are zero-padded so their text order equals their creation order,
 // like ULIDs created in sequence, and they still satisfy the id-shape rules.
 export function createTestIds(): IdGenerator {
-  const counters: Record<IdPrefix, number> = { conv: 0, msg: 0 };
+  const counters: Record<IdPrefix, number> = { conv: 0, msg: 0, run: 0 };
   return {
     next(prefix) {
       counters[prefix] += 1;
@@ -1414,6 +1414,87 @@ export function runChatRepositoryContract(
         expect(fixture.repos.messages.list(conversation.id, {}).items[0]?.message).toEqual(
           systemMessage("original"),
         );
+      });
+    });
+
+    describe("messages: failInterruptedStreaming", () => {
+      function statusesOf(fixture: Fixture, conversationId: string): MessageStatus[] {
+        return fixture.repos.messages.list(conversationId, {}).items.map(({ status }) => status);
+      }
+
+      it("returns 0 on an empty store", () => {
+        const { repos } = setup();
+
+        expect(repos.messages.failInterruptedStreaming()).toBe(0);
+      });
+
+      it("fails streaming messages across conversations and returns the count", () => {
+        const fixture = setup();
+        const [first, second] = createConversations(fixture, 2);
+        const append = (conversationId: string) =>
+          fixture.repos.messages.append(appendInput(conversationId, userMessage("x"), "streaming"));
+        append(first?.id ?? "");
+        append(first?.id ?? "");
+        append(second?.id ?? "");
+
+        const recovered = fixture.repos.messages.failInterruptedStreaming();
+
+        expect(recovered).toBe(3);
+        expect(statusesOf(fixture, first?.id ?? "")).toEqual(["failed", "failed"]);
+        expect(statusesOf(fixture, second?.id ?? "")).toEqual(["failed"]);
+      });
+
+      it("leaves complete, failed and cancelled messages untouched", () => {
+        const fixture = setup();
+        const conversation = fixture.repos.conversations.create({});
+        for (const status of ["complete", "failed", "cancelled"] as const) {
+          fixture.repos.messages.append(appendInput(conversation.id, userMessage(status), status));
+        }
+        const before = fixture.repos.messages.list(conversation.id, {}).items;
+
+        const recovered = fixture.repos.messages.failInterruptedStreaming();
+
+        expect(recovered).toBe(0);
+        expect(fixture.repos.messages.list(conversation.id, {}).items).toEqual(before);
+      });
+
+      it("returns 0 on a second call", () => {
+        const fixture = setup();
+        appendStreaming(fixture);
+        fixture.repos.messages.failInterruptedStreaming();
+
+        expect(fixture.repos.messages.failInterruptedStreaming()).toBe(0);
+      });
+
+      it("changes only the status, not content, sequence, createdAt, metadata or updatedAt", () => {
+        const fixture = setup();
+        const conversation = fixture.repos.conversations.create({});
+        const stored = fixture.repos.messages.append({
+          ...appendInput(conversation.id, userMessage("partial"), "streaming"),
+          providerMetadata: { requestId: "abc" },
+        });
+        const conversationBefore = fixture.repos.conversations.get(conversation.id);
+        fixture.clock.tick();
+
+        fixture.repos.messages.failInterruptedStreaming();
+
+        expect(fixture.repos.messages.list(conversation.id, {}).items).toEqual([
+          { ...stored, status: "failed" },
+        ]);
+        expect(fixture.repos.conversations.get(conversation.id)).toEqual(conversationBefore);
+      });
+
+      it("makes a later streaming transition stale with the failed status", () => {
+        const fixture = setup();
+        const { stored } = appendStreaming(fixture);
+        fixture.repos.messages.failInterruptedStreaming();
+
+        const result = fixture.repos.messages.transitionStatus(stored.conversationId, stored.id, {
+          expected: "streaming",
+          next: "complete",
+        });
+
+        expect(result).toEqual({ outcome: "stale", actualStatus: "failed" });
       });
     });
   });
