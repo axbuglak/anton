@@ -43,6 +43,10 @@ const PING: ModelRequest = { messages: [userMessage("ping")] };
 
 type Responder = (request: HttpPostRequest) => Promise<HttpPostResponse>;
 
+/** For tests of `generate`: streaming has its own file, so any use here is a bug. */
+const openStreamNotUsed: HttpClient["openStream"] = () =>
+  Promise.reject(new Error("openStream is not used by generate"));
+
 function reply(
   status: number,
   text: string,
@@ -85,6 +89,7 @@ function harness(...responders: Responder[]): Harness {
   const events: CallEvent[] = [];
   const delays: number[] = [];
   const http: HttpClient = {
+    openStream: openStreamNotUsed,
     post: (request) => {
       requests.push(request);
       const responder = responders[Math.min(requests.length, responders.length) - 1];
@@ -177,6 +182,7 @@ describe("IbmGatewayProvider.generate", () => {
       { ...config, baseUrl: `${BASE_URL}//` },
       {
         http: {
+          openStream: openStreamNotUsed,
           post: (request) => {
             requests.push(request);
             return okReply();
@@ -198,7 +204,7 @@ describe("IbmGatewayProvider.generate", () => {
     expect(provider.id).toBe("ibm-gateway");
     expect(capabilities).toEqual(IBM_GATEWAY_CAPABILITIES);
     expect(capabilities).toMatchObject({
-      streaming: false,
+      streaming: true,
       toolCalling: false,
       cancellation: true,
       contextLength: 1_000_000,
@@ -351,6 +357,7 @@ describe("IbmGatewayProvider cancellation and timeout", () => {
       { ...config, timeoutMs: SHORT_TIMEOUT_MS },
       {
         http: {
+          openStream: openStreamNotUsed,
           post: (request) => {
             requests.push(request);
             return waitForAbort(request);
@@ -418,16 +425,6 @@ describe("IbmGatewayProvider unsupported requests", () => {
 
     expect(failure).toBeInstanceOf(UnsupportedCapabilityError);
     expect((failure as UnsupportedCapabilityError).capability).toBe(capability);
-    expect(requests).toHaveLength(0);
-  });
-
-  it("refuses to stream when iteration starts, without sending", async () => {
-    const { provider, requests } = harness(okReply);
-
-    const failure = await failureOf(provider.stream(PING).next());
-
-    expect(failure).toBeInstanceOf(UnsupportedCapabilityError);
-    expect((failure as UnsupportedCapabilityError).capability).toBe("streaming");
     expect(requests).toHaveLength(0);
   });
 });
@@ -506,7 +503,7 @@ describe("IbmGatewayProvider onCall failures", () => {
     return new IbmGatewayProvider(
       { ...config, retry: { ...DEFAULT_RETRY_POLICY, maxRetries: 0 } },
       {
-        http: { post: responder },
+        http: { openStream: openStreamNotUsed, post: responder },
         onCall: () => {
           throw new Error(`log sink down ${API_KEY}`);
         },
@@ -533,7 +530,7 @@ describe("IbmGatewayProvider onCall failures", () => {
 });
 
 describe("IbmGatewayProvider constructor guard", () => {
-  const http: HttpClient = { post: () => okReply() };
+  const http: HttpClient = { openStream: openStreamNotUsed, post: () => okReply() };
   const CANARY = "canary-pw-7c1d";
 
   it.each([

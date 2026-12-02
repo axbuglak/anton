@@ -26,17 +26,19 @@ const ibmGatewayFactory: ProviderFactory = async (scenario) => {
   return {
     provider,
     dispose: () => gateway.dispose(),
+    // ADR-0007: the observed gateway streams carry no usage chunk, and the request does not ask for
+    // one (no `stream_options`), so this adapter has none to report.
+    streamUsage: "optional",
     sentRequests: () => gateway.requests.map((request) => factsOfWireBody(request.body)),
   };
 };
 
 // Cases the adapter cannot serve yet are reported as skipped with the capability reason in the
-// test report: streaming until P1-05, tools, structured output and images until P1-06.
-runProviderConformanceSuite("IbmGatewayProvider (text and errors, P1-04)", ibmGatewayFactory);
+// test report: tools, structured output and images until P1-06.
+runProviderConformanceSuite("IbmGatewayProvider (text, errors and streaming)", ibmGatewayFactory);
 
 /** The cases skipped today, so enabling a capability later forces this list to be revisited. */
 const EXPECTED_SKIPPED_CASES = [
-  "streaming text",
   "tool call and tool result continuation",
   "multiple tool calls in one answer",
   "structured output",
@@ -44,7 +46,7 @@ const EXPECTED_SKIPPED_CASES = [
 ];
 
 describe("IbmGatewayProvider conformance coverage", () => {
-  it("skips only the cases that need streaming, tools, structured output or images", async () => {
+  it("skips only the cases that need tools, structured output or images", async () => {
     const skipped: string[] = [];
     for (const conformanceCase of CONFORMANCE_CASES) {
       const outcome = await runConformanceCase(ibmGatewayFactory, conformanceCase);

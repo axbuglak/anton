@@ -19,10 +19,18 @@ import type {
   ToolDefinition,
 } from "../contracts/index.js";
 import { LEAK_CANARY } from "./scenarios.js";
-import type { ConformanceScenario, RequestFacts } from "./scenarios.js";
+import type { ConformanceScenario, RequestFacts, StreamUsagePolicy } from "./scenarios.js";
 
 /** Reports the requests that reached the upstream. Throws when the provider cannot observe them. */
 export type SentRequests = () => RequestFacts[];
+
+/** Records that part of a case did not apply, so the report shows it instead of passing silently. */
+export type SkipHalf = (reason: string) => void;
+
+/** What the provider under test declares about itself, beyond its capabilities. */
+export interface CaseOptions {
+  readonly streamUsage: StreamUsagePolicy;
+}
 
 export interface ConformanceCase {
   readonly name: string;
@@ -35,12 +43,16 @@ export interface ConformanceCase {
     provider: ModelProvider,
     capabilities: ModelCapabilities,
     sentRequests: SentRequests,
+    skipHalf: SkipHalf,
+    options: CaseOptions,
   ) => Promise<void>;
 }
 
 const STALL_TIMEOUT_MS = 50;
 const CANCEL_AFTER_MS = 20;
-const CANCELLATION_HANG_LIMIT_MS = 500;
+const HANG_LIMIT_MS = 500;
+const STREAM_HALF_SKIPPED =
+  "streaming half skipped: provider does not declare the streaming capability";
 // A whole number of seconds, because the standard Retry-After header cannot express less.
 const RETRY_AFTER_MS = 2000;
 
@@ -78,19 +90,23 @@ function abortSoon(controller: AbortController): NodeJS.Timeout {
   }, CANCEL_AFTER_MS);
 }
 
-/** Fails with a clear message instead of hanging when a provider ignores cancellation. */
-async function stopsWithinLimit<T>(operation: Promise<T>, label: string): Promise<T> {
+/** Fails with `hangMessage` instead of hanging when a provider ignores cancellation or its timeout. */
+async function stopsWithinLimit<T>(operation: Promise<T>, hangMessage: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const hung = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      reject(new Error(`${label} did not stop after cancellation`));
-    }, CANCELLATION_HANG_LIMIT_MS);
+      reject(new Error(hangMessage));
+    }, HANG_LIMIT_MS);
   });
   try {
     return await Promise.race([operation, hung]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+function hangedAfterCancellation(label: string): string {
+  return `${label} did not stop after cancellation`;
 }
 
 /** The error a promise rejects with, or `undefined` if it resolved. */
@@ -126,6 +142,18 @@ function expectStreamFailure(events: readonly ModelStreamEvent[]) {
     "error",
   );
   return last.type === "error" ? last.error : undefined;
+}
+
+/**
+ * Whether a case's streaming half applies. A provider without streaming skips it with a reason
+ * that reaches the report, because the half is not covered.
+ */
+function runsStreamHalf(capabilities: ModelCapabilities, skipHalf: SkipHalf): boolean {
+  if (capabilities.streaming) {
+    return true;
+  }
+  skipHalf(STREAM_HALF_SKIPPED);
+  return false;
 }
 
 function textOf(events: readonly ModelStreamEvent[]): string {
@@ -288,15 +316,28 @@ const imageInput: ConformanceCase = {
 
 const timeoutHandling: ConformanceCase = {
   name: "timeout handling",
-  scenario: { replies: [{ kind: "stall" }], requestTimeoutMs: STALL_TIMEOUT_MS },
-  async verify(provider) {
-    const failure = await provider.generate(plainRequest).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+  // One stalled reply per half: the generate half and the stream half each send a request.
+  scenario: {
+    replies: [{ kind: "stall" }, { kind: "stall" }],
+    requestTimeoutMs: STALL_TIMEOUT_MS,
+  },
+  async verify(provider, capabilities, _sentRequests, skipHalf) {
+    const failure = await rejectionOf(provider.generate(plainRequest));
 
     expect(failure).toBeInstanceOf(TimeoutError);
     expect((failure as TimeoutError).retryable).toBe(true);
+
+    if (!runsStreamHalf(capabilities, skipHalf)) {
+      return;
+    }
+    // Bounded, so a stream that never gives up fails with a message instead of hanging the run.
+    const events = await stopsWithinLimit(
+      collect(provider.stream(plainRequest)),
+      "a stalled stream did not end after the request timeout",
+    );
+    const streamError = expectStreamFailure(events);
+    expect(streamError).toBeInstanceOf(TimeoutError);
+    expect((streamError as TimeoutError).retryable).toBe(true);
   },
 };
 
@@ -308,11 +349,8 @@ const rateLimitHandling: ConformanceCase = {
       { kind: "rate-limit", retryAfterMs: RETRY_AFTER_MS, upstreamBody: LEAK_CANARY },
     ],
   },
-  async verify(provider, capabilities) {
-    const failure = await provider.generate(plainRequest).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+  async verify(provider, capabilities, _sentRequests, skipHalf) {
+    const failure = await rejectionOf(provider.generate(plainRequest));
 
     expect(failure).toBeInstanceOf(RateLimitError);
     const error = failure as RateLimitError;
@@ -321,7 +359,7 @@ const rateLimitHandling: ConformanceCase = {
     expectNoLeak(error);
 
     // Streaming has its own HTTP error path in an adapter, so it is checked separately.
-    if (!capabilities.streaming) {
+    if (!runsStreamHalf(capabilities, skipHalf)) {
       return;
     }
     const streamError = expectStreamFailure(await collect(provider.stream(plainRequest)));
@@ -339,18 +377,15 @@ const authFailure: ConformanceCase = {
       { kind: "auth-failure", upstreamBody: LEAK_CANARY },
     ],
   },
-  async verify(provider, capabilities) {
-    const failure = await provider.generate(plainRequest).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+  async verify(provider, capabilities, _sentRequests, skipHalf) {
+    const failure = await rejectionOf(provider.generate(plainRequest));
 
     expect(failure).toBeInstanceOf(AuthError);
     const error = failure as AuthError;
     expect(error.retryable).toBe(false);
     expectNoLeak(error);
 
-    if (!capabilities.streaming) {
+    if (!runsStreamHalf(capabilities, skipHalf)) {
       return;
     }
     const streamError = expectStreamFailure(await collect(provider.stream(plainRequest)));
@@ -367,7 +402,7 @@ const usageNormalization: ConformanceCase = {
       { kind: "text", text: ANSWER_TEXT, usage: ANSWER_USAGE },
     ],
   },
-  async verify(provider, capabilities) {
+  async verify(provider, capabilities, _sentRequests, skipHalf, { streamUsage }) {
     const response = await provider.generate(plainRequest);
 
     expect(response.usage).toEqual(ANSWER_USAGE);
@@ -376,12 +411,30 @@ const usageNormalization: ConformanceCase = {
       "cost is reported by the provider or absent, never guessed",
     ).toBe(undefined);
 
-    if (!capabilities.streaming) {
+    if (!runsStreamHalf(capabilities, skipHalf)) {
       return;
     }
+    // A stream carries its usage unless the provider opted out (`streamUsage: "optional"`). What it
+    // does report must be right either way, and cost is never guessed from a stream.
     const events = await collect(provider.stream(plainRequest));
-    const usageEvents = events.filter((event) => event.type === "usage");
-    expect(usageEvents).toEqual([{ type: "usage", usage: ANSWER_USAGE }]);
+    const usageEvents = events.flatMap((event) => (event.type === "usage" ? [event] : []));
+    expect(usageEvents.length, "a stream carries at most one usage event").toBeLessThanOrEqual(1);
+    if (streamUsage === "required") {
+      expect(
+        usageEvents,
+        "a stream must carry its usage unless the provider opts out",
+      ).toHaveLength(1);
+    }
+    for (const { usage } of usageEvents) {
+      expect(usage.inputTokens, "stream usage must match the upstream").toBe(
+        ANSWER_USAGE.inputTokens,
+      );
+      expect(usage.outputTokens, "stream usage must match the upstream").toBe(
+        ANSWER_USAGE.outputTokens,
+      );
+      expect(usage.costUsd, "a stream never reports a cost").toBe(undefined);
+    }
+    expect(expectSingleTerminalEventLast(events)).toEqual({ type: "done", finishReason: "stop" });
   },
 };
 
@@ -389,12 +442,12 @@ const cancellation: ConformanceCase = {
   name: "cancellation",
   requires: "cancellation",
   scenario: { replies: [{ kind: "stall" }, { kind: "stall" }, { kind: "stall" }] },
-  async verify(provider, capabilities) {
+  async verify(provider, capabilities, _sentRequests, skipHalf) {
     const generateController = new AbortController();
     const generateTimer = abortSoon(generateController);
     const failure = await stopsWithinLimit(
       rejectionOf(provider.generate(plainRequest, { signal: generateController.signal })),
-      "generate",
+      hangedAfterCancellation("generate"),
     );
     clearTimeout(generateTimer);
     expect(failure).toBeInstanceOf(CancelledError);
@@ -402,18 +455,18 @@ const cancellation: ConformanceCase = {
 
     const refused = await stopsWithinLimit(
       rejectionOf(provider.generate(plainRequest, { signal: AbortSignal.abort() })),
-      "generate with a cancelled signal",
+      hangedAfterCancellation("generate with a cancelled signal"),
     );
     expect(refused, "an already cancelled request must not be sent").toBeInstanceOf(CancelledError);
 
-    if (!capabilities.streaming) {
+    if (!runsStreamHalf(capabilities, skipHalf)) {
       return;
     }
     const streamController = new AbortController();
     const streamTimer = abortSoon(streamController);
     const events = await stopsWithinLimit(
       collect(provider.stream(plainRequest, { signal: streamController.signal })),
-      "stream",
+      hangedAfterCancellation("stream"),
     );
     clearTimeout(streamTimer);
     expect(expectStreamFailure(events)).toBeInstanceOf(CancelledError);
@@ -424,16 +477,13 @@ const cancellation: ConformanceCase = {
 const malformedResponse: ConformanceCase = {
   name: "malformed or truncated response",
   scenario: { replies: [{ kind: "malformed" }, { kind: "malformed" }] },
-  async verify(provider, capabilities) {
-    const failure = await provider.generate(plainRequest).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+  async verify(provider, capabilities, _sentRequests, skipHalf) {
+    const failure = await rejectionOf(provider.generate(plainRequest));
     expect(failure, "a broken response must fail, not return partial text").toBeInstanceOf(
       MalformedResponseError,
     );
 
-    if (!capabilities.streaming) {
+    if (!runsStreamHalf(capabilities, skipHalf)) {
       return;
     }
     const events = await collect(provider.stream(plainRequest));

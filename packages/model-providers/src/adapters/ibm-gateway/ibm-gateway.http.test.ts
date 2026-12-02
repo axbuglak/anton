@@ -1,8 +1,15 @@
 import { inspect } from "node:util";
 import { userMessage } from "@anton/domain";
-import { afterEach, describe, expect, it } from "vitest";
-import { AuthError, RateLimitError, UnavailableError } from "../../contracts/index.js";
-import type { ModelRequest } from "../../contracts/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AuthError,
+  CancelledError,
+  MalformedResponseError,
+  RateLimitError,
+  TimeoutError,
+  UnavailableError,
+} from "../../contracts/index.js";
+import type { ModelRequest, ModelStreamEvent, ProviderError } from "../../contracts/index.js";
 import { DEFAULT_RETRY_POLICY } from "./config.js";
 import type { CallEvent } from "./ibm-gateway-provider.js";
 import { TEST_API_KEY, startGatewayUnderTest } from "./testing/gateway-under-test.js";
@@ -208,5 +215,287 @@ describe("IbmGatewayProvider over HTTP: secrets", () => {
     expect(exposed).not.toContain(CANARY);
     expect(exposed).not.toContain(TEST_API_KEY);
     expect(harness.events.length).toBeGreaterThan(0);
+  });
+});
+
+// --- streaming ----------------------------------------------------------------------------------
+
+const SHORT_TIMEOUT_MS = 150;
+const SSE_END = "\n\n";
+const DONE_EVENT = `data: [DONE]${SSE_END}`;
+
+const sseDelta = (text: string): string =>
+  `data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: null }] })}${SSE_END}`;
+const sseFinish = `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}${SSE_END}`;
+
+const streamReply = (
+  ...steps: Array<{ write: string } | { wait: number } | { stall: true } | { disconnect: true }>
+): MockReply => ({
+  kind: "stream",
+  steps,
+});
+
+const pongStream: MockReply = wireReplyFor({
+  kind: "text",
+  text: "pong",
+  usage: { inputTokens: 5, outputTokens: 1 },
+});
+
+async function collect(harness: Harness, signal?: AbortSignal): Promise<ModelStreamEvent[]> {
+  const events: ModelStreamEvent[] = [];
+  for await (const event of harness.provider.stream(PING, signal === undefined ? {} : { signal })) {
+    events.push(event);
+  }
+  return events;
+}
+
+function textOf(events: readonly ModelStreamEvent[]): string {
+  return events.flatMap((event) => (event.type === "text-delta" ? [event.text] : [])).join("");
+}
+
+function terminalCount(events: readonly ModelStreamEvent[]): number {
+  return events.filter((event) => event.type === "done" || event.type === "error").length;
+}
+
+function terminalError(events: readonly ModelStreamEvent[]): ProviderError {
+  const last = events.at(-1);
+  if (last?.type !== "error") {
+    throw new Error(`expected a terminal error event, got ${String(last?.type)}`);
+  }
+  return last.error;
+}
+
+describe("IbmGatewayProvider over HTTP: streaming", () => {
+  it("streams the same text that generate returns for the same prompt", async () => {
+    const harness = await start([pongStream, pongStream]);
+
+    const generated = await harness.provider.generate(PING);
+    const events = await collect(harness);
+
+    expect(generated.message.content).toEqual([{ type: "text", text: "pong" }]);
+    expect(textOf(events)).toBe("pong");
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "stop" });
+    expect(terminalCount(events)).toBe(1);
+    expect(harness.gateway.requests[1]?.body).toMatchObject({ stream: true });
+    expect(harness.gateway.requests[0]?.body).not.toHaveProperty("stream");
+  });
+
+  it("recovers from a 429 before the stream and then streams", async () => {
+    const harness = await start([
+      { kind: "respond", status: 429, headers: { "retry-after": "2" }, json: {} },
+      pongStream,
+    ]);
+
+    const events = await collect(harness);
+
+    expect(textOf(events)).toBe("pong");
+    expect(harness.gateway.requests).toHaveLength(2);
+    expect(harness.sleeps).toEqual([2_000]);
+  });
+
+  it("ends with an AuthError event on a 401, without retrying", async () => {
+    const harness = await start([failureBody(401), pongStream]);
+
+    const events = await collect(harness);
+
+    expect(events).toHaveLength(1);
+    expect(terminalError(events)).toBeInstanceOf(AuthError);
+    expect(harness.gateway.requests).toHaveLength(1);
+  });
+
+  it("rejects a 200 JSON answer to a stream request as malformed", async () => {
+    const harness = await start([{ kind: "respond", status: 200, json: { choices: [] } }]);
+
+    const events = await collect(harness);
+
+    expect(terminalError(events)).toBeInstanceOf(MalformedResponseError);
+    expect(harness.gateway.requests).toHaveLength(1);
+  });
+
+  it("reports a reset mid-stream as unavailable, without a retry", async () => {
+    const harness = await start([
+      streamReply({ write: sseDelta("par") }, { disconnect: true }),
+      pongStream,
+    ]);
+
+    const events = await collect(harness);
+
+    expect(textOf(events)).toBe("par");
+    expect(terminalError(events)).toBeInstanceOf(UnavailableError);
+    expect(terminalCount(events)).toBe(1);
+    expect(harness.gateway.requests).toHaveLength(1);
+  });
+
+  it("reports a cut JSON chunk as malformed", async () => {
+    const harness = await start([
+      streamReply({ write: sseDelta("a") }, { write: 'data: {"choices":[{"del' + SSE_END }),
+    ]);
+
+    const events = await collect(harness);
+
+    expect(terminalError(events)).toBeInstanceOf(MalformedResponseError);
+    expect(terminalCount(events)).toBe(1);
+  });
+
+  it("reports an end of stream without [DONE] as malformed", async () => {
+    const harness = await start([streamReply({ write: sseDelta("a") }, { write: sseFinish })]);
+
+    const events = await collect(harness);
+
+    expect(textOf(events)).toBe("a");
+    expect(terminalError(events)).toBeInstanceOf(MalformedResponseError);
+  });
+
+  it("times out when the gateway never answers, and does not retry", async () => {
+    const harness = await start([{ kind: "stall" }, pongStream], {
+      config: { timeoutMs: SHORT_TIMEOUT_MS },
+    });
+
+    const events = await collect(harness);
+
+    expect(events).toHaveLength(1);
+    expect(terminalError(events)).toBeInstanceOf(TimeoutError);
+    expect(harness.gateway.requests).toHaveLength(1);
+    await harness.gateway.waitForClosedRequests(1);
+  });
+
+  it("times out when the stream goes quiet after the headers, and closes the socket", async () => {
+    const harness = await start([streamReply({ write: sseDelta("par") }, { stall: true })], {
+      config: { timeoutMs: SHORT_TIMEOUT_MS },
+    });
+
+    const events = await collect(harness);
+
+    expect(textOf(events)).toBe("par");
+    expect(terminalError(events)).toBeInstanceOf(TimeoutError);
+    expect(terminalCount(events)).toBe(1);
+    await harness.gateway.waitForClosedRequests(1);
+  });
+
+  it("stays alive while chunks keep arriving, even when the answer outlasts the timeout", async () => {
+    const pace = SHORT_TIMEOUT_MS / 2;
+    const harness = await start(
+      [
+        streamReply(
+          { write: sseDelta("a") },
+          { wait: pace },
+          { write: sseDelta("b") },
+          { wait: pace },
+          { write: sseDelta("c") },
+          { wait: pace },
+          { write: sseDelta("d") },
+          { write: sseFinish },
+          { write: DONE_EVENT },
+        ),
+      ],
+      { config: { timeoutMs: SHORT_TIMEOUT_MS } },
+    );
+
+    const events = await collect(harness);
+
+    expect(textOf(events)).toBe("abcd");
+    expect(events.at(-1)?.type).toBe("done");
+  });
+
+  it("ends with exactly one done when the caller aborts between the done pull and the next pull", async () => {
+    const harness = await start([pongStream]);
+    const controller = new AbortController();
+    const iterator = harness.provider.stream(PING, { signal: controller.signal });
+
+    const seen: ModelStreamEvent[] = [];
+    for (let next = await iterator.next(); next.done !== true; next = await iterator.next()) {
+      seen.push(next.value);
+      if (next.value.type === "done") {
+        controller.abort();
+      }
+    }
+
+    expect(seen.at(-1)).toEqual({ type: "done", finishReason: "stop" });
+    expect(terminalCount(seen)).toBe(1);
+    expect(harness.events).toHaveLength(1);
+    expect(harness.events[0]?.errorKind).toBeUndefined();
+  });
+
+  it("ends with exactly one done when the consumer pauses longer than the timeout after done", async () => {
+    const harness = await start([pongStream], { config: { timeoutMs: SHORT_TIMEOUT_MS } });
+    const iterator = harness.provider.stream(PING);
+
+    const seen: ModelStreamEvent[] = [];
+    for (let next = await iterator.next(); next.done !== true; next = await iterator.next()) {
+      seen.push(next.value);
+      // A pause after every event, longer than the idle limit.
+      await new Promise((resolve) => setTimeout(resolve, SHORT_TIMEOUT_MS * 2));
+    }
+
+    expect(textOf(seen)).toBe("pong");
+    expect(seen.at(-1)).toEqual({ type: "done", finishReason: "stop" });
+    expect(terminalCount(seen)).toBe(1);
+    expect(harness.events[0]?.errorKind).toBeUndefined();
+  });
+
+  it("sends nothing when the signal is already aborted", async () => {
+    const harness = await start([pongStream]);
+
+    const events = await collect(harness, AbortSignal.abort());
+
+    expect(events).toHaveLength(1);
+    expect(terminalError(events)).toBeInstanceOf(CancelledError);
+    expect(harness.gateway.requests).toHaveLength(0);
+  });
+
+  it("aborts mid-stream: last event is a CancelledError, nothing follows, the socket closes", async () => {
+    const harness = await start([
+      streamReply({ write: sseDelta("one") }, { write: sseDelta("two") }, { stall: true }),
+    ]);
+    const controller = new AbortController();
+
+    const seen: ModelStreamEvent[] = [];
+    for await (const event of harness.provider.stream(PING, { signal: controller.signal })) {
+      seen.push(event);
+      if (event.type === "text-delta") {
+        controller.abort();
+      }
+    }
+
+    expect(terminalError(seen)).toBeInstanceOf(CancelledError);
+    expect(terminalCount(seen)).toBe(1);
+    expect(textOf(seen)).toBe("one");
+    await harness.gateway.waitForClosedRequests(1);
+    expect(harness.gateway.closedRequestCount()).toBe(1);
+  });
+
+  it("aborts while waiting for the headers", async () => {
+    const harness = await start([{ kind: "stall" }]);
+    const controller = new AbortController();
+
+    const pending = collect(harness, controller.signal);
+    await vi.waitFor(() => {
+      expect(harness.gateway.requests).toHaveLength(1);
+    });
+    controller.abort();
+
+    const events = await pending;
+    expect(terminalError(events)).toBeInstanceOf(CancelledError);
+    await harness.gateway.waitForClosedRequests(1);
+  });
+
+  it("keeps secrets planted in an error body and in a stream chunk out of everything", async () => {
+    const leakyChunk = `data: {"choices":[{"delta":{"content":"${CANARY} ${TEST_API_KEY}"${SSE_END}`;
+    const failing = await start([failureBody(401)]);
+    const leaking = await start([streamReply({ write: leakyChunk })]);
+
+    const failedEvents = await collect(failing);
+    const leakedEvents = await collect(leaking);
+
+    for (const [events, harness] of [
+      [failedEvents, failing],
+      [leakedEvents, leaking],
+    ] as const) {
+      const exposed = `${dump(events)}${JSON.stringify(events)}${dump(harness.events)}${JSON.stringify(harness.events)}`;
+      expect(exposed).not.toContain(CANARY);
+      expect(exposed).not.toContain(TEST_API_KEY);
+      expect(harness.events.length).toBeGreaterThan(0);
+    }
+    expect(terminalError(leakedEvents)).toBeInstanceOf(MalformedResponseError);
   });
 });

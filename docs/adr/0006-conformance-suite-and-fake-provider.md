@@ -36,5 +36,12 @@ P1-02 adds the shared test suite every provider adapter must pass (spec §5.8) a
   - The retry-after hint is a whole number of seconds, matching the standard header. The header format is decided in P1-03.
   - `requestTimeoutMs` means a total deadline. An adapter with idle or per-chunk timeouts must say how it maps.
   - A mock server's `dispose` must call `closeAllConnections()`, because a stalled reply keeps its socket open and `close()` waits for it.
-  - Cases without a capability requirement skip their streaming half when `streaming` is false and still report as passed. The non-streaming half did run, so this is accepted for now, but the report does not show the skipped half. Surface it when an adapter without streaming exists.
+  - Cases without a capability requirement skip their streaming half when `streaming` is false and still report as passed. The non-streaming half did run, so this is accepted for now, but the report does not show the skipped half. Surface it when an adapter without streaming exists. **Closed in P1-05, see Amendments.**
 - `src/testing` is a second place that needs Vitest at typecheck time. Both are dev-only, and the build excludes it.
+
+## Amendments
+
+- **P1-05 ([ADR-0009](0009-ibm-gateway-streaming-and-cancellation.md)), skipped halves are reported.** A case that passes but skips its streaming half now returns `skippedHalves`, and the runner annotates each reason as a warning in the Vitest report. This closes the last bullet of the review list above.
+- **P1-05, the stream usage rule has an explicit opt-in.** The usage case requires a stream to carry exactly one usage event unless the provider's `ProviderUnderTest` sets `streamUsage: "optional"` (default `"required"`). The IBM adapter opts in, citing ADR-0007 (no usage chunk is observed and `stream_options` is not sent). What a stream does report is checked in both modes.
+- **P1-05, the timeout case has a stream half.** A stalled stream must end with a retryable `TimeoutError` within a bounded wait. The scenario now holds two stalled replies, one per half. `requestTimeoutMs` for a stream maps to the idle limit (`IBM_GATEWAY_TIMEOUT_MS`), which answers the earlier note about idle and per-chunk timeouts.
+- **The fake provider is unchanged.** It still declares streaming and passes every half.

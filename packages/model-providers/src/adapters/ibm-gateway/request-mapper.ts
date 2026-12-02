@@ -7,22 +7,34 @@ import type { ChatCompletionRequest, WireMessage } from "./wire-schema.js";
 // with string content, and a canonical message normally holds a single part anyway.
 const TEXT_PART_SEPARATOR = "\n";
 
+export interface RequestMappingOptions {
+  /** True to ask for a streamed answer. */
+  readonly stream?: boolean;
+}
+
 /**
  * Maps a canonical request to the OpenAI-style body the gateway accepts.
  *
- * Text only (P1-04). The provider refuses tools, structured output and images earlier with an
+ * Text only (P1-04). `stream_options` is deliberately not sent: no live probe has shown that the
+ * gateway accepts `include_usage`, and the stream mapper works without a usage chunk. The provider refuses tools, structured output and images earlier with an
  * `UnsupportedCapabilityError`. The checks here are a safety net so nothing is ever dropped
  * silently if that guard is bypassed.
  */
 export function toChatCompletionRequest(
   request: ModelRequest,
   model: string,
+  options: RequestMappingOptions = {},
 ): ChatCompletionRequest {
   assertTextOnly(request);
 
   const messages = request.messages.map(toWireMessage);
   const maxTokens = request.limits?.maxOutputTokens;
-  return maxTokens === undefined ? { model, messages } : { model, messages, max_tokens: maxTokens };
+  return {
+    model,
+    messages,
+    ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
+    ...(options.stream === true ? { stream: true as const } : {}),
+  };
 }
 
 function assertTextOnly(request: ModelRequest): void {

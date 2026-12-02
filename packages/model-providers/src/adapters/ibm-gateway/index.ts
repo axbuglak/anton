@@ -17,9 +17,11 @@ export type {
   HttpClient,
   HttpPostRequest,
   HttpPostResponse,
+  HttpStreamResponse,
   TransportFault,
 } from "./http-client.js";
 export { toChatCompletionRequest } from "./request-mapper.js";
+export type { RequestMappingOptions } from "./request-mapper.js";
 export { COST_HEADER_NAME, fromChatCompletion } from "./response-mapper.js";
 export { abortableSleep, withRetry } from "./retry.js";
 export type { RetryOptions, Sleep } from "./retry.js";

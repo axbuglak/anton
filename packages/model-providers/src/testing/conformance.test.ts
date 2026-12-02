@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { UnsupportedCapabilityError } from "../contracts/index.js";
+import type { Usage } from "@anton/domain";
+import { TimeoutError, UnsupportedCapabilityError } from "../contracts/index.js";
 import type {
   BooleanCapability,
   GenerateOptions,
@@ -20,7 +21,12 @@ import {
   runProviderConformanceSuite,
   skipReason,
 } from "./run-conformance-suite.js";
-import type { ConformanceScenario, ProviderFactory, RequestFacts } from "./scenarios.js";
+import type {
+  ConformanceScenario,
+  ProviderFactory,
+  RequestFacts,
+  StreamUsagePolicy,
+} from "./scenarios.js";
 import { LEAK_CANARY } from "./scenarios.js";
 
 // The suite against the fake provider with every capability on. Anything skipped here is a bug.
@@ -142,6 +148,54 @@ class UsageDroppingProvider extends BrokenProvider {
   }
 }
 
+/** Rewrites every usage event of a stream and leaves `generate` untouched. */
+class StreamUsageRewritingProvider extends BrokenProvider {
+  constructor(
+    scenario: ConformanceScenario,
+    private readonly rewrite: (usage: Usage) => Usage[],
+  ) {
+    super(scenario);
+  }
+
+  override async *stream(request: ModelRequest, options?: GenerateOptions) {
+    for await (const event of super.stream(request, options)) {
+      if (event.type !== "usage") {
+        yield event;
+        continue;
+      }
+      for (const usage of this.rewrite(event.usage)) {
+        yield { type: "usage" as const, usage };
+      }
+    }
+  }
+}
+
+const wrongInputTokens = (usage: Usage): Usage[] => [{ ...usage, inputTokens: 0 }];
+const withCost = (usage: Usage): Usage[] => [{ ...usage, costUsd: 0.01 }];
+const twice = (usage: Usage): Usage[] => [usage, usage];
+const noUsage = (): Usage[] => [];
+
+/** Ends a stream with `done` where the upstream failed, but keeps `generate` correct. */
+class StreamErrorAsDoneProvider extends BrokenProvider {
+  override async *stream(request: ModelRequest, options?: GenerateOptions) {
+    for await (const event of super.stream(request, options)) {
+      yield event.type === "error" ? ({ type: "done", finishReason: "stop" } as const) : event;
+    }
+  }
+}
+
+/** Never ends a stream once the upstream stalls, as if it had no request timeout on streams. */
+class StreamIgnoringTimeoutProvider extends BrokenProvider {
+  override async *stream(request: ModelRequest, options?: GenerateOptions) {
+    for await (const event of super.stream(request, options)) {
+      if (event.type === "error" && event.error instanceof TimeoutError) {
+        await new Promise<never>(() => undefined);
+      }
+      yield event;
+    }
+  }
+}
+
 /** Ignores the abort signal, so cancellation only ends when the request does. */
 class SignalIgnoringProvider extends BrokenProvider {
   override generate(request: ModelRequest) {
@@ -224,10 +278,17 @@ class RefusingAfterSendingProvider extends SendingDespiteCapabilityProvider {
   }
 }
 
-function brokenFactory(create: (scenario: ConformanceScenario) => BrokenProvider): ProviderFactory {
+function brokenFactory(
+  create: (scenario: ConformanceScenario) => BrokenProvider,
+  streamUsage?: StreamUsagePolicy,
+): ProviderFactory {
   return (scenario) => {
     const provider = create(scenario);
-    return { provider, sentRequests: () => provider.sentRequests() };
+    return {
+      provider,
+      sentRequests: () => provider.sentRequests(),
+      ...(streamUsage === undefined ? {} : { streamUsage }),
+    };
   };
 }
 
@@ -282,6 +343,42 @@ describe("the suite rejects a broken provider", () => {
       create: (scenario) => new UsageDroppingProvider(scenario),
       failingCases: ["usage"],
       reason: /inputTokens/,
+    },
+    {
+      flaw: "omits stream usage without opting in",
+      create: (scenario) => new StreamUsageRewritingProvider(scenario, noUsage),
+      failingCases: ["usage"],
+      reason: /a stream must carry its usage unless the provider opts out/,
+    },
+    {
+      flaw: "reports wrong usage on a stream",
+      create: (scenario) => new StreamUsageRewritingProvider(scenario, wrongInputTokens),
+      failingCases: ["usage"],
+      reason: /stream usage must match the upstream/,
+    },
+    {
+      flaw: "reports a cost on a stream",
+      create: (scenario) => new StreamUsageRewritingProvider(scenario, withCost),
+      failingCases: ["usage"],
+      reason: /a stream never reports a cost/,
+    },
+    {
+      flaw: "reports usage twice on a stream",
+      create: (scenario) => new StreamUsageRewritingProvider(scenario, twice),
+      failingCases: ["usage"],
+      reason: /at most one usage event/,
+    },
+    {
+      flaw: "ends a stalled stream with done instead of a timeout error",
+      create: (scenario) => new StreamErrorAsDoneProvider(scenario),
+      failingCases: ["timeout"],
+      reason: /must end with an error event/,
+    },
+    {
+      flaw: "never ends a stalled stream",
+      create: (scenario) => new StreamIgnoringTimeoutProvider(scenario),
+      failingCases: ["timeout"],
+      reason: /a stalled stream did not end after the request timeout/,
     },
     {
       flaw: "ignores the abort signal",
@@ -352,6 +449,48 @@ describe("the suite rejects a broken provider", () => {
     for (const conformanceCase of casesThatRun) {
       await expect(runConformanceCase(fakeProviderFactory(), conformanceCase)).resolves.toEqual({
         status: "passed",
+        skippedHalves: [],
+      });
+    }
+  });
+
+  it("accepts a stream that carries no usage when the provider opts in with streamUsage optional", async () => {
+    const factory = brokenFactory(
+      (scenario) => new StreamUsageRewritingProvider(scenario, noUsage),
+      "optional",
+    );
+
+    await expect(runConformanceCase(factory, caseNamed("usage"))).resolves.toEqual({
+      status: "passed",
+      skippedHalves: [],
+    });
+  });
+
+  it.each([
+    ["wrong usage", wrongInputTokens, /stream usage must match the upstream/],
+    ["a cost", withCost, /a stream never reports a cost/],
+    ["usage twice", twice, /at most one usage event/],
+  ])(
+    "still fails a stream with %s when streamUsage is optional",
+    async (_name, rewrite, reason) => {
+      const factory = brokenFactory(
+        (scenario) => new StreamUsageRewritingProvider(scenario, rewrite),
+        "optional",
+      );
+
+      await expect(runConformanceCase(factory, caseNamed("usage"))).rejects.toThrow(reason);
+    },
+  );
+
+  it("passes a stream that reports correct usage in both modes", async () => {
+    for (const policy of ["required", "optional"] as const) {
+      const factory = brokenFactory(
+        (scenario) => new StreamUsageRewritingProvider(scenario, (usage) => [usage]),
+        policy,
+      );
+
+      await expect(runConformanceCase(factory, caseNamed("usage"))).resolves.toMatchObject({
+        status: "passed",
       });
     }
   });
@@ -391,7 +530,21 @@ describe("capability-aware skipping", () => {
           fakeProviderFactory({ capabilities: { [capability]: false } }),
           caseNamed("refuses unsupported"),
         ),
-      ).resolves.toEqual({ status: "passed" });
+      ).resolves.toMatchObject({ status: "passed" });
+    }
+  });
+
+  it("reports the skipped streaming half of a case that still passes", async () => {
+    const textOnly = fakeProviderFactory({ capabilities: { streaming: false } });
+    const halfCases = ["timeout", "rate-limit", "authentication", "usage", "malformed"];
+
+    for (const caseName of halfCases) {
+      const outcome = await runConformanceCase(textOnly, caseNamed(caseName));
+
+      expect(outcome, caseName).toEqual({
+        status: "passed",
+        skippedHalves: [expect.stringMatching(/streaming half skipped.*streaming capability/)],
+      });
     }
   });
 

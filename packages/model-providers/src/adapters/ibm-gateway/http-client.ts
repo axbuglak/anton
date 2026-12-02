@@ -15,6 +15,17 @@ export interface HttpPostResponse {
   readonly text: string;
 }
 
+export interface HttpStreamResponse {
+  readonly status: number;
+  readonly headers: HeaderReader;
+  /**
+   * The body as it arrives, read lazily by the consumer. Empty for a non-2xx status: the error
+   * mapper never needs it. Leaving the iteration early closes the connection. Treat the chunks
+   * as untrusted.
+   */
+  readonly body: AsyncIterable<Uint8Array>;
+}
+
 /**
  * The adapter's only way to reach the network (Adapter pattern over `fetch`), so tests can use a
  * mock server or a stub. Any HTTP status is a normal result. Only a failure to complete the
@@ -22,6 +33,11 @@ export interface HttpPostResponse {
  */
 export interface HttpClient {
   post(request: HttpPostRequest): Promise<HttpPostResponse>;
+  /**
+   * Same rules as `post`, but resolves as soon as the response headers arrive. Failures while the
+   * body is read surface from the body iterator, with the same error types as `post`.
+   */
+  openStream(request: HttpPostRequest): Promise<HttpStreamResponse>;
 }
 
 /**

@@ -138,5 +138,11 @@ The adapter test runs the suite against the mock gateway and asserts the exact l
 - **Retrying transport errors on a POST that may already have been billed.** A connection reset after the request was sent may mean the gateway processed it. The adapter retries it anyway, because the request is a pure text completion with no side effects other than cost. Revisit with an idempotency key if the gateway supports one, and before tool calls, where a repeat could matter.
 - **429 and 5xx shapes and the `Retry-After` format are unobserved.** Add fixtures on the first real occurrence and tighten the table above.
 - **System-role messages and the default `max_tokens` are not covered by fixtures.** The mapper sends `system` messages as `{ role: "system" }` and `max_tokens` only when `limits.maxOutputTokens` is set. Both are standard but not verified against the gateway. The P1-07 live test should cover them.
-- **`stream()` is a placeholder** until P1-05.
-- **No live call has been made.** The P1-07 smoke CLI with the real key is the first one.
+- ~~**`stream()` is a placeholder** until P1-05.~~ **Resolved in P1-05 ([ADR-0009](0009-ibm-gateway-streaming-and-cancellation.md)):** `stream()` is implemented and `streaming` is true. `HttpClient` gained `openStream`, and `createFetchHttpClient` implements it.
+- **No live call has been made.** The P1-07 smoke CLI with the real key is the first one. This still holds after P1-05.
+
+### Amendments
+
+- **P1-05 resolved the stream deadline question** in the section "`requestTimeoutMs` and `IBM_GATEWAY_TIMEOUT_MS`": for a stream, `IBM_GATEWAY_TIMEOUT_MS` is the idle limit (time to first byte and between chunks), plus a total limit of 10 minutes that has no environment variable. See ADR-0009.
+- **P1-05 closed "the report does not show the skipped streaming half"** from the not-closed list above, and resolved the stream usage question for the adapter (absent, `stream_options` not sent). The conformance suite's skipped list is now four cases (tool call continuation, multiple tool calls, structured output, image input), because streaming text is no longer skipped.
+- Still open from this ADR after P1-05: the total deadline across retries, retrying transport errors on a POST that may have been billed, the unobserved 429 and 5xx shapes, and system-role and `max_tokens` fixtures.

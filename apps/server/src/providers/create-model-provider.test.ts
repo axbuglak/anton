@@ -25,9 +25,14 @@ const PING: ModelRequest = {
   messages: [{ role: "user", content: [{ type: "text", text: "ping" }] }],
 };
 
+/** These tests only call `generate`. */
+const openStreamNotUsed: HttpClient["openStream"] = () =>
+  Promise.reject(new Error("openStream is not used by generate"));
+
 /** Answers 401 with a body that echoes the key, the way a misbehaving gateway might. */
 function echoingHttpClient(requests: HttpPostRequest[]): HttpClient {
   return {
+    openStream: openStreamNotUsed,
     post: (request) => {
       requests.push(request);
       return Promise.resolve({
@@ -61,6 +66,7 @@ describe("createModelProvider", () => {
   it("does not retry a transient failure when maxRetries is 0", async () => {
     const requests: HttpPostRequest[] = [];
     const unavailable: HttpClient = {
+      openStream: openStreamNotUsed,
       post: (request) => {
         requests.push(request);
         return Promise.resolve({ status: 503, text: "{}", headers: { get: () => null } });

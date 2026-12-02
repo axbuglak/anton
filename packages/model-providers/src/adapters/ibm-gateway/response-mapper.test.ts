@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { MalformedResponseError } from "../../contracts/index.js";
-import { COST_HEADER_NAME, fromChatCompletion, parseCostUsd } from "./response-mapper.js";
+import {
+  COST_HEADER_NAME,
+  ISSUE_DESCRIPTION_MAX_CHARS,
+  ISSUE_DESCRIPTION_MAX_PATHS,
+  ISSUE_DESCRIPTION_TRUNCATION_MARKER,
+  describeIssuePaths,
+  fromChatCompletion,
+  parseCostUsd,
+} from "./response-mapper.js";
+import { MAX_TOKEN_COUNT } from "./wire-schema.js";
 import { fixtureHeaders, loadFixture } from "./testing/load-fixture.js";
 
 function textBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -89,6 +98,14 @@ describe("fromChatCompletion edge cases", () => {
     ["missing usage", { choices: textBody().choices }],
     ["negative token count", textBody({ usage: { prompt_tokens: -1, completion_tokens: 0 } })],
     ["fractional token count", textBody({ usage: { prompt_tokens: 1.5, completion_tokens: 0 } })],
+    [
+      "prompt tokens above the bound",
+      textBody({ usage: { prompt_tokens: MAX_TOKEN_COUNT + 1, completion_tokens: 0 } }),
+    ],
+    [
+      "completion tokens above the bound",
+      textBody({ usage: { prompt_tokens: 0, completion_tokens: Number.MAX_SAFE_INTEGER } }),
+    ],
     ["unknown finish reason", choiceWith("content_filter")],
     ["null finish reason", choiceWith(null)],
     ["tool_calls finish reason", choiceWith("tool_calls")],
@@ -167,4 +184,81 @@ describe("parseCostUsd", () => {
       expect(parseCostUsd(header)).toBeUndefined();
     },
   );
+});
+
+describe("token count bound", () => {
+  it("accepts a count at the bound", () => {
+    const body = textBody({
+      usage: { prompt_tokens: MAX_TOKEN_COUNT, completion_tokens: MAX_TOKEN_COUNT },
+    });
+
+    expect(fromChatCompletion(body, null).usage).toEqual({
+      inputTokens: MAX_TOKEN_COUNT,
+      outputTokens: MAX_TOKEN_COUNT,
+    });
+  });
+});
+
+describe("describeIssuePaths cap", () => {
+  const SECRET = "sk-planted-canary-1234567890";
+
+  function issuesOf(body: unknown) {
+    const error = captureError(() => fromChatCompletion(body, null));
+    return error.message;
+  }
+
+  it("collapses array indices, so one bad field in many items is one path", () => {
+    const choices = Array.from({ length: 50 }, () => ({ finish_reason: 5, message: {} }));
+
+    const message = issuesOf({ choices, usage: { prompt_tokens: 1, completion_tokens: 1 } });
+
+    expect(message).toBe("Gateway response failed validation at: choices[].finish_reason");
+  });
+
+  it("lists at most the first few unique paths and marks the cut", () => {
+    const wrongTypes = Object.fromEntries(
+      Array.from({ length: 20 }, (_, index) => [`field${String(index)}`, 1]),
+    );
+    const schemaLike = {
+      issues: Object.keys(wrongTypes).map((key) => ({ path: [key] })),
+    };
+
+    const description = describeIssuePaths(schemaLike as never);
+
+    const listed = description.replace(ISSUE_DESCRIPTION_TRUNCATION_MARKER, "").split(", ");
+    expect(listed.filter((path) => path !== "")).toHaveLength(ISSUE_DESCRIPTION_MAX_PATHS);
+    expect(description.endsWith(ISSUE_DESCRIPTION_TRUNCATION_MARKER)).toBe(true);
+  });
+
+  it("does not mark a description that lists every path", () => {
+    const description = describeIssuePaths({ issues: [{ path: ["a"] }, { path: ["b"] }] } as never);
+
+    expect(description).toBe("a, b");
+  });
+
+  it("never exceeds the length limit, even for long path segments", () => {
+    const longKey = "k".repeat(500);
+
+    const description = describeIssuePaths({ issues: [{ path: [longKey, "x"] }] } as never);
+
+    expect(description.length).toBeLessThanOrEqual(ISSUE_DESCRIPTION_MAX_CHARS);
+    expect(description.endsWith(ISSUE_DESCRIPTION_TRUNCATION_MARKER)).toBe(true);
+  });
+
+  it("stays small for hundreds of thousands of issues", () => {
+    const choices = Array.from({ length: 300_000 }, () => 1);
+
+    const message = issuesOf({ choices, usage: { prompt_tokens: 1, completion_tokens: 1 } });
+
+    expect(message.length).toBeLessThan(ISSUE_DESCRIPTION_MAX_CHARS + 100);
+  });
+
+  it("keeps received values out of the description", () => {
+    const message = issuesOf({
+      choices: [{ finish_reason: SECRET, message: { content: { [SECRET]: SECRET } } }],
+      usage: { prompt_tokens: SECRET, completion_tokens: 0 },
+    });
+
+    expect(message).not.toContain(SECRET);
+  });
 });

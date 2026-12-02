@@ -14,16 +14,25 @@ import type {
   ModelRequest,
   ModelResponse,
   ModelStreamEvent,
+  RequestMode,
 } from "../../contracts/index.js";
-import { assertValidGatewaySettings } from "./config.js";
+import { DEFAULT_MAX_STREAM_DURATION_MS, assertValidGatewaySettings } from "./config.js";
 import type { IbmGatewayConfig } from "./config.js";
 import { mapHttpFailure } from "./error-mapper.js";
 import { HttpTransportError, ResponseTooLargeError } from "./http-client.js";
-import type { HttpClient, HttpPostResponse } from "./http-client.js";
+import type { HttpClient, HttpPostRequest, HttpPostResponse } from "./http-client.js";
+import { TIMEOUT_ERROR_NAME, createAttemptGuard } from "./idle-watchdog.js";
+import type { AttemptGuard } from "./idle-watchdog.js";
 import { toChatCompletionRequest } from "./request-mapper.js";
 import { COST_HEADER_NAME, fromChatCompletion } from "./response-mapper.js";
 import { withRetry } from "./retry.js";
 import type { RetryOptions, Sleep } from "./retry.js";
+import {
+  assertEventStreamResponse,
+  readStreamEvents,
+  throwIfCancelled,
+  toStreamError,
+} from "./stream-reader.js";
 
 export const IBM_GATEWAY_PROVIDER_ID = "ibm-gateway";
 
@@ -32,12 +41,12 @@ export const IBM_GATEWAY_CONTEXT_LENGTH = 1_000_000;
 
 /**
  * ADR-0007 verified streaming, tools, parallel tools, structured output and image input on the
- * gateway, but this adapter maps text only (P1-04). Each flag turns on in the PRD that maps it:
- * streaming in P1-05, tools in P1-06. Reporting them as true earlier would let a request through
- * that the adapter cannot send.
+ * gateway. The adapter maps text, non-streaming (P1-04) and streaming (P1-05). The other flags turn
+ * on in the PRD that maps them (tools in P1-06). Reporting them as true earlier would let a request
+ * through that the adapter cannot send.
  */
 export const IBM_GATEWAY_CAPABILITIES: ModelCapabilities = {
-  streaming: false,
+  streaming: true,
   toolCalling: false,
   parallelToolCalls: false,
   structuredOutput: false,
@@ -50,17 +59,23 @@ export const IBM_GATEWAY_CAPABILITIES: ModelCapabilities = {
 
 const CHAT_COMPLETIONS_PATH = "/v1/chat/completions";
 const TRAILING_SLASHES = /\/+$/;
-const TIMEOUT_ERROR_NAME = "TimeoutError";
 
 /**
- * The only logging seam of the adapter: one event per HTTP attempt. It carries identifiers,
- * status and latency, never a body, prompt or key.
+ * The only logging seam of the adapter: one event per HTTP attempt, plus one when a stream that
+ * started (2xx headers accepted) ends, with its total latency and final attempt number. A failed
+ * open is reported once, by its attempt. It carries identifiers, status and latency, never a body,
+ * prompt or key.
  */
 export interface CallEvent {
   readonly providerId: string;
   readonly model: string;
   readonly status?: number;
   readonly errorKind?: string;
+  /**
+   * Set on a stream's end event when the answer completed but closing the connection failed. Non-fatal:
+   * the caller still got `done`, so it is recorded here and never as an error event.
+   */
+  readonly cleanupFailed?: true;
   readonly latencyMs: number;
   /** 1 for the first try, 2 for the first retry, and so on. */
   readonly attempt: number;
@@ -77,8 +92,8 @@ export interface IbmGatewayDependencies {
 
 /**
  * `ModelProvider` for the IBM gateway on the OpenAI chat-completions protocol (ADR-0007).
- * Non-streaming text only. Pure mappers do the translation, `HttpClient` the I/O, and
- * `withRetry` the bounded retry, so this class only composes them and normalizes failures.
+ * Text only, with and without streaming. Pure mappers do the translation, `HttpClient` the I/O,
+ * and `withRetry` the bounded retry, so this class only composes them and normalizes failures.
  */
 export class IbmGatewayProvider implements ModelProvider {
   readonly id = IBM_GATEWAY_PROVIDER_ID;
@@ -99,7 +114,7 @@ export class IbmGatewayProvider implements ModelProvider {
   }
 
   async generate(request: ModelRequest, options: GenerateOptions = {}): Promise<ModelResponse> {
-    assertSupported(this.id, request);
+    assertSupported(this.id, request, "generate");
     const { signal } = options;
     if (signal?.aborted === true) {
       throw new CancelledError("Request was cancelled before it was sent");
@@ -117,11 +132,123 @@ export class IbmGatewayProvider implements ModelProvider {
     );
   }
 
-  // Streaming arrives in P1-05. An async generator like every other stream (the fake included), so
-  // the refusal surfaces when iteration starts and nothing is sent.
-  // eslint-disable-next-line @typescript-eslint/require-await, require-yield -- P1-05 fills this in
-  async *stream(request: ModelRequest): AsyncGenerator<ModelStreamEvent> {
-    assertRequestSupported(this.id, IBM_GATEWAY_CAPABILITIES, request, "stream");
+  /**
+   * An async generator, so a refusal surfaces when iteration starts, as in the fake. After that it
+   * never throws: it yields exactly one terminal event, `done` or `error`, then ends.
+   */
+  async *stream(
+    request: ModelRequest,
+    options: GenerateOptions = {},
+  ): AsyncGenerator<ModelStreamEvent> {
+    assertSupported(this.id, request, "stream");
+    const { signal } = options;
+    const call: StreamCall = { startedAt: performance.now(), attempt: 0, ended: false };
+    // Manual iteration, not `for await`: a consumer `return()` at a yield must reach only `finally`.
+    // With `for await`, closing the inner stream could throw (an aborted body) into the `catch` below
+    // and yield an `error` after the consumer asked to stop.
+    const events = this.#streamEvents(request, signal, call);
+    let terminalYielded = false;
+    try {
+      for (let next = await events.next(); next.done !== true; next = await events.next()) {
+        terminalYielded = next.value.type === "done";
+        yield next.value;
+      }
+    } catch (error) {
+      const providerError = toStreamError(error, call.guard, signal);
+      // Before the yield: a consumer that stops reading at the terminal event must not leave the
+      // guard's timer and listener behind.
+      this.#endStream(call, providerError.kind);
+      // Nothing may follow a terminal event. The reader disposes the guard before `done`, so this
+      // is defense in depth.
+      if (!terminalYielded) {
+        yield { type: "error", error: providerError };
+      }
+    } finally {
+      await closeEvents(events, call);
+      this.#endStream(call);
+    }
+  }
+
+  /** Releases the attempt guard and reports a started stream once, whichever path ends it first. */
+  #endStream(call: StreamCall, errorKind?: string): void {
+    if (call.ended) {
+      return;
+    }
+    call.ended = true;
+    call.guard?.dispose();
+    // A stream that never started was reported by its failed attempt (or sent nothing at all).
+    if (call.guard === undefined) {
+      return;
+    }
+    this.#report({
+      attempt: call.attempt,
+      startedAt: call.startedAt,
+      status: call.status,
+      ...(errorKind === undefined ? {} : { errorKind }),
+      ...(call.cleanupFailed ? { cleanupFailed: true as const } : {}),
+    });
+  }
+
+  async *#streamEvents(
+    request: ModelRequest,
+    signal: AbortSignal | undefined,
+    call: StreamCall,
+  ): AsyncGenerator<ModelStreamEvent> {
+    throwIfCancelled(signal);
+    const body = JSON.stringify(
+      toChatCompletionRequest(request, this.#config.model, { stream: true }),
+    );
+    // Retry covers only the open phase. Once the headers have arrived, text may already be on its
+    // way to the caller, so a later failure is reported, never replayed.
+    const opened = await withRetry(
+      () => {
+        call.attempt += 1;
+        call.status = undefined;
+        return this.#openAttempt(body, call, signal);
+      },
+      this.#config.retry,
+      retryOptions(signal, this.#deps),
+    );
+    call.guard = opened.guard;
+    yield* readStreamEvents(opened.body, opened.guard, signal, () => {
+      call.cleanupFailed = true;
+    });
+  }
+
+  /** One try at opening the stream: request through the headers. Always throws a `ProviderError`. */
+  async #openAttempt(
+    body: string,
+    call: StreamCall,
+    callerSignal: AbortSignal | undefined,
+  ): Promise<OpenedStream> {
+    const startedAt = performance.now();
+    const guard = createAttemptGuard(callerSignal, {
+      idleMs: this.#config.timeoutMs,
+      totalMs: this.#config.maxStreamDurationMs ?? DEFAULT_MAX_STREAM_DURATION_MS,
+    });
+    // Lets a rejected answer be closed: its unread body would otherwise keep the connection open.
+    const closer = new AbortController();
+    try {
+      const response = await this.#deps.http.openStream(
+        this.#request(body, AbortSignal.any([guard.signal, closer.signal])),
+      );
+      call.status = response.status;
+      assertEventStreamResponse(response);
+      // The headers are the first sign of life. The idle limit now applies to the first chunk.
+      guard.reset();
+      return { guard, body: response.body };
+    } catch (error) {
+      closer.abort();
+      guard.dispose();
+      const providerError = toStreamError(error, guard, callerSignal);
+      this.#report({
+        attempt: call.attempt,
+        startedAt,
+        status: call.status,
+        errorKind: providerError.kind,
+      });
+      throw providerError;
+    }
   }
 
   /** One full try: HTTP call, status check and mapping. Always throws a `ProviderError`. */
@@ -149,22 +276,32 @@ export class IbmGatewayProvider implements ModelProvider {
 
   #post(body: string, callerSignal: AbortSignal | undefined): Promise<HttpPostResponse> {
     const deadline = AbortSignal.timeout(this.#config.timeoutMs);
-    return this.#deps.http.post({
+    return this.#deps.http.post(
+      this.#request(
+        body,
+        callerSignal === undefined ? deadline : AbortSignal.any([callerSignal, deadline]),
+      ),
+    );
+  }
+
+  #request(body: string, signal: AbortSignal): HttpPostRequest {
+    return {
       url: this.#url,
       headers: {
         Authorization: `Bearer ${this.#config.apiKey}`,
         "Content-Type": "application/json",
       },
       body,
-      signal: callerSignal === undefined ? deadline : AbortSignal.any([callerSignal, deadline]),
-    });
+      signal,
+    };
   }
 
   #report(details: {
     readonly attempt: number;
     readonly startedAt: number;
-    readonly status: number | undefined;
+    readonly status?: number | undefined;
     readonly errorKind?: string;
+    readonly cleanupFailed?: true;
   }): void {
     const event: CallEvent = {
       providerId: this.id,
@@ -173,6 +310,7 @@ export class IbmGatewayProvider implements ModelProvider {
       latencyMs: Math.round(performance.now() - details.startedAt),
       ...(details.status === undefined ? {} : { status: details.status }),
       ...(details.errorKind === undefined ? {} : { errorKind: details.errorKind }),
+      ...(details.cleanupFailed === true ? { cleanupFailed: true as const } : {}),
     };
     try {
       this.#deps.onCall?.(event);
@@ -180,6 +318,38 @@ export class IbmGatewayProvider implements ModelProvider {
       // The one deliberate swallow: logging must never change the outcome of a model call, and
       // the callback's error could quote anything, so it is neither rethrown nor kept.
     }
+  }
+}
+
+/** What the stream's final report needs. `guard` is the one of the attempt that got the headers. */
+interface StreamCall {
+  readonly startedAt: number;
+  attempt: number;
+  status?: number | undefined;
+  /** Set once the headers were accepted: a stream that has no guard here never started. */
+  guard?: AttemptGuard;
+  cleanupFailed?: boolean;
+  ended: boolean;
+}
+
+interface OpenedStream {
+  readonly guard: AttemptGuard;
+  readonly body: AsyncIterable<Uint8Array>;
+}
+
+/**
+ * Stops the inner event stream when the consumer leaves early. A failure to close the connection
+ * is non-fatal (the consumer already decided to stop), so it is recorded for the end event instead
+ * of being thrown from `return()`.
+ */
+async function closeEvents(
+  events: AsyncGenerator<ModelStreamEvent>,
+  call: StreamCall,
+): Promise<void> {
+  try {
+    await events.return(undefined);
+  } catch {
+    call.cleanupFailed = true;
   }
 }
 
@@ -191,8 +361,8 @@ function retryOptions(signal: AbortSignal | undefined, deps: IbmGatewayDependenc
   };
 }
 
-function assertSupported(providerId: string, request: ModelRequest): void {
-  assertRequestSupported(providerId, IBM_GATEWAY_CAPABILITIES, request, "generate");
+function assertSupported(providerId: string, request: ModelRequest, mode: RequestMode): void {
+  assertRequestSupported(providerId, IBM_GATEWAY_CAPABILITIES, request, mode);
   if (carriesToolTraffic(request)) {
     throw new UnsupportedCapabilityError(providerId, "toolCalling");
   }
