@@ -1,3 +1,4 @@
+import { ApiError } from "@anton/api-client";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useApiClient } from "../app/ApiProvider.js";
 import { chatReducer, initialChatState } from "./chat-reducer.js";
@@ -29,6 +30,10 @@ const ACCEPTED = { accepted: true } as const;
 type ReloadResult =
   | { readonly kind: "attached" | "idle"; readonly messages: readonly ChatMessage[] }
   | { readonly kind: "superseded" | "failed" };
+
+function isConversationNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "conversation_not_found";
+}
 
 function lastUserText(messages: readonly ChatMessage[]): string | null {
   return messages.findLast((message) => message.role === "user")?.text ?? null;
@@ -124,6 +129,13 @@ export function useRun(options: UseRunOptions): UseRunResult {
         return { kind: "attached", messages: history.messages };
       } catch (error) {
         if (signal.aborted || attempt !== recoveryCountRef.current) return SUPERSEDED;
+        if (isConversationNotFound(error)) {
+          // Not an incident to recover from: the conversation is gone, so the view says so.
+          incidentRef.current = false;
+          dispatch({ type: "reset" });
+          setHistoryState("not_found");
+          return FAILED;
+        }
         if (latestHistoryState.current === "loading") {
           setHistoryState("error");
           return FAILED;
@@ -216,9 +228,9 @@ export function useRun(options: UseRunOptions): UseRunResult {
       const { status } = latestState.current.run;
       const isBusy = status === "sending" || status === "streaming";
       // While history loads, its arrival would replace the optimistic message and the run.
-      if (sendInFlightRef.current || isBusy || latestHistoryState.current === "loading") {
-        return NOT_ACCEPTED;
-      }
+      const historyBlocksSend =
+        latestHistoryState.current === "loading" || latestHistoryState.current === "not_found";
+      if (sendInFlightRef.current || isBusy || historyBlocksSend) return NOT_ACCEPTED;
       sendInFlightRef.current = true;
       cancelWhenAcceptedRef.current = false;
       stopRequestedRef.current = false;
@@ -326,7 +338,7 @@ export function useRun(options: UseRunOptions): UseRunResult {
     historyState,
     historyTrimmed: state.historyTrimmed,
     canRetry: canRetryRun(state),
-    canSend: historyState !== "loading" && !isBusy,
+    canSend: (historyState === "ready" || historyState === "error") && !isBusy,
     send,
     cancel,
     retry,

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateDatabase, openDatabase } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
-import type { AntonEvent, ChatRepositories, EventBus } from "@anton/domain";
+import type { AntonEvent, ChatRepositories, Clock, EventBus } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
 import type { FakeScript } from "@anton/model-providers";
 import { apiErrorBodySchema } from "@anton/shared";
@@ -43,8 +43,24 @@ export interface ApiHarnessOptions {
   readonly maxSseConnections?: number;
   /** Shortened server timeouts, to prove their behaviour without waiting. */
   readonly timeouts?: ServerTimeouts;
+  /** Replaces the system clock, so a test can order timestamps without waiting for real time. */
+  readonly clock?: Clock;
   /** Registers test-only routes before the app listens. */
   readonly registerExtraRoutes?: (app: FastifyInstance) => void;
+}
+
+/**
+ * A clock whose every reading is one millisecond later than the previous one, so records made
+ * one after another never share a timestamp and ordering by time needs no luck.
+ */
+export function createSteppingClock(startIso = "2026-01-02T03:04:05.000Z"): Clock {
+  let currentMs = Date.parse(startIso);
+  return {
+    now: () => {
+      currentMs += 1;
+      return new Date(currentMs);
+    },
+  };
 }
 
 export interface RequestOptions {
@@ -344,6 +360,7 @@ export class ApiHarness {
       services = createChatServices({
         database,
         provider: this.options.withModel === false ? undefined : this.provider,
+        ...(this.options.clock === undefined ? {} : { clock: this.options.clock }),
         logger: createLogger(LOG_OPTIONS, sink),
       });
       const registry = createSseConnectionRegistry({

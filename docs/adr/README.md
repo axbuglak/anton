@@ -24,3 +24,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0016](0016-conversation-http-api.md)                          | Conversation HTTP API, access policy and dev fake model | Accepted | 2026-12-02 |
 | [0017](0017-web-client-and-api-client.md)                      | Web client scaffold and typed API client                | Accepted | 2026-12-02 |
 | [0018](0018-chat-ui-run-state-and-markdown-rendering.md)       | Chat UI, run state and Markdown rendering               | Accepted | 2026-12-02 |
+| [0019](0019-conversation-navigation-and-history-ui.md)         | Conversation navigation and history UI                  | Accepted | 2026-12-03 |

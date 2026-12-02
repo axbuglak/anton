@@ -236,3 +236,191 @@ describe("ChatView with a stubbed run", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+describe("ChatView additions for routing", () => {
+  it("shows the not-found content instead of the list and the composer", () => {
+    useRunMock.mockReturnValue(runResult({ historyState: "not_found", canSend: false }));
+    render(
+      <ChatView
+        conversationId="conv_A"
+        onConversationCreated={vi.fn()}
+        notFound={<p>gone for good</p>}
+      />,
+    );
+
+    expect(screen.getByText("gone for good")).toBeDefined();
+    expect(screen.queryByRole("log")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+  });
+
+  it("ignores the not-found content while the conversation exists", () => {
+    useRunMock.mockReturnValue(runResult());
+    render(
+      <ChatView
+        conversationId="conv_A"
+        onConversationCreated={vi.fn()}
+        notFound={<p>gone for good</p>}
+      />,
+    );
+
+    expect(screen.queryByText("gone for good")).toBeNull();
+    expect(screen.getByRole("log")).toBeDefined();
+  });
+
+  describe("onConversationActivity", () => {
+    async function typeAndSend(text: string): Promise<void> {
+      const box = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.change(box, { target: { value: text } });
+      await act(async () => {
+        fireEvent.keyDown(box, { key: "Enter" });
+        await Promise.resolve();
+      });
+    }
+
+    function renderWithActivity(result: UseRunResult, onConversationActivity: () => void) {
+      useRunMock.mockReturnValue(result);
+      const view = render(
+        <ChatView
+          conversationId="conv_A"
+          onConversationCreated={vi.fn()}
+          onConversationActivity={onConversationActivity}
+        />,
+      );
+      return {
+        showStatus: (next: UseRunResult) => {
+          useRunMock.mockReturnValue(next);
+          view.rerender(
+            <ChatView
+              conversationId="conv_A"
+              onConversationCreated={vi.fn()}
+              onConversationActivity={onConversationActivity}
+            />,
+          );
+        },
+      };
+    }
+
+    it("fires after a send was accepted", async () => {
+      const onActivity = vi.fn();
+      renderWithActivity(runResult(), onActivity);
+
+      await typeAndSend("hello");
+
+      expect(onActivity).toHaveBeenCalledOnce();
+    });
+
+    it("does not fire for a send that was not accepted", async () => {
+      const onActivity = vi.fn();
+      const result = runResult({ send: () => Promise.resolve({ accepted: false }) });
+      renderWithActivity(result, onActivity);
+
+      await typeAndSend("hello");
+
+      expect(onActivity).not.toHaveBeenCalled();
+    });
+
+    it.each(["completed", "failed", "cancelled"] as const)(
+      "fires when the run moves into %s",
+      (terminal) => {
+        const onActivity = vi.fn();
+        const view = renderWithActivity(runResult({ status: "streaming" }), onActivity);
+        expect(onActivity).not.toHaveBeenCalled();
+
+        view.showStatus(runResult({ status: terminal }));
+
+        expect(onActivity).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("fires once per transition, not on every render", () => {
+      const onActivity = vi.fn();
+      const view = renderWithActivity(runResult({ status: "streaming" }), onActivity);
+
+      view.showStatus(runResult({ status: "completed" }));
+      view.showStatus(runResult({ status: "completed", canSend: false }));
+
+      expect(onActivity).toHaveBeenCalledOnce();
+    });
+
+    it("does not fire on mount, even when the run is already terminal", () => {
+      const onActivity = vi.fn();
+      renderWithActivity(runResult({ status: "completed" }), onActivity);
+
+      expect(onActivity).not.toHaveBeenCalled();
+    });
+
+    it("does not fire when the run goes back to idle or starts", () => {
+      const onActivity = vi.fn();
+      const view = renderWithActivity(runResult({ status: "completed" }), onActivity);
+
+      view.showStatus(runResult({ status: "idle" }));
+      view.showStatus(runResult({ status: "sending" }));
+      view.showStatus(runResult({ status: "streaming" }));
+
+      expect(onActivity).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("composerKey", () => {
+    function renderKeyed(composerKey: number) {
+      useRunMock.mockReturnValue(runResult());
+      const ui = (key: number) => (
+        <ChatView conversationId="conv_A" onConversationCreated={vi.fn()} composerKey={key} />
+      );
+      const view = render(ui(composerKey));
+      return {
+        change: (key: number) => {
+          view.rerender(ui(key));
+        },
+      };
+    }
+
+    it("keeps the draft while the key stays the same", () => {
+      const view = renderKeyed(1);
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+      fireEvent.change(box, { target: { value: "draft" } });
+
+      view.change(1);
+
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe(
+        "draft",
+      );
+    });
+
+    it("clears the draft when the key changes", () => {
+      const view = renderKeyed(1);
+      const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+      fireEvent.change(box, { target: { value: "draft" } });
+
+      view.change(2);
+
+      expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("");
+    });
+
+    it("keeps the message list mounted when the key changes", () => {
+      const view = renderKeyed(1);
+      const log = screen.getByRole("log");
+
+      view.change(2);
+
+      expect(screen.getByRole("log")).toBe(log);
+    });
+  });
+
+  it("focuses the composer when asked to and reports it as handled", () => {
+    const onFocusHandled = vi.fn();
+    useRunMock.mockReturnValue(runResult());
+
+    render(
+      <ChatView
+        conversationId="conv_A"
+        onConversationCreated={vi.fn()}
+        focusRequested
+        onFocusHandled={onFocusHandled}
+      />,
+    );
+
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message" }));
+    expect(onFocusHandled).toHaveBeenCalledOnce();
+  });
+});

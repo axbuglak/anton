@@ -188,4 +188,52 @@ describe("AppShell", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
   });
+
+  describe("sidebar render prop", () => {
+    function renderWithControls() {
+      return render(
+        <AppShell
+          status={null}
+          sidebar={({ closeSidebar }) => (
+            <button type="button" onClick={closeSidebar}>
+              pick one
+            </button>
+          )}
+        >
+          <p>main slot</p>
+        </AppShell>,
+      );
+    }
+
+    it("renders what the function returns", () => {
+      renderWithControls();
+
+      expect(screen.getByRole("button", { name: "pick one" })).toBeDefined();
+    });
+
+    it("closes the open drawer through closeSidebar and returns focus to the toggle", () => {
+      stubViewport(true);
+      renderWithControls();
+      const toggle = screen.getByRole("button", { name: "Conversations" });
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+      fireEvent.click(screen.getByRole("button", { name: "pick one" }));
+
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
+      expect(document.activeElement).toBe(toggle);
+    });
+
+    it("leaves focus alone when the sidebar is already closed (wide layout)", () => {
+      stubViewport(false);
+      renderWithControls();
+      const pick = screen.getByRole("button", { name: "pick one" });
+      pick.focus();
+
+      fireEvent.click(pick);
+
+      expect(document.activeElement).toBe(pick);
+    });
+  });
 });

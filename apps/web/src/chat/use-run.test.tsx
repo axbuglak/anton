@@ -62,6 +62,8 @@ function createManualFrames() {
 interface Server {
   activeRunId: string | null;
   messages: MessageDto[];
+  /** Makes `getConversation` fail from the very first call (the mount effect runs inside render). */
+  conversationError?: Error;
 }
 
 function replayGap(): ReplayGapError {
@@ -104,7 +106,9 @@ function setup(setupOptions: SetupOptions = {}) {
   );
   const createConversation = vi.fn(() => Promise.resolve(conversationDto()));
   const getConversation = vi.fn((id: string) =>
-    Promise.resolve(conversationDto({ id, activeRunId: server.activeRunId })),
+    server.conversationError === undefined
+      ? Promise.resolve(conversationDto({ id, activeRunId: server.activeRunId }))
+      : Promise.reject(server.conversationError),
   );
   const listMessages = vi.fn(() => Promise.resolve({ items: server.messages, nextCursor: null }));
   const streamRunEvents = vi.fn((runId: string, options?: StreamOptions) => {
@@ -250,6 +254,67 @@ describe("history", () => {
 
     expect(harness.result.current.historyState).toBe("ready");
     expect(harness.result.current.messages).toHaveLength(1);
+  });
+
+  it("reports not_found, without an error banner, when the conversation does not exist", async () => {
+    const harness = setup({
+      server: { conversationError: apiError("conversation_not_found", 404) },
+    });
+
+    await settle();
+
+    expect(harness.result.current).toMatchObject({
+      historyState: "not_found",
+      error: null,
+      messages: [],
+      canSend: false,
+    });
+    expect(harness.listMessages).not.toHaveBeenCalled();
+  });
+
+  it("reports not_found when the messages of a vanished conversation are refused", async () => {
+    const harness = setup();
+    harness.listMessages.mockRejectedValueOnce(apiError("conversation_not_found", 404));
+
+    await settle();
+
+    expect(harness.result.current.historyState).toBe("not_found");
+  });
+
+  it("does not accept a send into a conversation that is not found", async () => {
+    const harness = setup({
+      server: { conversationError: apiError("conversation_not_found", 404) },
+    });
+    await settle();
+
+    let outcome: { accepted: boolean } | undefined;
+    await act(async () => {
+      outcome = await harness.result.current.send("Hi");
+    });
+
+    expect(outcome).toEqual({ accepted: false });
+    expect(harness.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("leaves not_found when another conversation is opened", async () => {
+    const harness = setup({
+      server: { conversationError: apiError("conversation_not_found", 404) },
+    });
+    await settle();
+
+    delete harness.server.conversationError;
+    harness.rerender({ conversationId: OTHER_CONVERSATION_ID });
+    await settle();
+
+    expect(harness.result.current.historyState).toBe("ready");
+  });
+
+  it("keeps every other load failure an error", async () => {
+    const harness = setup({ server: { conversationError: apiError("internal_error", 500) } });
+
+    await settle();
+
+    expect(harness.result.current.historyState).toBe("error");
   });
 
   it("does not accept a send while the history is loading", async () => {
@@ -1185,6 +1250,34 @@ describe("new conversation", () => {
     expect(harness.result.current.status).toBe("completed");
     expect(harness.result.current.messages).toHaveLength(2);
     expect(harness.run.calls).toHaveLength(1);
+  });
+
+  it("ignores a conversation that was created after the conversation changed", async () => {
+    const harness = setup({ conversationId: null });
+    await settle();
+    let release: (value: ReturnType<typeof conversationDto>) => void = () => undefined;
+    // A client that ignores the abort signal: the creation still resolves late.
+    harness.createConversation.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    let pending: Promise<{ accepted: boolean }> | undefined;
+    act(() => {
+      pending = harness.result.current.send("Hi");
+    });
+
+    harness.rerender({ conversationId: OTHER_CONVERSATION_ID });
+    await settle();
+    await act(async () => {
+      release(conversationDto());
+      await pending;
+    });
+
+    expect(harness.onConversationCreated).not.toHaveBeenCalled();
+    expect(harness.sendMessage).not.toHaveBeenCalled();
+    expect(harness.result.current.status).toBe("idle");
+    expect(harness.result.current.historyState).toBe("ready");
   });
 
   it("reuses the created conversation for the next message", async () => {

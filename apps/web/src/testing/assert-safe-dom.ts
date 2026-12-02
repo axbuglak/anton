@@ -40,7 +40,7 @@ export const MARKDOWN_DOM_POLICY: DomPolicy = {
 
 /** For tests of the app's own UI, which also uses spans and ARIA roles. Still no media or scripts. */
 export const UI_DOM_POLICY: DomPolicy = {
-  tags: new Set([...MARKDOWN_DOM_POLICY.tags, "span"]),
+  tags: new Set([...MARKDOWN_DOM_POLICY.tags, "span", "bdi"]),
   attributes: new Set([...MARKDOWN_DOM_POLICY.attributes, "role"]),
 };
 

@@ -70,8 +70,15 @@ async function failureOutcome(
 
 async function createConversationId(params: SubmitMessageParams): Promise<string> {
   const conversation = await params.api.createConversation(undefined, { signal: params.signal });
-  params.onConversationCreated(conversation.id);
+  // A creation that finishes after the caller left must not be announced: the parent would
+  // navigate to a conversation nobody is looking at.
+  if (!params.signal.aborted) params.onConversationCreated(conversation.id);
   return conversation.id;
+}
+
+// A function call hides the check from control-flow narrowing: the signal can abort at any await.
+function wasAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
 }
 
 /** Sends one message and classifies the result. Never rejects. */
@@ -83,12 +90,13 @@ export async function submitMessage(params: SubmitMessageParams): Promise<SendOu
     if (params.signal.aborted) return { kind: "aborted" };
     return { kind: "failed", error: describeError(error) };
   }
+  if (wasAborted(params.signal)) return { kind: "aborted" };
   try {
     const { runId } = await params.api.sendMessage(conversationId, params.text, {
       signal: params.signal,
     });
     // A response that arrives after the caller left must not start a run nobody watches.
-    return params.signal.aborted ? { kind: "aborted" } : { kind: "accepted", runId };
+    return wasAborted(params.signal) ? { kind: "aborted" } : { kind: "accepted", runId };
   } catch (error) {
     return failureOutcome(params, conversationId, error);
   }

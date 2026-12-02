@@ -1,4 +1,12 @@
 ## 2026-12-02
+* **Update** [2026-12-02T23:24:03Z]: Updated concept `plan/prd-roadmap.md`. — P2-08 done except browser check; Phase 2 gate automated green, manual pending; Phase 3 next
+* **Update** [2026-12-02T23:24:03Z]: Updated concept `decisions/conversation-http-api.md`. — P2-08: auto-title amendment
+* **Relate** [2026-12-02T23:23:30Z]: Linked `decisions/conversation-navigation-and-history-ui.md` to `plan/prd-roadmap.md` (P2-08 is done except the browser check; the Phase 2 gate manual walkthrough is pending.).
+* **Relate** [2026-12-02T23:23:30Z]: Linked `decisions/conversation-navigation-and-history-ui.md` to `decisions/conversation-http-api.md` (Amends it with the server auto-title and consumes PATCH archive, the list and activeRunId.).
+* **Relate** [2026-12-02T23:23:30Z]: Linked `decisions/conversation-navigation-and-history-ui.md` to `decisions/web-client-and-api-client.md` (Builds the list, rename and archive on the typed API client and keeps the no-secrets, fixed-error-text rules.).
+* **Relate** [2026-12-02T23:23:30Z]: Linked `decisions/conversation-navigation-and-history-ui.md` to `decisions/chat-ui-and-markdown-rendering.md` (Replaces the ChatController seam with routing and keeps the useRun options and adoption.).
+* **Update** [2026-12-02T23:23:30Z]: Updated concept `decisions/chat-ui-and-markdown-rendering.md`. — P2-08: ChatController seam replaced by routing; tail parameter still deferred
+* **Creation** [2026-12-02T23:23:10Z]: Documented concept `decisions/conversation-navigation-and-history-ui.md` (Conversation navigation and history UI (P2-08)). — P2-08 decision: navigation, list, toasts, seam and auto-title
 * **Update** [2026-12-02T21:14:08Z]: Updated concept `decisions/web-client-and-api-client.md`. — Point P2-07 obligations to the P2-07 decision
 * **Update** [2026-12-02T21:14:08Z]: Updated concept `plan/prd-roadmap.md`. — P2-07 done except browser check; P2-08 next
 * **Relate** [2026-12-02T21:13:35Z]: Linked `decisions/chat-ui-and-markdown-rendering.md` to `decisions/event-contract-and-sse.md` (Consumes the event stream: seq dedupe, replay from seq 0 on reattach, authoritative final assistant.message.).

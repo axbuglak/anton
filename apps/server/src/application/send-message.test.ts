@@ -1,4 +1,4 @@
-import { EventBusError, systemMessage } from "@anton/domain";
+import { EventBusError, RepositoryError, systemMessage } from "@anton/domain";
 import type { ModelStreamEvent } from "@anton/model-providers";
 import { MAX_ASSISTANT_TEXT_LENGTH, MAX_DELTA_TEXT_LENGTH } from "@anton/shared";
 import { describe, expect, it } from "vitest";
@@ -188,6 +188,75 @@ describe("sendMessage happy path", () => {
     expect(harness.messagesOf(conversationId)[1]?.providerMetadata).toMatchObject({
       usage: { costUsd: 0.25 },
     });
+  });
+});
+
+describe("auto-title", () => {
+  const titleOf = (harness: ReturnType<typeof createHarness>, id: string): string | undefined =>
+    harness.storage.conversations.get(id)?.title;
+
+  it("titles a default-titled conversation from its first message", async () => {
+    const harness = createHarness();
+    harness.provider.enqueue(textScript("ok"));
+    const conversationId = harness.createConversation();
+
+    const { runId } = harness.service.sendMessage({
+      conversationId,
+      text: "  Plan\nmy   trip  ",
+    });
+    await harness.waitForRun(runId);
+
+    expect(titleOf(harness, conversationId)).toBe("Plan my trip");
+  });
+
+  it("keeps an explicit title", async () => {
+    const harness = createHarness();
+    harness.provider.enqueue(textScript("ok"));
+    const conversationId = harness.storage.conversations.create({ title: "Mine" }).id;
+
+    const { runId } = harness.service.sendMessage({ conversationId, text: "first question" });
+    await harness.waitForRun(runId);
+
+    expect(titleOf(harness, conversationId)).toBe("Mine");
+  });
+
+  it("does not retitle on the second message", async () => {
+    const harness = createHarness();
+    harness.provider.enqueue(textScript("one")).enqueue(textScript("two"));
+    const conversationId = harness.createConversation();
+
+    const first = harness.service.sendMessage({ conversationId, text: "first question" });
+    await harness.waitForRun(first.runId);
+    harness.storage.conversations.rename(conversationId, "New conversation");
+    const second = harness.service.sendMessage({ conversationId, text: "second question" });
+    await harness.waitForRun(second.runId);
+
+    expect(titleOf(harness, conversationId)).toBe("New conversation");
+  });
+
+  it("does not fail the send when the rename fails, and logs no text", async () => {
+    const secretText = "SECRET-title-source-text";
+    const harness = createHarness({
+      repositoryFaults: {
+        rename: () => {
+          throw new RepositoryError("invalid_title");
+        },
+      },
+    });
+    harness.provider.enqueue(textScript("ok"));
+    const conversationId = harness.createConversation();
+
+    const { runId } = harness.service.sendMessage({ conversationId, text: secretText });
+    await harness.waitForRun(runId);
+
+    expect(harness.messagesOf(conversationId).map((stored) => stored.status)).toEqual([
+      "complete",
+      "complete",
+    ]);
+    expect(titleOf(harness, conversationId)).toBe("New conversation");
+    const warning = harness.logs.find((line) => line.includes("conversation title"));
+    expect(warning).toContain("invalid_title");
+    expect(harness.logs.join("\n")).not.toContain(secretText);
   });
 });
 

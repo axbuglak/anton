@@ -398,3 +398,30 @@ describe("Composer when the send is not accepted", () => {
     expect(box.value).toBe("");
   });
 });
+
+describe("Composer focus request", () => {
+  it("focuses the box when a request arrives and reports it as handled", () => {
+    const onFocusHandled = vi.fn();
+    const { box, rerender, props } = setup();
+    expect(document.activeElement).not.toBe(box);
+
+    rerender(<Composer {...props} focusRequested onFocusHandled={onFocusHandled} />);
+
+    expect(document.activeElement).toBe(box);
+    expect(onFocusHandled).toHaveBeenCalledOnce();
+  });
+
+  it("serves a request that was already set when the composer mounted", () => {
+    const onFocusHandled = vi.fn();
+    const { box } = setup({ focusRequested: true, onFocusHandled });
+
+    expect(document.activeElement).toBe(box);
+    expect(onFocusHandled).toHaveBeenCalledOnce();
+  });
+
+  it("does not take focus without a request", () => {
+    const { box } = setup();
+
+    expect(document.activeElement).not.toBe(box);
+  });
+});

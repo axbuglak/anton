@@ -30,6 +30,8 @@ function HistoryNotice({
   readonly isEmpty: boolean;
   readonly onReloadHistory: () => void;
 }): ReactElement | null {
+  // not_found is shown by the screen around the list: nothing to add here.
+  if (historyState === "not_found") return null;
   if (historyState === "loading") return <Placeholder>Loading conversation…</Placeholder>;
   if (historyState === "error") {
     return (

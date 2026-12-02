@@ -35,7 +35,8 @@ export interface ChatError {
   readonly reloadable?: boolean;
 }
 
-export type HistoryState = "loading" | "ready" | "error";
+/** `not_found`: the server does not know the conversation (a deep link to a removed one). */
+export type HistoryState = "loading" | "ready" | "error" | "not_found";
 
 export interface UseRunResult {
   readonly messages: readonly ChatMessage[];

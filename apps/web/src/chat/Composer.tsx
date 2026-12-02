@@ -22,6 +22,10 @@ export interface ComposerProps {
   readonly isStopping: boolean;
   readonly onSend: (text: string) => Promise<{ readonly accepted: boolean }>;
   readonly onCancel: () => void;
+  /** True moves the keyboard focus into the box (a person asked for a fresh conversation). */
+  readonly focusRequested?: boolean;
+  /** Called once the focus request was served, so the requester can clear it. */
+  readonly onFocusHandled?: () => void;
   /** Shown under the box while idle. While busy it is replaced by the busy explanation. */
   readonly hint?: string;
 }
@@ -65,6 +69,8 @@ export function Composer({
   isStopping,
   onSend,
   onCancel,
+  focusRequested = false,
+  onFocusHandled,
   hint,
 }: ComposerProps): ReactElement {
   const [draft, setDraft] = useState("");
@@ -95,6 +101,17 @@ export function Composer({
     hadRunErrorRef.current = hasRunError;
     if (errorCleared && isFocusLost()) textareaRef.current?.focus();
   }, [hasRunError]);
+
+  // Runs on mount too: a composer that was just keyed anew still serves a request made with it.
+  const latestOnFocusHandled = useRef(onFocusHandled);
+  useEffect(() => {
+    latestOnFocusHandled.current = onFocusHandled;
+  });
+  useEffect(() => {
+    if (!focusRequested) return;
+    textareaRef.current?.focus();
+    latestOnFocusHandled.current?.();
+  }, [focusRequested]);
 
   const submit = async (): Promise<void> => {
     if (!canSend) return;

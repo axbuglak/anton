@@ -1,5 +1,11 @@
-import { EventBusError, assistantMessage, systemMessage, userMessage } from "@anton/domain";
-import type { ChatRepositories } from "@anton/domain";
+import {
+  DEFAULT_CONVERSATION_TITLE,
+  EventBusError,
+  assistantMessage,
+  systemMessage,
+  userMessage,
+} from "@anton/domain";
+import type { ChatRepositories, Conversation, StoredMessage } from "@anton/domain";
 import type { ModelRequest } from "@anton/model-providers";
 import { safeRunError } from "@anton/shared";
 import { createActiveRuns } from "./active-runs.js";
@@ -16,6 +22,7 @@ import type {
   ChatServiceWithIdle,
   SendMessageInput,
 } from "./chat-service.js";
+import { deriveConversationTitle } from "./derive-conversation-title.js";
 import { buildHistory } from "./history-window.js";
 import { describeError } from "./log-fields.js";
 import { scheduleRealTimeout } from "./schedule-timeout.js";
@@ -58,12 +65,12 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       throw new SendMessageError("shutting_down");
     }
     const text = validateUserText(input.text);
-    requireOpenConversation(repositories, input.conversationId);
+    const conversation = requireOpenConversation(repositories, input.conversationId);
 
     const runId = ids.next("run");
     const run = claimSlot(input.conversationId, runId);
     try {
-      startRun(run, text);
+      startRun(run, text, conversation);
     } catch (error) {
       activeRuns.release(runId);
       throw error;
@@ -82,15 +89,17 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     return claimed;
   }
 
-  function startRun(run: ActiveRun, text: string): void {
+  function startRun(run: ActiveRun, text: string, conversation: Conversation): void {
     const { conversationId, runId } = run;
     const { messages } = repositories;
 
-    const userMessageId = messages.append({
+    const storedUserMessage = messages.append({
       conversationId,
       message: userMessage(text),
       status: "complete",
-    }).id;
+    });
+    const userMessageId = storedUserMessage.id;
+    titleFromFirstMessage(conversation, storedUserMessage, text);
     // Read before the placeholder exists, so the history ends with the message just stored.
     const history = buildHistory(messages.listRecent(conversationId, HISTORY_WINDOW_MESSAGES));
     const request: ModelRequest = { messages: [systemMessage(SYSTEM_PROMPT), ...history] };
@@ -116,6 +125,34 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     };
     announceStart(context, userMessageId);
     void runInBackground(context, request);
+  }
+
+  /**
+   * Gives a conversation that still has the default title a title from its first message. A title
+   * the user chose stays. Edge: a user who set "New conversation" by hand before the first message
+   * cannot be told apart from the default, so that conversation is titled too.
+   * A failed rename must never fail the send, so it is only logged (the error code, never text).
+   */
+  function titleFromFirstMessage(
+    conversation: Conversation,
+    stored: StoredMessage,
+    text: string,
+  ): void {
+    if (stored.sequence !== 1 || conversation.title !== DEFAULT_CONVERSATION_TITLE) {
+      return;
+    }
+    const title = deriveConversationTitle(text);
+    if (title === null) {
+      return;
+    }
+    try {
+      repositories.conversations.rename(conversation.id, title);
+    } catch (error) {
+      logger.warn(
+        { conversationId: conversation.id, ...describeError(error) },
+        "setting the conversation title failed",
+      );
+    }
   }
 
   // The bus refuses a run before it exists (too many runs, closed). The placeholder is then
@@ -213,7 +250,10 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   return { sendMessage, cancelRun, activeRunId, shutdown, whenIdle: () => activeRuns.idle() };
 }
 
-function requireOpenConversation(repositories: ChatRepositories, conversationId: string): void {
+function requireOpenConversation(
+  repositories: ChatRepositories,
+  conversationId: string,
+): Conversation {
   const conversation = repositories.conversations.get(conversationId);
   if (conversation === null) {
     throw new SendMessageError("conversation_not_found");
@@ -221,6 +261,7 @@ function requireOpenConversation(repositories: ChatRepositories, conversationId:
   if (conversation.archivedAt !== null) {
     throw new SendMessageError("conversation_archived");
   }
+  return conversation;
 }
 
 function countDeltas(publisher: RunPublisher, stats: { deltaCount: number }): RunPublisher {

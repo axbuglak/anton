@@ -97,6 +97,15 @@ function scrollTo(log: HTMLElement, metrics: Metrics, top: number): void {
   fireEvent.scroll(log);
 }
 
+describe("MessageList with a conversation that is not found", () => {
+  it("shows neither the empty state nor an error", () => {
+    renderList({ historyState: "not_found" });
+
+    expect(screen.queryByText("Start the conversation")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("MessageList semantics", () => {
   it("is a named log that does not announce on its own", () => {
     const { log } = renderList({ messages: [msg("a")] });

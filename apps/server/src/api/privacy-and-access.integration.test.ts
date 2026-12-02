@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { stallingScript, textScript } from "../application/chat-test-harness.js";
+import {
+  MAX_DERIVED_TITLE_CODE_POINTS,
+  deriveConversationTitle,
+} from "../application/derive-conversation-title.js";
 import { expectApiError, useApiHarness } from "./api-test-harness.js";
 import type { HttpResponse } from "./api-test-harness.js";
 
@@ -14,7 +18,9 @@ const startHarness = useApiHarness();
 describe("no leakage", { timeout: TEST_TIMEOUT_MS }, () => {
   it("keeps user text and key-like strings out of every response and log but the messages", async () => {
     const harness = await startHarness();
-    const created = await harness.json("POST", CONVERSATIONS, {});
+    // An explicit title: a default-titled conversation is titled from its first message (P2-08),
+    // so conversation responses then legitimately carry the start of the text.
+    const created = await harness.json("POST", CONVERSATIONS, { title: "Private chat" });
     const conversationId = (created.body as { id: string }).id;
     const responses: HttpResponse[] = [created];
 
@@ -44,6 +50,55 @@ describe("no leakage", { timeout: TEST_TIMEOUT_MS }, () => {
       expect(response.text).not.toContain(API_KEY_LOOKALIKE);
     }
     expect(harness.logs.join("\n")).not.toContain(USER_TEXT);
+    expect(harness.logs.join("\n")).not.toContain(API_KEY_LOOKALIKE);
+  });
+
+  it("titles a default-titled conversation with the derived prefix only, and leaks nothing else", async () => {
+    const harness = await startHarness();
+    const conversationId = await harness.createConversation();
+    // Past the cut, so the tail of the text must never reach a conversation response.
+    const hiddenTail = "tail-beyond-the-cut-9c1d4e";
+    const text = `${USER_TEXT} ${"x".repeat(MAX_DERIVED_TITLE_CODE_POINTS)} ${hiddenTail}`;
+    const reply = "assistant-reply-text-5b8e20";
+    const responses: HttpResponse[] = [];
+
+    await harness.runChat(conversationId, text, textScript(reply));
+    responses.push(
+      await harness.json("GET", `${CONVERSATIONS}/${conversationId}`),
+      await harness.json("GET", CONVERSATIONS),
+      await harness.json("PATCH", `${CONVERSATIONS}/${conversationId}`, { archived: false }),
+    );
+
+    const expectedTitle = deriveConversationTitle(text);
+    expect(expectedTitle).toBe(text.slice(0, MAX_DERIVED_TITLE_CODE_POINTS).trimEnd() + "…");
+    const fromGet = responses[0]?.body as { title: string };
+    expect(fromGet.title).toBe(expectedTitle);
+    for (const response of responses) {
+      expect(response.text).toContain(JSON.stringify(expectedTitle));
+      expect(response.text).not.toContain(hiddenTail);
+      expect(response.text).not.toContain(reply);
+    }
+    const logs = harness.logs.join("\n");
+    expect(logs).not.toContain(USER_TEXT);
+    expect(logs).not.toContain(hiddenTail);
+    expect(logs).not.toContain(reply);
+  });
+
+  it("copies at most the derived prefix of a key-like first message into the title", async () => {
+    const harness = await startHarness();
+    const conversationId = await harness.createConversation();
+    const text = `${API_KEY_LOOKALIKE} ${"y".repeat(MAX_DERIVED_TITLE_CODE_POINTS)}`;
+
+    await harness.runChat(conversationId, text, textScript("reply"));
+    const response = await harness.json("GET", `${CONVERSATIONS}/${conversationId}`);
+
+    // By design (ADR-0019) the auto-title copies the start of the first message, so a key typed
+    // there is visible in the title. Only the derived prefix is exposed, and the logs stay clean.
+    // There is deliberately no redaction: that is a documented limit, not an oversight.
+    const { title } = response.body as { title: string };
+    expect(title).toBe(deriveConversationTitle(text));
+    expect(title.startsWith(API_KEY_LOOKALIKE)).toBe(true);
+    expect(Array.from(title).length).toBeLessThanOrEqual(MAX_DERIVED_TITLE_CODE_POINTS + 1);
     expect(harness.logs.join("\n")).not.toContain(API_KEY_LOOKALIKE);
   });
 
