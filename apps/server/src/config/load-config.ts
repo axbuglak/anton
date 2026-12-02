@@ -9,11 +9,22 @@ import {
   type GatewayConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
+import { isExactHttpOrigin } from "./exact-origin.js";
 import { REPO_ROOT } from "./repo-root.js";
 
 // Loopback until client authentication exists (P5-06).
 const DEFAULT_HOST = "127.0.0.1";
+// Names only. The loopback guard never prints what the operator typed.
+const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "::1", "localhost"];
 const DEFAULT_PORT = 3000;
+// The Vite dev server, so the web client can call the API in development. Production serves the
+// client from the same origin and needs none.
+const DEVELOPMENT_ALLOWED_ORIGINS: readonly string[] = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+// A personal server has a handful of clients. A short cap keeps the list reviewable.
+const MAX_ALLOWED_ORIGINS = 16;
 const MAX_PORT = 65_535;
 // Gitignored runtime directory (see docs/prds/00-target-architecture.md).
 const DEFAULT_DATABASE_PATH = "storage/anton.sqlite";
@@ -32,6 +43,28 @@ const wholeNumber = (min: number, max: number) =>
     .transform(Number)
     .pipe(z.number().min(min).max(max));
 
+// There is no authentication until P5-06 (ADR-0014), so the server must not listen beyond loopback.
+const loopbackHost = z.string().refine((value) => LOOPBACK_HOSTS.includes(value), {
+  error: "must be 127.0.0.1, ::1 or localhost until authentication exists",
+});
+
+const allowedOrigins = z
+  .string()
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter((origin) => origin !== ""),
+    ),
+  ])
+  .refine((origins) => origins.every(isExactHttpOrigin), {
+    error: "must be comma-separated http(s) origins like http://localhost:5173, without a path",
+  })
+  .refine((origins) => origins.length <= MAX_ALLOWED_ORIGINS, {
+    error: `must list at most ${String(MAX_ALLOWED_ORIGINS)} different origins`,
+  });
+
 const gatewayBaseUrl = z.string().superRefine((value, context) => {
   // The same rules the adapter enforces itself. The problem text is fixed, never the value.
   const problem = findBaseUrlProblem(value);
@@ -49,8 +82,9 @@ const GATEWAY_REQUIRED_VARIABLES = [
 // Keyed by environment variable name, so a failing key is the variable to report.
 const envObjectSchema = z.object({
   NODE_ENV: z.enum(ENVIRONMENTS).default("development"),
-  ANTON_HOST: z.string().default(DEFAULT_HOST),
+  ANTON_HOST: loopbackHost.default(DEFAULT_HOST),
   ANTON_PORT: wholeNumber(1, MAX_PORT).default(DEFAULT_PORT),
+  ANTON_ALLOWED_ORIGINS: allowedOrigins.optional(),
   ANTON_LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
   ANTON_DATABASE_PATH: z
     .string()
@@ -107,6 +141,13 @@ function buildGatewayConfig(values: EnvValues): GatewayConfig {
   return { provider: values.MODEL_PROVIDER, baseUrl, apiKey, model, ...tuning };
 }
 
+function resolveAllowedOrigins(values: EnvValues): readonly string[] {
+  if (values.ANTON_ALLOWED_ORIGINS !== undefined) {
+    return Object.freeze(values.ANTON_ALLOWED_ORIGINS);
+  }
+  return values.NODE_ENV === "development" ? DEVELOPMENT_ALLOWED_ORIGINS : [];
+}
+
 /** A relative path means "inside the repository", never "inside whatever directory we started in". */
 function resolveDatabasePath(path: string): string {
   if (path === IN_MEMORY_DATABASE_PATH || isAbsolute(path)) {
@@ -142,6 +183,7 @@ export function loadConfig(env: EnvSource): AppConfig {
   return Object.freeze({
     environment: values.NODE_ENV,
     server: Object.freeze({ host: values.ANTON_HOST, port: values.ANTON_PORT }),
+    allowedOrigins: resolveAllowedOrigins(values),
     logging: Object.freeze({ level: values.ANTON_LOG_LEVEL }),
     database: Object.freeze({ path: resolveDatabasePath(values.ANTON_DATABASE_PATH) }),
     gateway: Object.freeze(buildGatewayConfig(values)),

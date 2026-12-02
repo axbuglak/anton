@@ -30,6 +30,8 @@ export interface ChatService {
   /** Throws `SendMessageError` before any run starts. Otherwise answers at once and runs in the background. */
   sendMessage(input: SendMessageInput): { readonly runId: string };
   cancelRun(runId: string): CancelRunResult;
+  /** Read only. Null when the conversation has no run. A run being cancelled still counts. */
+  activeRunId(conversationId: string): string | null;
   /** Refuses new sends, aborts active runs and resolves when all of them have settled. */
   shutdown(): Promise<void>;
 }

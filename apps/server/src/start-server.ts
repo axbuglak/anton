@@ -1,0 +1,89 @@
+// Composition root: the only place that wires concrete implementations together.
+import { basename } from "node:path";
+import type { ModelProvider } from "@anton/model-providers";
+import { createChatServices } from "./application/index.js";
+import type { ChatServices } from "./application/index.js";
+import { createAccessPolicy } from "./app/access-policy.js";
+import { buildApp } from "./app/build-app.js";
+import type { AppConfig } from "./config/app-config.js";
+import { createShutdownCloser } from "./database/create-shutdown-closer.js";
+import { startDatabase } from "./database/start-database.js";
+import { createServicesCloser } from "./lifecycle/create-services-closer.js";
+import type { Closable } from "./lifecycle/graceful-shutdown.js";
+import { createPinoLogger } from "./logging/create-logger.js";
+import type { LoggerOptions } from "./logging/create-logger.js";
+import type { Logger } from "./logging/logger.js";
+import { readPackageVersion } from "./read-package-version.js";
+import { createSseServices } from "./sse/create-sse-services.js";
+
+export interface StartServerOptions {
+  readonly config: AppConfig;
+  /** Undefined runs the server without a model: sends answer 503 `model_unavailable`. */
+  readonly modelProvider: ModelProvider | undefined;
+  readonly logger: Logger;
+}
+
+/** What closes a running server: the HTTP app, then the chat services, then the database. */
+export type RunningServer = Closable;
+
+/** The gateway key is masked wherever it shows up inside a logged string, such as an error message. */
+export function loggerOptionsFor(config: AppConfig): LoggerOptions {
+  const secretValues = config.gateway.provider === undefined ? [] : [config.gateway.apiKey];
+  return { level: config.logging.level, secretValues };
+}
+
+/**
+ * Opens the database, builds the chat services and the HTTP app, and starts listening. If start-up
+ * fails after the database opened, everything opened is released and the error is rethrown. The
+ * caller installs the signal handlers around the returned server.
+ */
+export async function startServer(options: StartServerOptions): Promise<RunningServer> {
+  const { config, modelProvider, logger } = options;
+
+  // Migrations run before listen, so a failure stops the server before it accepts a request.
+  const { database, result: migration } = startDatabase({ path: config.database.path });
+  logger.info(
+    {
+      databaseFile: basename(config.database.path),
+      appliedMigrations: migration.applied.map((applied) => applied.version),
+      backedUp: migration.backupPath !== undefined,
+      backupFile: migration.backupPath === undefined ? undefined : basename(migration.backupPath),
+    },
+    "database ready",
+  );
+
+  let services: ChatServices | undefined;
+  try {
+    // Recovers interrupted messages here, before the server listens.
+    services = createChatServices({ database, provider: modelProvider, logger });
+    const app = buildApp({
+      loggerInstance: createPinoLogger(loggerOptionsFor(config)),
+      version: readPackageVersion(),
+      now: () => Date.now(),
+      access: createAccessPolicy({
+        port: config.server.port,
+        extraOrigins: config.allowedOrigins,
+      }),
+      chatApi: {
+        chat: services.chat,
+        repositories: services.repositories,
+        bus: services.bus,
+        sse: createSseServices({ logger }),
+      },
+    });
+    const server = createShutdownCloser(createServicesCloser(app, services), database);
+
+    await app.listen({ host: config.server.host, port: config.server.port });
+    return server;
+  } catch (error) {
+    // Start-up failed after the database opened: release it so the SQLite file is not left locked.
+    try {
+      await services?.shutdown();
+    } finally {
+      if (database.isOpen) {
+        database.close();
+      }
+    }
+    throw error;
+  }
+}

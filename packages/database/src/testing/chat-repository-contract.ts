@@ -538,6 +538,105 @@ export function runChatRepositoryContract(
         expect(archived.updatedAt).toBe(conversation.updatedAt);
       });
 
+      describe("update", () => {
+        it("applies the title and the archive state together", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({ title: "Old" });
+
+          const updated = repos.conversations.update(conversation.id, {
+            title: "  New  ",
+            archived: true,
+          });
+
+          expect(updated.title).toBe("New");
+          expect(updated.archivedAt).not.toBeNull();
+          expect(repos.conversations.get(conversation.id)).toEqual(updated);
+        });
+
+        it("applies neither change when the title is invalid", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({ title: "Old" });
+
+          expectCode(
+            () => repos.conversations.update(conversation.id, { title: "   ", archived: true }),
+            "invalid_title",
+          );
+
+          expect(repos.conversations.get(conversation.id)).toEqual(conversation);
+        });
+
+        it("reports an invalid title before a missing conversation", () => {
+          const { repos } = setup();
+
+          expectCode(
+            () => repos.conversations.update("conv_999999", { title: " " }),
+            "invalid_title",
+          );
+        });
+
+        it("rejects an unknown conversation", () => {
+          const { repos } = setup();
+
+          expectCode(
+            () => repos.conversations.update("conv_999999", { archived: true }),
+            "conversation_not_found",
+          );
+          expectCode(() => repos.conversations.update("conv_999999", {}), "conversation_not_found");
+        });
+
+        it("keeps the first archivedAt when archiving twice", () => {
+          const { repos, clock } = setup();
+          const conversation = repos.conversations.create({});
+          const first = repos.conversations.update(conversation.id, { archived: true });
+          clock.tick();
+
+          const second = repos.conversations.update(conversation.id, { archived: true });
+
+          expect(second.archivedAt).toBe(first.archivedAt);
+        });
+
+        it("unarchives", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({});
+          repos.conversations.update(conversation.id, { archived: true });
+
+          const restored = repos.conversations.update(conversation.id, { archived: false });
+
+          expect(restored.archivedAt).toBeNull();
+        });
+
+        it("changes only the given field", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({ title: "Keep" });
+
+          const archived = repos.conversations.update(conversation.id, { archived: true });
+          const renamed = repos.conversations.update(conversation.id, { title: "Other" });
+
+          expect(archived.title).toBe("Keep");
+          expect(renamed.archivedAt).toBe(archived.archivedAt);
+        });
+
+        it("returns the conversation unchanged for an empty patch", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({});
+
+          expect(repos.conversations.update(conversation.id, {})).toEqual(conversation);
+        });
+
+        it("does not change updatedAt", () => {
+          const { repos, clock } = setup();
+          const conversation = repos.conversations.create({});
+          clock.tick();
+
+          const updated = repos.conversations.update(conversation.id, {
+            title: "Renamed",
+            archived: true,
+          });
+
+          expect(updated.updatedAt).toBe(conversation.updatedAt);
+        });
+      });
+
       it("changes updatedAt on append", () => {
         const { repos, clock } = setup();
         const conversation = repos.conversations.create({});

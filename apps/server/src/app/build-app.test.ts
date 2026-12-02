@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createPinoLogger } from "../logging/create-logger.js";
 import { buildApp } from "./build-app.js";
 import type { ErrorBody } from "./error-handling.js";
+import { TEST_ACCESS_POLICY } from "./access-policy.test-support.js";
 
 const TEST_VERSION = "1.2.3";
 const START_TIME_MS = 1_000_000;
@@ -28,6 +29,7 @@ function createTestApp(): TestApp {
     ),
     version: TEST_VERSION,
     now: () => currentTimeMs,
+    access: TEST_ACCESS_POLICY,
   });
   return {
     app,
@@ -102,6 +104,30 @@ describe("buildApp", () => {
       const requestLines = current.logLines().filter((line) => line["requestId"] === requestId);
       expect(requestLines.length).toBeGreaterThan(0);
       expect(current.logLines().every((line) => line["requestId"] === requestId)).toBe(true);
+    });
+  });
+
+  describe("request logging", () => {
+    it("logs method and path only, never the query, headers or host", async () => {
+      current = createTestApp();
+
+      await current.app.inject({
+        method: "GET",
+        url: "/api/v1/health?cursor=SECRETCURSOR&x=SECRETQ",
+        headers: {
+          host: "localhost:80",
+          origin: "http://SECRETORIGIN.test",
+          "x-marker": "SECRETH",
+        },
+      });
+
+      const text = JSON.stringify(current.logLines());
+      for (const secret of ["SECRETCURSOR", "SECRETQ", "SECRETORIGIN", "SECRETH", "localhost"]) {
+        expect(text).not.toContain(secret);
+      }
+      const incoming = current.logLines().find((line) => line["msg"] === "incoming request");
+      expect(incoming?.["req"]).toEqual({ method: "GET", path: "/api/v1/health" });
+      expect(incoming?.["requestId"]).toMatch(REQUEST_ID_PATTERN);
     });
   });
 

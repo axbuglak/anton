@@ -131,7 +131,7 @@ Nothing is registered in `main.ts` and there is no route yet. P2-05 adds the rou
 
 P2-04 (send-message use case):
 
-Fulfilled in P2-04 (ADR-0015): the `run.started` order, the terminal event in every path, safe error mapping, the `run` prefix and the one-run-per-conversation cap. Still open: P2-05 and P5-06 below.
+Fulfilled in P2-04 (ADR-0015): the `run.started` order, the terminal event in every path, safe error mapping, the `run` prefix and the one-run-per-conversation cap. Fulfilled in P2-05 (ADR-0016) apart from authorization. Still open: P5-06 below.
 
 - Publish `run.started` synchronously before returning the `runId`.
 - ALWAYS publish a terminal event in a `finally`. Live runs have no TTL, so 50 stuck runs mean `run_limit`.
@@ -141,16 +141,16 @@ Fulfilled in P2-04 (ADR-0015): the `run.started` order, the terminal event in ev
 - Cap runs per conversation (one active run).
 - `runId`s are ULID capabilities until auth lands.
 
-P2-05 (conversation API):
+P2-05 (conversation API): fulfilled in P2-05 ([ADR-0016](0016-conversation-http-api.md)), except authorization:
 
-- Only `GET`. Validate `:runId` with the schema pattern.
-- Authorize before streaming and return a uniform 404 for unknown and unauthorized runs.
-- Do async work BEFORE `streamRunEvents`: it returns early on an already-destroyed response.
-- `await streamRunEvents(...); return reply`.
-- Call `registerSseShutdown` and wire the registry, bus and scheduler in `main.ts`.
-- Never put auth tokens in query strings.
-- Bind loopback only.
-- The app's `onListenerError` hook must log only the code, `runId` and `seq`, never the raw error text.
+- Only `GET`. Validate `:runId` with the schema pattern. Done: the route sets `exposeHeadRoute: false`, and `runIdSchema` is applied by `parseParams`.
+- Authorize before streaming and return a uniform 404 for unknown and unauthorized runs. Deferred to P5-06: no identity exists yet, so there is nothing to authorize against. Unknown runs answer 404 `run_not_found`, and cancel answers `not_active` for unknown, finished and foreign runs alike.
+- Do async work BEFORE `streamRunEvents`: it returns early on an already-destroyed response. Done.
+- `await streamRunEvents(...); return reply`. Done.
+- Call `registerSseShutdown` and wire the registry, bus and scheduler. Done in `buildApp` and `startServer`.
+- Never put auth tokens in query strings. Open until P5-06 (there are no tokens yet).
+- Bind loopback only. Done: `loadConfig` refuses any other `ANTON_HOST`.
+- The app's `onListenerError` hook must log only the code, `runId` and `seq`. Done in `createChatServices` (P2-04).
 
 P5-06 (auth):
 

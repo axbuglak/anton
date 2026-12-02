@@ -1,4 +1,17 @@
 ## 2026-12-02
+* **Update** [2026-12-02T17:45:54Z]: Updated concept `decisions/config-and-logging.md`. — ANTON_ALLOWED_ORIGINS, loopback-only ANTON_HOST and the request log serializer (P2-05).
+* **Update** [2026-12-02T17:45:54Z]: Updated concept `decisions/event-contract-and-sse.md`. — P2-05 obligations fulfilled (ADR-0016), authorization left for P5-06.
+* **Update** [2026-12-02T17:45:54Z]: Updated concept `decisions/send-message-use-case.md`. — P2-05 obligations fulfilled (ADR-0016), authorization left for P5-06.
+* **Update** [2026-12-02T17:45:17Z]: Updated concept `plan/prd-roadmap.md`. — P2-05 done, next P2-06.
+* **Relate** [2026-12-02T17:45:02Z]: Linked `decisions/conversation-http-api.md` to `requirements/untrusted-content-handling.md` (Request input is untrusted: strict validation, fixed error messages, no values echoed, and no bodies or message text in logs.).
+* **Relate** [2026-12-02T17:45:02Z]: Linked `decisions/conversation-http-api.md` to `architecture/package-boundaries.md` (DTO schemas live in packages/shared, routes and wiring in apps/server, and the dev entry is excluded from the build.).
+* **Relate** [2026-12-02T17:45:02Z]: Linked `decisions/conversation-http-api.md` to `plan/prd-roadmap.md` (P2-05 is done and recorded here; P2-06 is next and inherits the client obligations.).
+* **Relate** [2026-12-02T17:45:02Z]: Linked `decisions/conversation-http-api.md` to `decisions/config-and-logging.md` (Adds ANTON_ALLOWED_ORIGINS, the loopback-only ANTON_HOST rule and a method-and-path request log serializer.).
+* **Relate** [2026-12-02T17:45:01Z]: Linked `decisions/conversation-http-api.md` to `decisions/server-skeleton.md` (Extends the Fastify app, request ids and error shape with routes, framework error handling and the access guard.).
+* **Relate** [2026-12-02T17:45:01Z]: Linked `decisions/conversation-http-api.md` to `decisions/chat-repositories.md` (Maps RepositoryError codes to fixed responses and uses the atomic ConversationRepository.update for PATCH.).
+* **Relate** [2026-12-02T17:45:01Z]: Linked `decisions/conversation-http-api.md` to `decisions/event-contract-and-sse.md` (Serves the SSE stream route, registers the SSE shutdown hook and wires the registry; authorization stays open for P5-06.).
+* **Relate** [2026-12-02T17:45:01Z]: Linked `decisions/conversation-http-api.md` to `decisions/send-message-use-case.md` (Exposes sendMessage and cancelRun over HTTP and fulfils the P2-05 obligations of the use case.).
+* **Creation** [2026-12-02T17:44:51Z]: Documented concept `decisions/conversation-http-api.md` (Conversation HTTP API, access policy and dev fake model (P2-05)). — P2-05 documented: ADR-0016, route table, access policy, dev:fake entry and obligations.
 * **Update** [2026-12-02T16:38:23Z]: Updated concept `decisions/event-contract-and-sse.md`. — P2-04 obligations fulfilled; P2-05 and P5-06 remain
 * **Update** [2026-12-02T16:38:23Z]: Updated concept `decisions/chat-repositories.md`. — Orphaned streaming recovery and wiring done in P2-04
 * **Update** [2026-12-02T16:38:23Z]: Updated concept `plan/prd-roadmap.md`. — P2-04 done, next P2-05

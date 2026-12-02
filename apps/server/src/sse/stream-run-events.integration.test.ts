@@ -28,6 +28,7 @@ import {
 import type { ConnectSseClient, SseClient } from "./sse-test-client.test-support.js";
 import { streamRunEvents } from "./stream-run-events.js";
 import { ManualScheduler, waitUntil } from "./sse.test-support.js";
+import { TEST_ACCESS_POLICY } from "../app/access-policy.test-support.js";
 
 const TEST_TIMEOUT_MS = 15_000;
 const RUN_ID = "run_1";
@@ -97,6 +98,7 @@ async function startHarness(limits?: Partial<EventBusLimits>): Promise<Harness> 
     loggerInstance: createPinoLogger({ level: "silent" }),
     version: "0.0.0",
     now: () => 0,
+    access: TEST_ACCESS_POLICY,
   });
   registerSseShutdown(app, registry);
   app.get<{ Params: { runId: string } }>("/runs/:runId/events", async (request, reply) => {

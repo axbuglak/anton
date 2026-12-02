@@ -37,7 +37,7 @@ describe("loadConfig", () => {
   it("reads provided values", () => {
     const config = loadConfig({
       NODE_ENV: "production",
-      ANTON_HOST: "0.0.0.0",
+      ANTON_HOST: "localhost",
       ANTON_PORT: "8080",
       ANTON_LOG_LEVEL: "debug",
       MODEL_PROVIDER: "ibm-gateway",
@@ -49,7 +49,7 @@ describe("loadConfig", () => {
     });
 
     expect(config.environment).toBe("production");
-    expect(config.server).toEqual({ host: "0.0.0.0", port: 8080 });
+    expect(config.server).toEqual({ host: "localhost", port: 8080 });
     expect(config.logging.level).toBe("debug");
     expect(config.gateway).toEqual({
       provider: "ibm-gateway",
@@ -58,6 +58,109 @@ describe("loadConfig", () => {
       model: "some-model",
       timeoutMs: 5000,
       maxRetries: 4,
+    });
+  });
+
+  describe("loopback guard", () => {
+    it.each(["127.0.0.1", "::1", "localhost"])("accepts ANTON_HOST=%s", (host) => {
+      expect(loadConfig({ ANTON_HOST: host }).server.host).toBe(host);
+    });
+
+    it.each(["0.0.0.0", "::ffff:c0a8:114", "192.168.1.20", `${FAKE_SECRET}.example.test`])(
+      "rejects a non-loopback ANTON_HOST without echoing it: %s",
+      (host) => {
+        const error = captureConfigError({ ANTON_HOST: host });
+
+        expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_HOST"]);
+        const output = `${error.message}\n${JSON.stringify(error.issues)}`;
+        expect(output).not.toContain(host);
+      },
+    );
+  });
+
+  describe("ANTON_ALLOWED_ORIGINS", () => {
+    it("defaults to the Vite dev server in development", () => {
+      expect(loadConfig({}).allowedOrigins).toEqual([
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+      ]);
+    });
+
+    it("defaults to no origins in production and test", () => {
+      expect(loadConfig({ NODE_ENV: "production" }).allowedOrigins).toEqual([]);
+      expect(loadConfig({ NODE_ENV: "test" }).allowedOrigins).toEqual([]);
+    });
+
+    it("reads a trimmed comma-separated list, replacing the default", () => {
+      const config = loadConfig({
+        ANTON_ALLOWED_ORIGINS: " https://anton.example.test , http://localhost:8080,",
+      });
+
+      expect(config.allowedOrigins).toEqual([
+        "https://anton.example.test",
+        "http://localhost:8080",
+      ]);
+    });
+
+    it("accepts an explicit empty list", () => {
+      expect(loadConfig({ ANTON_ALLOWED_ORIGINS: "," }).allowedOrigins).toEqual([]);
+    });
+
+    it.each([
+      "http://localhost:5173/",
+      "http://localhost:5173/path",
+      "ftp://localhost",
+      "localhost:5173",
+      "*",
+      "http://LOCALHOST:5173",
+      `http://${FAKE_SECRET}.example.test/x`,
+    ])("rejects %s without echoing it", (origin) => {
+      const error = captureConfigError({ ANTON_ALLOWED_ORIGINS: origin });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+      expect(`${error.message}${JSON.stringify(error.issues)}`).not.toContain(FAKE_SECRET);
+    });
+
+    it.each(["http://*.example.test", "https://a.*.test:8443", "http://*"])(
+      "rejects a wildcard host: %s",
+      (origin) => {
+        const error = captureConfigError({ ANTON_ALLOWED_ORIGINS: origin });
+
+        expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+      },
+    );
+
+    it("drops duplicate entries, keeping the first order", () => {
+      const config = loadConfig({
+        ANTON_ALLOWED_ORIGINS: "http://a.test,http://b.test,http://a.test",
+      });
+
+      expect(config.allowedOrigins).toEqual(["http://a.test", "http://b.test"]);
+    });
+
+    it("accepts 16 distinct origins and rejects 17 without echoing them", () => {
+      const origins = (count: number): string =>
+        Array.from({ length: count }, (_, index) => `http://host${String(index)}.test`).join(",");
+
+      expect(loadConfig({ ANTON_ALLOWED_ORIGINS: origins(16) }).allowedOrigins).toHaveLength(16);
+
+      const error = captureConfigError({ ANTON_ALLOWED_ORIGINS: origins(17) });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+      expect(`${error.message}${JSON.stringify(error.issues)}`).not.toContain("host0.test");
+    });
+
+    it("counts the cap after removing duplicates", () => {
+      const repeated = Array.from({ length: 20 }, () => "http://a.test").join(",");
+
+      expect(loadConfig({ ANTON_ALLOWED_ORIGINS: repeated }).allowedOrigins).toEqual([
+        "http://a.test",
+      ]);
+    });
+
+    it("freezes the list", () => {
+      expect(
+        Object.isFrozen(loadConfig({ ANTON_ALLOWED_ORIGINS: "http://a.test" }).allowedOrigins),
+      ).toBe(true);
     });
   });
 

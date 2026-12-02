@@ -1,5 +1,6 @@
 import type { AntonEvent, AntonEventInput } from "@anton/domain";
 import { z } from "zod";
+import { conversationIdSchema, messageIdSchema, runIdSchema } from "../api/ids.js";
 import {
   MAX_ASSISTANT_TEXT_LENGTH,
   MAX_DELTA_TEXT_LENGTH,
@@ -7,11 +8,6 @@ import {
 } from "./limits.js";
 import { RUN_ERROR_CODES } from "./run-error.js";
 import type { Assert, MutuallyAssignable } from "./type-assertions.js";
-
-// Without the m flag `$` matches only at the very end, so a trailing newline fails these.
-const RUN_ID_PATTERN = /^run_[A-Za-z0-9]{1,64}$/;
-const CONVERSATION_ID_PATTERN = /^conv_[A-Za-z0-9]{1,64}$/;
-const MESSAGE_ID_PATTERN = /^msg_[A-Za-z0-9]{1,64}$/;
 
 // C0 and C1 controls, the Unicode line and paragraph separators, and zero-width and bidi
 // controls. A message with one could forge extra lines or reorder text in logs and in a UI.
@@ -24,9 +20,9 @@ function isUtcIsoTimestamp(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString() === value;
 }
 
-const runId = z.string().regex(RUN_ID_PATTERN);
-const conversationId = z.string().regex(CONVERSATION_ID_PATTERN);
-const messageId = z.string().regex(MESSAGE_ID_PATTERN);
+const runId = runIdSchema;
+const conversationId = conversationIdSchema;
+const messageId = messageIdSchema;
 const nullableMessageId = messageId.nullable();
 const seq = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const timestamp = z.string().refine(isUtcIsoTimestamp);

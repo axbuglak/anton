@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
-    "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts"
+    "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts",
+    "dev:fake": "tsx --env-file-if-exists=../../.env src/dev/fake-model-server.ts"
   },
   "dependencies": {
     "@anton/database": "workspace:*",

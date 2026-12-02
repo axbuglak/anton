@@ -1,0 +1,121 @@
+import { RepositoryError, type RepositoryErrorCode } from "@anton/domain";
+import type { ApiErrorCode } from "@anton/shared";
+import { SendMessageError, type SendMessageErrorCode } from "../application/index.js";
+import { RequestValidationError, type ValidationField } from "./validation.js";
+
+const VALIDATION_FAILED_MESSAGE = "The request is not valid.";
+
+export interface ApiErrorMapping {
+  readonly status: 400 | 404 | 409 | 503 | 500;
+  readonly code: ApiErrorCode;
+  /** Fixed text. Thrown messages are never forwarded: they could quote user content. */
+  readonly message: string;
+}
+
+export interface ResolvedApiError {
+  readonly status: ApiErrorMapping["status"];
+  readonly code: ApiErrorCode;
+  readonly message: string;
+  readonly fields?: readonly ValidationField[];
+  readonly logLevel: "warn" | "error";
+}
+
+const INTERNAL_ERROR_MAPPING: ApiErrorMapping = {
+  status: 500,
+  code: "internal_error",
+  message: "Internal server error",
+};
+
+export const SEND_MESSAGE_ERROR_MAPPING: Record<SendMessageErrorCode, ApiErrorMapping> = {
+  invalid_text: { status: 400, code: "invalid_text", message: "The message text is not valid." },
+  conversation_not_found: {
+    status: 404,
+    code: "conversation_not_found",
+    message: "Conversation not found.",
+  },
+  conversation_archived: {
+    status: 409,
+    code: "conversation_archived",
+    message: "The conversation is archived.",
+  },
+  conversation_busy: {
+    status: 409,
+    code: "conversation_busy",
+    message: "The conversation already has a run in progress.",
+  },
+  capacity_exceeded: {
+    status: 503,
+    code: "capacity_exceeded",
+    message: "Too many runs are in progress.",
+  },
+  shutting_down: { status: 503, code: "shutting_down", message: "The server is shutting down." },
+};
+
+export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMapping> = {
+  conversation_not_found: {
+    status: 404,
+    code: "conversation_not_found",
+    message: "Conversation not found.",
+  },
+  message_not_found: { status: 404, code: "message_not_found", message: "Message not found." },
+  invalid_cursor: { status: 400, code: "invalid_cursor", message: "The page cursor is not valid." },
+  invalid_page_limit: {
+    status: 400,
+    code: "invalid_page_limit",
+    message: "The page limit must be an integer from 1 to 200.",
+  },
+  invalid_title: {
+    status: 400,
+    code: "invalid_title",
+    message: "The conversation title must be 1 to 200 characters after trimming.",
+  },
+  message_too_large: INTERNAL_ERROR_MAPPING,
+  invalid_message: INTERNAL_ERROR_MAPPING,
+  invalid_status: INTERNAL_ERROR_MAPPING,
+  invalid_status_transition: INTERNAL_ERROR_MAPPING,
+  role_changed: INTERNAL_ERROR_MAPPING,
+  corrupt_row: INTERNAL_ERROR_MAPPING,
+};
+
+const SERVER_ERROR_STATUS = 500;
+
+function resolveFromMapping(mapping: ApiErrorMapping | undefined): ResolvedApiError | undefined {
+  if (mapping === undefined) {
+    return undefined;
+  }
+  // 503 (capacity, shutdown) is expected load, not a defect, so only a 500 logs at error.
+  const logLevel = mapping.status === SERVER_ERROR_STATUS ? "error" : "warn";
+  return { status: mapping.status, code: mapping.code, message: mapping.message, logLevel };
+}
+
+// Own-property lookup: a code that arrives at runtime must not resolve through the prototype
+// chain (`constructor`, `__proto__`).
+function lookup(
+  table: Readonly<Record<string, ApiErrorMapping>>,
+  code: unknown,
+): ApiErrorMapping | undefined {
+  if (typeof code !== "string" || !Object.hasOwn(table, code)) {
+    return undefined;
+  }
+  return table[code];
+}
+
+/** Maps a known application error to a fixed response. Undefined means the generic handler decides. */
+export function resolveApiError(error: unknown): ResolvedApiError | undefined {
+  if (error instanceof RequestValidationError) {
+    return {
+      status: 400,
+      code: "validation_failed",
+      message: VALIDATION_FAILED_MESSAGE,
+      fields: error.fields,
+      logLevel: "warn",
+    };
+  }
+  if (error instanceof SendMessageError) {
+    return resolveFromMapping(lookup(SEND_MESSAGE_ERROR_MAPPING, error.code));
+  }
+  if (error instanceof RepositoryError) {
+    return resolveFromMapping(lookup(REPOSITORY_ERROR_MAPPING, error.code));
+  }
+  return undefined;
+}

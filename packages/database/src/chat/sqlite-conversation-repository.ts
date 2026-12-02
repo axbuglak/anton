@@ -5,12 +5,14 @@ import {
   resolvePageLimit,
   type ChatRepositoryDeps,
   type Conversation,
+  type ConversationPatch,
   type ConversationRepository,
   type NewConversation,
   type Page,
   type PageRequest,
 } from "@anton/domain";
 import type { SqliteDatabase } from "../sqlite-database.js";
+import { withTransaction } from "../with-transaction.js";
 import { mapConversationRow } from "./conversation-mapper.js";
 import { decodeConversationCursor, encodeConversationCursor } from "./cursor.js";
 
@@ -59,6 +61,13 @@ export function createSqliteConversationRepository(
     }
   }
 
+  // The single place that applies a title and an archive change, so `update` can run both in one
+  // transaction while `rename` and `setArchived` stay one statement each.
+  function applyArchived(id: string, archived: boolean): void {
+    const result = archived ? archive.run(deps.clock.now().toISOString(), id) : unarchive.run(id);
+    requireChange(result.changes, id);
+  }
+
   return {
     create(input: NewConversation): Conversation {
       // Not `??`: null is a caller mistake and must fail, only undefined means "default".
@@ -98,9 +107,21 @@ export function createSqliteConversationRepository(
     },
 
     setArchived(id: string, archived: boolean): Conversation {
-      const result = archived ? archive.run(deps.clock.now().toISOString(), id) : unarchive.run(id);
-      requireChange(result.changes, id);
+      applyArchived(id, archived);
       return getExisting(id);
+    },
+
+    update(id: string, patch: ConversationPatch): Conversation {
+      const title = patch.title === undefined ? undefined : normalizeTitle(patch.title);
+      return withTransaction(db, () => {
+        if (title !== undefined) {
+          requireChange(updateTitle.run(title, id).changes, id);
+        }
+        if (patch.archived !== undefined) {
+          applyArchived(id, patch.archived);
+        }
+        return getExisting(id);
+      });
     },
   };
 }
