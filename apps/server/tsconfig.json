@@ -7,5 +7,9 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "references": [{ "path": "../../packages/shared" }, { "path": "../../packages/model-providers" }]
+  "references": [
+    { "path": "../../packages/shared" },
+    { "path": "../../packages/model-providers" },
+    { "path": "../../packages/database" }
+  ]
 }

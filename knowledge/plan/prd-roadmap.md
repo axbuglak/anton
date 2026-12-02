@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: agent/mcp, at: "2026-12-02T03:03:20Z" }
+generated: { by: agent/mcp, at: "2026-12-02T03:50:11Z" }
 status: stable
 ---
 
@@ -21,7 +21,9 @@ Index: docs/prds/README.md. Architecture: docs/prds/00-target-architecture.md. W
 The live run of the Phase 1 gate, following `docs/live-checks.md` (dedicated low-budget key, `pnpm provider:ask`, `ANTON_LIVE_TESTS=1 pnpm test:live`, the probe extras). OBSIDIAN_VAULT_PATH and private folders to exclude (P4-01), a Brave API key (P4-10), voice sample recordings (P8-03). The gateway probe (P1-03) is done.
 
 ## Status
-Phase 0 (P0-01 to P0-04) is done. Phase 1 tooling is done through P1-07: contract, fake provider with conformance suite, gateway discovery, the gateway adapter for text and errors, streaming with cancellation, tool calling with structured output, and the `provider:ask` smoke CLI with the opt-in live tests (ADR-0011). Everything is verified against mocks and fakes only. The real gateway has NEVER been called by the adapter, the CLI or the live tests. The Phase 1 gate is PENDING the user's live run: a real Sonnet request, streaming, and the open live checks (echo tool round trip, streamed tool-call shape, tool history without declared tools, nested strict schema, `include_usage`, abort and upstream billing, auth failure). Next: Phase 2 (chat), which runs on the fake provider and does not wait for the gate. P1-06 deviation still stands: usage on streams is met only if the gateway emits it. Image input has no PRD yet.
+Phase 0 (P0-01 to P0-04) is done. Phase 1 tooling is done through P1-07: contract, fake provider with conformance suite, gateway discovery, the gateway adapter for text and errors, streaming with cancellation, tool calling with structured output, and the `provider:ask` smoke CLI with the opt-in live tests (ADR-0011). Everything is verified against mocks and fakes only. The real gateway has NEVER been called by the adapter, the CLI or the live tests. The Phase 1 gate is PENDING the user's live run: a real Sonnet request, streaming, and the open live checks (echo tool round trip, streamed tool-call shape, tool history without declared tools, nested strict schema, `include_usage`, abort and upstream billing, auth failure). P1-06 deviation still stands: usage on streams is met only if the gateway emits it. Image input has no PRD yet.
+
+Phase 2 has started on the fake provider and does not wait for the gate. P2-01 (SQLite foundation, ADR-0012) is done: `packages/database` with `node:sqlite`, migrations, backups and `withTransaction`, wired into the server start. FTS5 on Linux is still unverified (P4-03). Next: P2-02 (repositories).
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release
@@ -29,3 +31,4 @@ Phase 0 (P0-01 to P0-04) is done. Phase 1 tooling is done through P1-07: contrac
 - [IBM gateway adapter: streaming and cancellation (P1-05)](../decisions/gateway-adapter-streaming.md): P1-05 is done and recorded here
 - [IBM gateway adapter: tool calling and structured output (P1-06)](../decisions/gateway-adapter-tool-calling.md): P1-06 is done and recorded here
 - [Provider smoke CLI and opt-in live tests (P1-07)](../decisions/provider-smoke-cli-and-live-tests.md): P1-07 tooling is done, the gate waits for the live run
+- [SQLite foundation on node:sqlite (P2-01)](../decisions/sqlite-foundation.md): P2-01 is done and recorded here

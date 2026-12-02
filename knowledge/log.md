@@ -1,4 +1,13 @@
 ## 2026-12-02
+* **Update** [2026-12-02T03:50:12Z]: Updated concept `decisions/monorepo-tooling.md`. — Node floor raised to 24.15 and SQLite binding reason updated (P2-01)
+* **Update** [2026-12-02T03:50:12Z]: Updated concept `decisions/config-and-logging.md`. — Add ANTON_DATABASE_PATH (P2-01)
+* **Update** [2026-12-02T03:50:12Z]: Updated concept `decisions/sqlite-and-obsidian-storage.md`. — Point to the implemented SQLite foundation
+* **Update** [2026-12-02T03:50:11Z]: Updated concept `plan/prd-roadmap.md`. — P2-01 done
+* **Relate** [2026-12-02T03:49:46Z]: Linked `decisions/sqlite-foundation.md` to `architecture/package-boundaries.md` (packages/database imports no workspace package; apps/server wires it.).
+* **Relate** [2026-12-02T03:49:45Z]: Linked `decisions/sqlite-foundation.md` to `decisions/config-and-logging.md` (Adds ANTON_DATABASE_PATH to the config and logs only file base names.).
+* **Relate** [2026-12-02T03:49:45Z]: Linked `decisions/sqlite-foundation.md` to `plan/prd-roadmap.md` (P2-01 is done; later PRDs inherit the obligations listed here.).
+* **Relate** [2026-12-02T03:49:45Z]: Linked `decisions/sqlite-foundation.md` to `decisions/sqlite-and-obsidian-storage.md` (Implements the SQLite side of the storage split: WAL, migrations, backup before migrating.).
+* **Creation** [2026-12-02T03:49:38Z]: Documented concept `decisions/sqlite-foundation.md` (SQLite foundation on node:sqlite (P2-01)). — P2-01 done; recorded in ADR-0012
 * **Relate** [2026-12-02T03:03:32Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `plan/prd-roadmap.md` (P1-07 tooling is done, the Phase 1 gate waits for the user's live run).
 * **Relate** [2026-12-02T03:03:31Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `requirements/testing-strategy.md` (Implements the opt-in real gateway test rule).
 * **Relate** [2026-12-02T03:03:31Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `facts/ibm-gateway.md` (Targets the unverified gateway facts, not run yet).

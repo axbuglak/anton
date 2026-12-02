@@ -2,7 +2,7 @@
 
 Personal, self-hosted, AI-provider-agnostic assistant. One backend, many clients. See `CLAUDE.md` for the rules and `docs/prds/README.md` for the build plan.
 
-Status: early build. Phase 0 is done (tooling, config and logging, a server with a health endpoint, docs and ADRs). Phase 1 tooling is done through P1-07: a provider contract, a fake provider, an IBM gateway adapter, the `provider:ask` smoke CLI and opt-in live tests. The real gateway has not been called yet, so the Phase 1 gate is pending your live run (see [live checks](docs/live-checks.md)). There is no chat yet.
+Status: early build. Phase 0 is done (tooling, config and logging, a server with a health endpoint, docs and ADRs). Phase 1 tooling is done through P1-07: a provider contract, a fake provider, an IBM gateway adapter, the `provider:ask` smoke CLI and opt-in live tests. The real gateway has not been called yet, so the Phase 1 gate is pending your live run (see [live checks](docs/live-checks.md)). P2-01 adds the SQLite foundation (`packages/database`, migrations run at server start; the file is `storage/anton.sqlite`, override with `ANTON_DATABASE_PATH`). There is no chat yet.
 
 ## Documentation
 
@@ -13,7 +13,7 @@ Status: early build. Phase 0 is done (tooling, config and logging, a server with
 
 ## Requirements
 
-- Node.js 24 LTS (`.nvmrc` pins the exact version)
+- Node.js 24 LTS, at least 24.15 (`.nvmrc` pins the exact version). The database uses the built-in `node:sqlite`
 - pnpm (version pinned by `packageManager` in `package.json`; enable it with `corepack enable`)
 
 ## Commands

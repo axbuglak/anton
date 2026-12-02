@@ -11,6 +11,9 @@
       "path": "packages/model-providers"
     },
     {
+      "path": "packages/database"
+    },
+    {
       "path": "apps/server"
     }
   ]

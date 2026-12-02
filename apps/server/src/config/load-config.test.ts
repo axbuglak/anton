@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { ConfigError } from "./config-error.js";
 import { loadConfig } from "./load-config.js";
+import { REPO_ROOT } from "./repo-root.js";
 
 const FAKE_SECRET = "fake-secret-value-do-not-leak";
 
@@ -206,5 +210,58 @@ describe("loadConfig", () => {
 
       expect(config.gateway.maxRetries).toBe(0);
     });
+  });
+});
+
+describe("loadConfig database path", () => {
+  const originalCwd = process.cwd();
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  it("finds the repository root", () => {
+    expect(existsSync(join(REPO_ROOT, "pnpm-workspace.yaml"))).toBe(true);
+    expect(existsSync(join(REPO_ROOT, "package.json"))).toBe(true);
+  });
+
+  it("defaults to storage/anton.sqlite inside the repository", () => {
+    const { path } = loadConfig({}).database;
+
+    expect(path).toBe(join(REPO_ROOT, "storage", "anton.sqlite"));
+    expect(dirname(path)).toBe(resolve(REPO_ROOT, "storage"));
+  });
+
+  it("resolves a relative path against the repository root, not the working directory", () => {
+    process.chdir(tmpdir());
+
+    expect(loadConfig({ ANTON_DATABASE_PATH: "storage/other.sqlite" }).database.path).toBe(
+      join(REPO_ROOT, "storage", "other.sqlite"),
+    );
+    expect(loadConfig({}).database.path).toBe(join(REPO_ROOT, "storage", "anton.sqlite"));
+  });
+
+  it("passes absolute paths and :memory: through", () => {
+    const absolute = join(tmpdir(), "anton-test.sqlite");
+
+    expect(loadConfig({ ANTON_DATABASE_PATH: absolute }).database.path).toBe(absolute);
+    expect(loadConfig({ ANTON_DATABASE_PATH: ":memory:" }).database.path).toBe(":memory:");
+  });
+
+  // Like every variable, a blank value means "not set" (.env.example ships it blank).
+  it("treats a blank value as the default", () => {
+    expect(loadConfig({ ANTON_DATABASE_PATH: "  " }).database.path).toBe(
+      join(REPO_ROOT, "storage", "anton.sqlite"),
+    );
+  });
+
+  it("rejects an invalid path naming only the variable, never the value", () => {
+    const error = captureConfigError({ ANTON_DATABASE_PATH: `${FAKE_SECRET}\0` });
+
+    expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_DATABASE_PATH"]);
+    expect(`${error.message}${JSON.stringify(error.issues)}`).not.toContain(FAKE_SECRET);
+  });
+
+  it("is part of the frozen config", () => {
+    expect(Object.isFrozen(loadConfig({}).database)).toBe(true);
   });
 });

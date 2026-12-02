@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from "node:path";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
 import {
@@ -8,11 +9,15 @@ import {
   type GatewayConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
+import { REPO_ROOT } from "./repo-root.js";
 
 // Loopback until client authentication exists (P5-06).
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 3000;
 const MAX_PORT = 65_535;
+// Gitignored runtime directory (see docs/prds/00-target-architecture.md).
+const DEFAULT_DATABASE_PATH = "storage/anton.sqlite";
+const IN_MEMORY_DATABASE_PATH = ":memory:";
 const DEFAULT_GATEWAY_TIMEOUT_MS = 60_000;
 const MAX_GATEWAY_TIMEOUT_MS = 600_000;
 const DEFAULT_GATEWAY_MAX_RETRIES = 2;
@@ -47,6 +52,11 @@ const envObjectSchema = z.object({
   ANTON_HOST: z.string().default(DEFAULT_HOST),
   ANTON_PORT: wholeNumber(1, MAX_PORT).default(DEFAULT_PORT),
   ANTON_LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
+  ANTON_DATABASE_PATH: z
+    .string()
+    .trim()
+    .refine((value) => !value.includes("\0"), { error: "must be a valid file path" })
+    .default(DEFAULT_DATABASE_PATH),
   MODEL_PROVIDER: z.enum(MODEL_PROVIDER_NAMES).optional(),
   IBM_GATEWAY_BASE_URL: gatewayBaseUrl.optional(),
   // No default, ever: the key comes from the local environment only.
@@ -97,6 +107,14 @@ function buildGatewayConfig(values: EnvValues): GatewayConfig {
   return { provider: values.MODEL_PROVIDER, baseUrl, apiKey, model, ...tuning };
 }
 
+/** A relative path means "inside the repository", never "inside whatever directory we started in". */
+function resolveDatabasePath(path: string): string {
+  if (path === IN_MEMORY_DATABASE_PATH || isAbsolute(path)) {
+    return path;
+  }
+  return resolve(REPO_ROOT, path);
+}
+
 /** `.env.example` ships blank placeholders, so a blank value means "not set". */
 function withoutBlankValues(env: EnvSource): Record<string, string> {
   const entries = Object.entries(env).filter(
@@ -125,6 +143,7 @@ export function loadConfig(env: EnvSource): AppConfig {
     environment: values.NODE_ENV,
     server: Object.freeze({ host: values.ANTON_HOST, port: values.ANTON_PORT }),
     logging: Object.freeze({ level: values.ANTON_LOG_LEVEL }),
+    database: Object.freeze({ path: resolveDatabasePath(values.ANTON_DATABASE_PATH) }),
     gateway: Object.freeze(buildGatewayConfig(values)),
   });
 }

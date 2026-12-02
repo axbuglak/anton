@@ -3,7 +3,7 @@ type: Decision
 title: Config loading and log redaction
 description: "Zod-validated immutable AppConfig built by a pure loadConfig(env), ANTON_ prefixed env names, and a pino logger behind a Logger interface with redaction."
 tags: [config, logging, pino, zod, secrets]
-generated: { by: agent/mcp, at: "2026-11-27T08:36:33Z" }
+generated: { by: agent/mcp, at: "2026-12-02T03:50:12Z" }
 status: stable
 ---
 
@@ -11,7 +11,8 @@ Implemented in P0-02 under `apps/server/src/config/` and `apps/server/src/loggin
 
 ## Config
 - `loadConfig(env)` is pure, returns a deep-frozen `AppConfig`, and is called once by the entry point. No global singleton and no module reads `process.env`.
-- App settings use an `ANTON_` prefix (`ANTON_HOST`, `ANTON_PORT`, `ANTON_LOG_LEVEL`). Gateway variables keep the names from spec 5.6. Host defaults to `127.0.0.1`.
+- App settings use an `ANTON_` prefix (`ANTON_HOST`, `ANTON_PORT`, `ANTON_LOG_LEVEL`, `ANTON_DATABASE_PATH`). Gateway variables keep the names from spec 5.6. Host defaults to `127.0.0.1`.
+- `ANTON_DATABASE_PATH` (P2-01) defaults to `storage/anton.sqlite`. A relative path resolves against the repository root, `:memory:` is allowed for tests.
 - Blank values count as unset, because `.env.example` ships blank placeholders.
 - `ConfigError` lists every invalid variable by name and problem. It never includes a value, because any variable may be a secret. Tests assert this.
 - `.env` is loaded by Node's `--env-file-if-exists`, so there is no dotenv dependency.
@@ -23,3 +24,4 @@ Implemented in P0-02 under `apps/server/src/config/` and `apps/server/src/loggin
 
 # Related Concepts
 - [Monorepo tooling choices](monorepo-tooling.md): the workspace this lives in
+- [SQLite foundation on node:sqlite (P2-01)](sqlite-foundation.md): adds the database path setting
