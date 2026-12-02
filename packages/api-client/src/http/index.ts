@@ -1,0 +1,166 @@
+import {
+  cancelRunResponseSchema,
+  conversationDtoSchema,
+  healthResponseSchema,
+  messageDtoSchema,
+  pageSchema,
+  sendMessageResponseSchema,
+} from "@anton/shared";
+import type { AntonEvent } from "@anton/shared";
+import {
+  conversationPath,
+  conversationsPath,
+  healthPath,
+  messagesPath,
+  runCancelPath,
+  runEventsPath,
+} from "../paths.js";
+import { streamRunEvents as readRunEvents } from "../sse/index.js";
+import type {
+  ApiClient,
+  ClearTimer,
+  ClientOptions,
+  FetchLike,
+  SetTimer,
+  StreamOptions,
+} from "../types.js";
+import { InvalidArgumentError } from "./invalid-argument-error.js";
+import { createRequester } from "./requester.js";
+
+export { InvalidArgumentError } from "./invalid-argument-error.js";
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+const conversationPageSchema = pageSchema(conversationDtoSchema);
+const messagePageSchema = pageSchema(messageDtoSchema);
+
+// Looked up at call time and called as a plain function: a captured `globalThis.fetch`
+// would bypass test stubs, and a fetch stored on an object throws "Illegal invocation".
+function resolveFetch(custom: FetchLike | undefined): FetchLike {
+  return (input, init) => (custom ?? globalThis.fetch)(input, init);
+}
+
+const defaultSetTimer: SetTimer = (callback, delayMs) => globalThis.setTimeout(callback, delayMs);
+// Node returns an object and browsers a number; both are accepted by clearTimeout at runtime.
+const defaultClearTimer: ClearTimer = (handle) => {
+  globalThis.clearTimeout(handle as Parameters<typeof globalThis.clearTimeout>[0]);
+};
+
+function normalizeBaseUrl(baseUrl: string): string {
+  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+}
+
+function resolveTimeoutMs(requestTimeoutMs: number | undefined): number {
+  const timeoutMs = requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new InvalidArgumentError("requestTimeoutMs");
+  }
+  return timeoutMs;
+}
+
+// The server owns the text rules (trim, length); only a wrong type is rejected here.
+function assertText(text: unknown): asserts text is string {
+  if (typeof text !== "string") {
+    throw new InvalidArgumentError("text");
+  }
+}
+
+/** Framework-agnostic client for the Anton HTTP API. Calls reject with the typed errors in errors.ts. */
+export function createApiClient(options: ClientOptions = {}): ApiClient {
+  const fetch = resolveFetch(options.fetch);
+  const baseUrl = normalizeBaseUrl(options.baseUrl ?? "");
+  const setTimer = options.setTimer ?? defaultSetTimer;
+  const clearTimer = options.clearTimer ?? defaultClearTimer;
+  const request = createRequester({
+    baseUrl,
+    fetch,
+    setTimer,
+    clearTimer,
+    requestTimeoutMs: resolveTimeoutMs(options.requestTimeoutMs),
+  });
+
+  return {
+    getHealth: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: healthPath(),
+        schema: healthResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listConversations: (listOptions) =>
+      request(() => ({
+        method: "GET",
+        path: conversationsPath(listOptions),
+        schema: conversationPageSchema,
+        signal: listOptions?.signal,
+      })),
+
+    createConversation: (input, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: conversationsPath(),
+        body: input,
+        schema: conversationDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getConversation: (id, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: conversationPath(id),
+        schema: conversationDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    updateConversation: (id, patch, callOptions) =>
+      request(() => ({
+        method: "PATCH",
+        path: conversationPath(id),
+        body: patch,
+        schema: conversationDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listMessages: (conversationId, listOptions) =>
+      request(() => ({
+        method: "GET",
+        path: messagesPath(conversationId, listOptions),
+        schema: messagePageSchema,
+        signal: listOptions?.signal,
+      })),
+
+    sendMessage: (conversationId, text, callOptions) =>
+      request(() => {
+        assertText(text);
+        return {
+          method: "POST",
+          path: messagesPath(conversationId),
+          body: { text },
+          schema: sendMessageResponseSchema,
+          signal: callOptions?.signal,
+        };
+      }),
+
+    cancelRun: (runId, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: runCancelPath(runId),
+        schema: cancelRunResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    // Throws InvalidArgumentError synchronously for a malformed id, before a generator exists.
+    streamRunEvents: (
+      runId,
+      streamOptions?: StreamOptions,
+    ): AsyncGenerator<AntonEvent, void, void> => {
+      runEventsPath(runId);
+      return readRunEvents(
+        { baseUrl, fetch, random: options.random ?? Math.random, setTimer, clearTimer },
+        runId,
+        streamOptions,
+      );
+    },
+  };
+}

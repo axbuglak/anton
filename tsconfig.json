@@ -14,7 +14,13 @@
       "path": "packages/database"
     },
     {
+      "path": "packages/api-client"
+    },
+    {
       "path": "apps/server"
+    },
+    {
+      "path": "apps/web"
     }
   ]
 }

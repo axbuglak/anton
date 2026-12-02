@@ -4,6 +4,7 @@ import {
   apiErrorBodySchema,
   cancelRunResponseSchema,
   conversationDtoSchema,
+  healthResponseSchema,
   messageDtoSchema,
   pageSchema,
   sendMessageResponseSchema,
@@ -183,5 +184,23 @@ describe("apiErrorBodySchema", () => {
     expect(apiErrorBodySchema.safeParse({ error: { ...error, code: "made_up" } }).success).toBe(
       false,
     );
+  });
+});
+
+describe("healthResponseSchema", () => {
+  const health = { status: "ok", version: "0.0.0", uptimeSeconds: 12 };
+
+  it("accepts the health body of the server", () => {
+    expect(healthResponseSchema.safeParse(health).success).toBe(true);
+  });
+
+  it("rejects another status, a negative uptime and an extra key", () => {
+    expect(healthResponseSchema.safeParse({ ...health, status: "degraded" }).success).toBe(false);
+    expect(healthResponseSchema.safeParse({ ...health, uptimeSeconds: -1 }).success).toBe(false);
+    expect(healthResponseSchema.safeParse({ ...health, host: "x" }).success).toBe(false);
+  });
+
+  it("rejects a missing key", () => {
+    expect(healthResponseSchema.safeParse({ status: "ok", version: "0.0.0" }).success).toBe(false);
   });
 });

@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Config files import the root vitest.config.ts for the shared workspace alias.
+    "rootDir": "../..",
+    "outDir": ".cache/typecheck-node",
+    "emitDeclarationOnly": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["vite.config.ts", "vitest.config.ts", "config", "../../vitest.config.ts"]
+}
