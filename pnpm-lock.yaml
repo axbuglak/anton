@@ -227,6 +227,9 @@ importers:
       '@anton/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@anton/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@anton/model-providers':
         specifier: workspace:*
         version: link:../../packages/model-providers
@@ -240,7 +243,14 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  packages/database: {}
+  packages/database:
+    dependencies:
+      '@anton/domain':
+        specifier: workspace:*
+        version: link:../domain
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/domain: {}
 

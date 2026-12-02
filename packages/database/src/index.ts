@@ -13,3 +13,4 @@ export { DEFAULT_MIGRATIONS_DIR, loadMigrations } from "./migrations/load-migrat
 export type { Migration } from "./migrations/load-migrations.js";
 export { migrateDatabase } from "./migrations/migrate-database.js";
 export type { MigrateDatabaseOptions, MigrationResult } from "./migrations/migrate-database.js";
+export { createSqliteChatRepositories } from "./chat/create-sqlite-chat-repositories.js";

@@ -4,5 +4,10 @@
     "outDir": "dist",
     "emitDeclarationOnly": false
   },
-  "exclude": ["src/**/*.test.ts", "src/**/test-helpers.ts"]
+  "exclude": ["src/**/*.test.ts", "src/**/test-helpers.ts", "src/testing"],
+  "references": [
+    {
+      "path": "../domain/tsconfig.build.json"
+    }
+  ]
 }
