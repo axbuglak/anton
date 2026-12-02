@@ -79,6 +79,6 @@ Unit tests for pure logic, integration tests for DB, adapters, HTTP and SSE, con
 
 ## Status
 
-Planning is done: 74 PRDs in `docs/prds/`. Phase 0 (P0-01 to P0-04) is implemented: workspace and tooling, config and logging, the Fastify server with a health endpoint, and the docs split with ADRs. Next is Phase 1 (provider). Known gaps to add as PRDs: end-to-end browser tests, a settings screen, attachments, retention and deletion policy, usage view and conversation search, and a macOS and Linux CI job.
+Planning is done: 74 PRDs in `docs/prds/`. Phase 0 (P0-01 to P0-04) is implemented: workspace and tooling, config and logging, the Fastify server with a health endpoint, and the docs split with ADRs. Phase 1 (provider) is implemented through P1-05 (contract, fake provider and conformance suite, gateway discovery, gateway adapter for text, errors and streaming; mock gateway only, no live call yet). Next is P1-06. Known gaps to add as PRDs: end-to-end browser tests, a settings screen, attachments, retention and deletion policy, usage view and conversation search, and a macOS and Linux CI job.
 
 Needed from the user: gateway probe results (P1-03), the Obsidian vault path (P4-01), a Brave API key (P4-10), voice sample recordings (P8-03).

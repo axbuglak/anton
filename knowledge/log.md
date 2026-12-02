@@ -1,3 +1,14 @@
+## 2026-12-02
+* **Relate** [2026-12-02T00:33:17Z]: Linked `plan/prd-roadmap.md` to `decisions/gateway-adapter-streaming.md` (P1-05 is done and recorded here, next is P1-06).
+* **Relate** [2026-12-02T00:33:17Z]: Linked `decisions/gateway-adapter-streaming.md` to `facts/ibm-gateway.md` (Maps the observed stream format (SSE, no usage chunk) and marks what is mock-verified only).
+* **Relate** [2026-12-02T00:33:17Z]: Linked `decisions/gateway-adapter-streaming.md` to `decisions/provider-agnostic-models.md` (Extends the conformance suite (streamUsage opt-in, timeout stream half, skipped-half reporting)).
+* **Relate** [2026-12-02T00:33:16Z]: Linked `decisions/gateway-adapter-streaming.md` to `decisions/gateway-adapter-text-and-errors.md` (Builds on the P1-04 adapter: replaces the stream() placeholder and resolves the stream deadline it left open).
+* **Update** [2026-12-02T00:33:10Z]: Updated concept `plan/prd-roadmap.md`. — P1-05 done, next P1-06.
+* **Update** [2026-12-02T00:33:10Z]: Updated concept `facts/ibm-gateway.md`. — P1-05: record what is mock-verified versus live-verified, stream usage not requested.
+* **Update** [2026-12-02T00:33:09Z]: Updated concept `decisions/provider-agnostic-models.md`. — P1-05 conformance changes: streamUsage opt-in, timeout stream half, skipped-half reporting.
+* **Update** [2026-12-02T00:33:09Z]: Updated concept `decisions/gateway-adapter-text-and-errors.md`. — P1-05 replaced the stream() placeholder, decided the stream deadline and closed the skipped-half report.
+* **Creation** [2026-12-02T00:32:39Z]: Documented concept `decisions/gateway-adapter-streaming.md` (IBM gateway adapter: streaming and cancellation (P1-05)). — Record ADR-0009 (P1-05 streaming and cancellation).
+
 ## 2026-12-01
 * **Update** [2026-12-01T23:28:39Z]: Updated concept `plan/prd-roadmap.md`. — Refresh status after P1-04
 * **Update** [2026-12-01T23:28:31Z]: Updated concept `decisions/gateway-adapter-family.md`. — Point to the P1-04 implementation decision

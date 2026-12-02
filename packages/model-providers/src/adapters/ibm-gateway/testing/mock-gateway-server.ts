@@ -13,6 +13,9 @@ const STATUS_NOT_IMPLEMENTED = 501;
 const ANNOUNCED_BODY_BYTES = 10_000;
 const PARTIAL_BODY = '{"id":"chatcmpl-cut';
 
+/** The content type the real gateway streams with (fixture `openai-stream`). */
+const EVENT_STREAM_CONTENT_TYPE = "text/event-stream; charset=utf-8";
+
 /** What the mock gateway does for one request. */
 export type MockReply =
   | {
@@ -27,7 +30,23 @@ export type MockReply =
   /** Accepts the request and never answers, until the client gives up or the server is disposed. */
   | { readonly kind: "stall" }
   /** Starts a 200 answer and destroys the socket before the announced body is complete. */
-  | { readonly kind: "reset-mid-body" };
+  | { readonly kind: "reset-mid-body" }
+  /** A 200 server-sent-events answer that plays `steps` in order. */
+  | { readonly kind: "stream"; readonly steps: readonly StreamStep[] }
+  /**
+   * Picks a reply per request: `stream` when the body asks for `"stream": true`, else `complete`.
+   * One scenario can then serve both the generate and the stream half of a conformance case.
+   */
+  | { readonly kind: "by-mode"; readonly complete: MockReply; readonly stream: MockReply };
+
+/** One action of a streamed answer. Each `write` is flushed on its own, so tests can split a chunk anywhere. */
+export type StreamStep =
+  | { readonly write: string | Uint8Array }
+  | { readonly wait: number }
+  /** Writes nothing more and never ends the answer, until the client gives up or the server is disposed. */
+  | { readonly stall: true }
+  /** Destroys the socket mid-stream. */
+  | { readonly disconnect: true };
 
 export interface RecordedRequest {
   readonly method: string;
@@ -49,6 +68,10 @@ export interface MockGateway {
   readonly baseUrl: string;
   /** Every request received so far, in order, including unauthenticated ones. */
   readonly requests: readonly RecordedRequest[];
+  /** How many answers were cut short because the client closed its connection. */
+  closedRequestCount(): number;
+  /** Resolves once at least `count` answers were cut short by the client closing its connection. */
+  waitForClosedRequests(count: number): Promise<void>;
   /** Stops the server and drops open connections, so a stalled request cannot keep it alive. */
   dispose(): Promise<void>;
 }
@@ -60,8 +83,10 @@ export interface MockGateway {
 export async function startMockGateway(options: MockGatewayOptions): Promise<MockGateway> {
   const requests: RecordedRequest[] = [];
   const remainingReplies = [...options.replies];
+  const cutShort = createCutShortTracker();
 
   const server = createServer((request, response) => {
+    cutShort.watch(response);
     handleRequest(request, response, options.expectedApiKey, remainingReplies, requests).catch(
       // The client went away mid-request. That is part of the timeout and cancellation scenarios.
       () => {
@@ -79,7 +104,43 @@ export async function startMockGateway(options: MockGatewayOptions): Promise<Moc
   return {
     baseUrl: `http://${LOOPBACK_ADDRESS}:${String(address.port)}`,
     requests,
+    closedRequestCount: () => cutShort.count(),
+    waitForClosedRequests: (count) => cutShort.waitFor(count),
     dispose: () => stop(server),
+  };
+}
+
+/**
+ * Counts answers that ended before they were complete. A client abort is the usual cause, which
+ * is how a test proves the socket was really closed. The mock's own `disconnect` and
+ * `reset-mid-body` replies count too.
+ */
+function createCutShortTracker() {
+  let cutShortCount = 0;
+  let waiters: Array<{ readonly count: number; readonly resolve: () => void }> = [];
+
+  return {
+    watch(response: ServerResponse): void {
+      response.once("close", () => {
+        if (response.writableFinished) {
+          return;
+        }
+        cutShortCount += 1;
+        for (const waiter of waiters.filter((entry) => cutShortCount >= entry.count)) {
+          waiter.resolve();
+        }
+        waiters = waiters.filter((waiter) => cutShortCount < waiter.count);
+      });
+    },
+    count: () => cutShortCount,
+    waitFor(count: number): Promise<void> {
+      if (cutShortCount >= count) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        waiters.push({ count, resolve });
+      });
+    },
   };
 }
 
@@ -119,11 +180,15 @@ async function handleRequest(
   requests.push({ method, path, headers: request.headers, body });
 
   if (method !== "POST" || path !== COMPLETIONS_PATH) {
-    send(response, { kind: "respond", status: STATUS_NOT_FOUND, text: "mock gateway: no route" });
+    await send(response, {
+      kind: "respond",
+      status: STATUS_NOT_FOUND,
+      text: "mock gateway: no route",
+    });
     return;
   }
   if (request.headers.authorization !== `Bearer ${expectedApiKey}`) {
-    send(response, {
+    await send(response, {
       kind: "respond",
       status: STATUS_UNAUTHORIZED,
       text: "mock gateway: wrong bearer key",
@@ -133,14 +198,14 @@ async function handleRequest(
   const reply = remainingReplies.shift();
   if (reply === undefined) {
     // A test that sends more requests than it scripted should fail loudly, not hang.
-    send(response, {
+    await send(response, {
       kind: "respond",
       status: STATUS_NOT_IMPLEMENTED,
       text: "mock gateway: no reply scripted",
     });
     return;
   }
-  send(response, reply);
+  await send(response, resolveByMode(reply, body));
 }
 
 async function readText(request: IncomingMessage): Promise<string> {
@@ -160,9 +225,29 @@ function parseBody(text: string): unknown {
   }
 }
 
-function send(response: ServerResponse, reply: MockReply): void {
+/** Picks the half of a `by-mode` reply that matches the request, however deeply they nest. */
+function resolveByMode(reply: MockReply, body: unknown): MockReply {
+  if (reply.kind !== "by-mode") {
+    return reply;
+  }
+  return resolveByMode(asksForStream(body) ? reply.stream : reply.complete, body);
+}
+
+function asksForStream(body: unknown): boolean {
+  return (
+    typeof body === "object" && body !== null && (body as { stream?: unknown }).stream === true
+  );
+}
+
+async function send(response: ServerResponse, reply: MockReply): Promise<void> {
   switch (reply.kind) {
     case "stall":
+      return;
+    case "by-mode":
+      // resolveByMode ran first, so this cannot be reached with a by-mode reply.
+      throw new Error("Mock gateway: unresolved by-mode reply");
+    case "stream":
+      await playStream(response, reply.steps);
       return;
     case "reset-mid-body":
       response.writeHead(200, {
@@ -181,4 +266,52 @@ function send(response: ServerResponse, reply: MockReply): void {
       response.end(body);
     }
   }
+}
+
+/** Sends the headers at once, then runs the steps, and ends the answer unless a step says otherwise. */
+async function playStream(response: ServerResponse, steps: readonly StreamStep[]): Promise<void> {
+  response.writeHead(200, { "content-type": EVENT_STREAM_CONTENT_TYPE });
+  response.flushHeaders();
+
+  for (const step of steps) {
+    if (response.destroyed) {
+      return;
+    }
+    if ("write" in step) {
+      await writeFlushed(response, step.write);
+    } else if ("wait" in step) {
+      await delay(step.wait);
+    } else if ("stall" in step) {
+      await closed(response);
+      return;
+    } else {
+      response.destroy();
+      return;
+    }
+  }
+  response.end();
+}
+
+/** Resolves when the chunk left the process, so two writes are never merged into one segment. */
+function writeFlushed(response: ServerResponse, chunk: string | Uint8Array): Promise<void> {
+  return new Promise((resolve, reject) => {
+    response.write(chunk, (error) => {
+      if (error === null || error === undefined) {
+        resolve();
+        return;
+      }
+      reject(error);
+    });
+  });
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function closed(response: ServerResponse): Promise<void> {
+  if (response.destroyed) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => response.once("close", resolve));
 }

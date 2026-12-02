@@ -22,15 +22,28 @@ export interface IbmGatewayConfig {
   /** From `IBM_GATEWAY_MODEL`, for example `claude-sonnet-5-5`. */
   readonly model: string;
   /**
-   * From `IBM_GATEWAY_TIMEOUT_MS`: the total deadline of one attempt, including reading the body.
-   * This is what the conformance suite calls `requestTimeoutMs`. P1-05 decides whether streams
-   * use a time-to-first-byte or an idle limit instead.
+   * From `IBM_GATEWAY_TIMEOUT_MS`. For `generate` it is the total deadline of one attempt,
+   * including reading the body. For `stream` it is both the time to the first byte and the idle
+   * limit between chunks (a comment line counts as activity, and the limit is paused while the
+   * consumer holds an event). A stream is bounded by four limits: this idle limit, the total
+   * limit `maxStreamDurationMs`, the response byte cap, and the caller's abort. This is what the
+   * conformance suite calls `requestTimeoutMs`.
    */
   readonly timeoutMs: number;
+  /**
+   * Total duration of one stream attempt, from the request to the end. The idle limit alone would
+   * let a gateway that sends a keep-alive every `timeoutMs - 1` ms hold a stream open forever.
+   * Defaults to `DEFAULT_MAX_STREAM_DURATION_MS`. Streams only: `generate` already has a total
+   * deadline in `timeoutMs`.
+   */
+  readonly maxStreamDurationMs?: number;
   readonly retry: RetryPolicy;
 }
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
+
+/** Generous for a long answer, short enough that a keep-alive-only stream cannot linger. */
+export const DEFAULT_MAX_STREAM_DURATION_MS = 10 * 60 * 1000;
 
 export const DEFAULT_RETRY_POLICY: RetryPolicy = {
   maxRetries: 2,

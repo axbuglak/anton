@@ -1,7 +1,7 @@
 import type { ScenarioReply } from "../../../testing/scenarios.js";
 import { COST_HEADER_NAME } from "../response-mapper.js";
-import { loadFixture } from "./load-fixture.js";
-import type { MockReply } from "./mock-gateway-server.js";
+import { loadFixture, loadSseFixtureChunks } from "./load-fixture.js";
+import type { MockReply, StreamStep } from "./mock-gateway-server.js";
 
 const STATUS_UNAUTHORIZED = 401;
 const STATUS_TOO_MANY_REQUESTS = 429;
@@ -9,8 +9,29 @@ const STATUS_OK = 200;
 const STATUS_NOT_IMPLEMENTED = 501;
 const MS_PER_SECOND = 1000;
 
+/** How many `delta` chunks a streamed text is cut into, to exercise reassembly. */
+const STREAM_TEXT_CHUNKS = 3;
+const TRUNCATED_LINE_CHARS = 40;
+const SSE_EVENT_END = "\n\n";
+const SSE_DONE_EVENT = `data: [DONE]${SSE_EVENT_END}`;
+
 const textFixture = loadFixture("openai-text");
+const { startChunk, finishChunk } = streamFixtureChunks();
 const invalidKeyFixture = loadFixture("error-invalid-key");
+
+/** The first (text) and last (finish) chunk of the captured stream, the shapes every reply reuses. */
+function streamFixtureChunks(): {
+  startChunk: Record<string, unknown>;
+  finishChunk: Record<string, unknown>;
+} {
+  const chunks = loadSseFixtureChunks("openai-stream");
+  const startChunk = chunks[0];
+  const finishChunk = chunks[chunks.length - 1];
+  if (startChunk === undefined || finishChunk === undefined) {
+    throw new Error("Fixture openai-stream has no data chunks");
+  }
+  return { startChunk, finishChunk };
+}
 
 /** An object body of a fixture. Fixtures are sanitized copies of real gateway answers (P1-03). */
 function bodyOf(fixture: ReturnType<typeof loadFixture>): Record<string, unknown> {
@@ -19,11 +40,12 @@ function bodyOf(fixture: ReturnType<typeof loadFixture>): Record<string, unknown
 
 /**
  * Translates what a conformance scenario says the upstream answers into the IBM gateway's wire
- * reply (OpenAI chat-completions, ADR-0007).
+ * reply (OpenAI chat-completions, ADR-0007). A reply that a case runs in both modes is `by-mode`:
+ * the same scenario then answers a generate request with JSON and a stream request with SSE.
  *
- * Streaming, tool-call, structured-output and image replies are not served: the adapter reports
- * those capabilities as off until P1-05 (streaming) and P1-06 (tools, structured output, images),
- * so the suite skips their cases and never sends a request that needs these replies.
+ * Tool-call, structured-output and image replies are not served: the adapter reports those
+ * capabilities as off until P1-06, so the suite skips their cases and never sends a request that
+ * needs these replies.
  */
 export function wireReplyFor(reply: ScenarioReply): MockReply {
   switch (reply.kind) {
@@ -34,9 +56,10 @@ export function wireReplyFor(reply: ScenarioReply): MockReply {
     case "rate-limit":
       return rateLimitReply(reply.retryAfterMs, reply.upstreamBody);
     case "stall":
-      return { kind: "stall" };
+      // Generate never sees headers. A stream gets its headers and then goes quiet.
+      return { kind: "by-mode", complete: { kind: "stall" }, stream: streamOf([{ stall: true }]) };
     case "malformed":
-      return { kind: "respond", status: STATUS_OK, text: "{ this is not json" };
+      return malformedReply();
     // The factory builds every scenario before the suite decides to skip it, so this must not throw.
     case "tool-calls":
       return {
@@ -48,6 +71,14 @@ export function wireReplyFor(reply: ScenarioReply): MockReply {
 }
 
 function textReply(reply: Extract<ScenarioReply, { kind: "text" }>): MockReply {
+  return {
+    kind: "by-mode",
+    complete: completionReply(reply),
+    stream: streamOf(textStreamSteps(reply.text)),
+  };
+}
+
+function completionReply(reply: Extract<ScenarioReply, { kind: "text" }>): MockReply {
   const body = bodyOf(textFixture);
   const [choice] = body["choices"] as Array<{ message: Record<string, unknown> }>;
   const usage = body["usage"] as Record<string, unknown>;
@@ -69,6 +100,54 @@ function textReply(reply: Extract<ScenarioReply, { kind: "text" }>): MockReply {
       },
     },
   };
+}
+
+function streamOf(steps: readonly StreamStep[]): MockReply {
+  return { kind: "stream", steps };
+}
+
+/**
+ * Delta chunks, a finish chunk and `[DONE]`, shaped like the captured stream. No usage chunk: the
+ * real gateway sends none unless asked (ADR-0007).
+ */
+function textStreamSteps(text: string): StreamStep[] {
+  const deltaChunks = splitIntoParts(text, STREAM_TEXT_CHUNKS).map((part, index) =>
+    withDelta(startChunk, index === 0 ? { content: part, role: "assistant" } : { content: part }),
+  );
+  return [...deltaChunks, finishChunk].map(sseEvent).concat([{ write: SSE_DONE_EVENT }]);
+}
+
+/** One valid delta, then a data line that is cut off mid-JSON, then the end of the stream. */
+function malformedReply(): MockReply {
+  const cutLine = `data: ${JSON.stringify(finishChunk).slice(0, TRUNCATED_LINE_CHARS)}`;
+  return {
+    kind: "by-mode",
+    complete: { kind: "respond", status: STATUS_OK, text: "{ this is not json" },
+    stream: streamOf([
+      sseEvent(withDelta(startChunk, { content: "partial", role: "assistant" })),
+      { write: cutLine + SSE_EVENT_END },
+    ]),
+  };
+}
+
+function withDelta(chunk: Record<string, unknown>, delta: Record<string, unknown>) {
+  const [choice] = chunk["choices"] as Array<Record<string, unknown>>;
+  return { ...chunk, choices: [{ ...choice, delta }] };
+}
+
+function sseEvent(chunk: unknown): StreamStep {
+  return { write: `data: ${JSON.stringify(chunk)}${SSE_EVENT_END}` };
+}
+
+/** Cuts on code points, so a surrogate pair is never split. Never returns more than `count` parts. */
+function splitIntoParts(text: string, count: number): string[] {
+  const characters = Array.from(text);
+  const size = Math.max(1, Math.ceil(characters.length / count));
+  const parts: string[] = [];
+  for (let start = 0; start < characters.length; start += size) {
+    parts.push(characters.slice(start, start + size).join(""));
+  }
+  return parts;
 }
 
 function withoutCostHeader(headers: Readonly<Record<string, string>>): Record<string, string> {

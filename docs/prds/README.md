@@ -37,7 +37,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P1-02](phase-1-provider/P1-02-fake-provider-and-conformance-suite.md) | Fake provider and conformance suite | M |
 | [P1-03](phase-1-provider/P1-03-gateway-discovery.md) | IBM gateway discovery (done) | S |
 | [P1-04](phase-1-provider/P1-04-gateway-adapter-text-and-errors.md) | Gateway adapter: text and errors (done) | M |
-| [P1-05](phase-1-provider/P1-05-gateway-streaming-and-cancellation.md) | Gateway adapter: streaming and cancellation | M |
+| [P1-05](phase-1-provider/P1-05-gateway-streaming-and-cancellation.md) | Gateway adapter: streaming and cancellation (done) | M |
 | [P1-06](phase-1-provider/P1-06-gateway-tool-calling-and-usage.md) | Gateway adapter: tool calling and usage | M |
 | [P1-07](phase-1-provider/P1-07-provider-smoke-cli-and-live-tests.md) | Smoke CLI and opt-in live tests | S |
 

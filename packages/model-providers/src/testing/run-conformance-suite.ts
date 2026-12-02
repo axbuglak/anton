@@ -17,7 +17,9 @@ export function skipReason(
 }
 
 export type CaseOutcome =
-  { readonly status: "passed" } | { readonly status: "skipped"; readonly reason: string };
+  /** `skippedHalves` lists the parts of the case that did not apply, each with its reason. */
+  | { readonly status: "passed"; readonly skippedHalves: readonly string[] }
+  | { readonly status: "skipped"; readonly reason: string };
 
 function requireSentRequests(under: ProviderUnderTest, caseName: string): SentRequests {
   const { sentRequests } = under;
@@ -62,9 +64,18 @@ export async function runConformanceCase(
       return { status: "skipped", reason };
     }
     const sentRequests = requireSentRequests(under, conformanceCase.name);
-    await conformanceCase.verify(provider, capabilities, sentRequests);
+    const skippedHalves: string[] = [];
+    await conformanceCase.verify(
+      provider,
+      capabilities,
+      sentRequests,
+      (halfReason) => {
+        skippedHalves.push(halfReason);
+      },
+      { streamUsage: under.streamUsage ?? "required" },
+    );
     expectScenarioRequests(conformanceCase, sentRequests);
-    return { status: "passed" };
+    return { status: "passed", skippedHalves };
   } finally {
     await dispose?.();
   }
@@ -84,6 +95,11 @@ export function runProviderConformanceSuite(name: string, factory: ProviderFacto
         const outcome = await runConformanceCase(factory, conformanceCase);
         if (outcome.status === "skipped") {
           context.skip(outcome.reason);
+          return;
+        }
+        // A passed case that skipped a half must say so in the report, not look fully covered.
+        for (const halfReason of outcome.skippedHalves) {
+          await context.annotate(halfReason, "warning");
         }
       });
     }

@@ -53,6 +53,13 @@ export interface ConformanceScenario {
   readonly expectRequest?: (facts: RequestFacts, index: number) => void;
 }
 
+/**
+ * Whether a provider's streams must carry a usage event. "required" (the default) fails a stream
+ * that omits it, so usage cannot be dropped silently. "optional" is an explicit opt-in for an
+ * upstream that does not send stream usage at all. What a stream does report is checked either way.
+ */
+export type StreamUsagePolicy = "required" | "optional";
+
 /** A provider built for one scenario, plus the cleanup its test double needs (a mock server, say). */
 export interface ProviderUnderTest {
   readonly provider: ModelProvider;
@@ -62,6 +69,8 @@ export interface ProviderUnderTest {
    * before sending is not in the list. Optional, because a provider may not be able to observe it.
    */
   readonly sentRequests?: () => RequestFacts[];
+  /** Defaults to "required". */
+  readonly streamUsage?: StreamUsagePolicy;
 }
 
 /**

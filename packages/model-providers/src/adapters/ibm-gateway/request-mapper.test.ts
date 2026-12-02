@@ -36,6 +36,23 @@ describe("toChatCompletionRequest", () => {
     expect(toChatCompletionRequest(request, MODEL)).toEqual(fixtureBody);
   });
 
+  it("adds stream:true only when asked, and never stream_options", () => {
+    const request: ModelRequest = { messages: [userMessage("Hi")], limits: { maxOutputTokens: 7 } };
+
+    const streaming = toChatCompletionRequest(request, MODEL, { stream: true });
+    const plain = toChatCompletionRequest(request, MODEL, { stream: false });
+
+    expect(streaming).toEqual({
+      model: MODEL,
+      messages: [{ role: "user", content: "Hi" }],
+      max_tokens: 7,
+      stream: true,
+    });
+    expect(streaming).not.toHaveProperty("stream_options");
+    expect(plain).not.toHaveProperty("stream");
+    expect(toChatCompletionRequest(request, MODEL)).toEqual(plain);
+  });
+
   it("joins several text parts of one message", () => {
     const request: ModelRequest = {
       messages: [

@@ -12,6 +12,8 @@ export interface ChatCompletionRequest {
   readonly model: string;
   readonly messages: readonly WireMessage[];
   readonly max_tokens?: number;
+  /** Asks for a server-sent-events answer. Omitted, never `false`, for a plain completion. */
+  readonly stream?: true;
 }
 
 /**
@@ -30,9 +32,17 @@ const chatCompletionChoiceSchema = z.object({
   }),
 });
 
+/**
+ * Far above any real context window (1M tokens, ADR-0007) and far below 2^53, so a hostile or faulty
+ * gateway cannot push absurd counts into usage accounting and budgets.
+ */
+export const MAX_TOKEN_COUNT = 100_000_000;
+
+export const tokenCountSchema = z.number().int().nonnegative().max(MAX_TOKEN_COUNT);
+
 const chatCompletionUsageSchema = z.object({
-  prompt_tokens: z.number().int().nonnegative(),
-  completion_tokens: z.number().int().nonnegative(),
+  prompt_tokens: tokenCountSchema,
+  completion_tokens: tokenCountSchema,
 });
 
 export const chatCompletionResponseSchema = z.object({
