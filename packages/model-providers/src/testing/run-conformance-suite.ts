@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ModelCapabilities } from "../contracts/index.js";
-import { CONFORMANCE_CASES } from "./conformance-cases.js";
+import { CONFORMANCE_CASES, LIVE_EXCLUDED_CASES } from "./conformance-cases.js";
 import type { ConformanceCase, SentRequests } from "./conformance-cases.js";
-import type { ProviderFactory, ProviderUnderTest, RequestFacts } from "./scenarios.js";
+import type {
+  LiveContext,
+  LiveProviderEnvironment,
+  LiveVerify,
+  ProviderFactory,
+  ProviderUnderTest,
+  RequestFacts,
+} from "./scenarios.js";
 
 /** Why a case does not apply to a provider, or `undefined` when it must run. */
 export function skipReason(
@@ -100,6 +107,74 @@ export function runProviderConformanceSuite(name: string, factory: ProviderFacto
         // A passed case that skipped a half must say so in the report, not look fully covered.
         for (const halfReason of outcome.skippedHalves) {
           await context.annotate(halfReason, "warning");
+        }
+      });
+    }
+  });
+}
+
+/** Gives a live check what it needs besides the provider: capabilities, a report channel and keys. */
+export async function runLiveCheck(
+  check: LiveVerify,
+  environment: LiveProviderEnvironment,
+  annotate: LiveContext["annotate"],
+): Promise<void> {
+  const capabilities = await environment.provider.getCapabilities();
+  await check(environment.provider, {
+    capabilities,
+    annotate,
+    withApiKey: (apiKey) => environment.withApiKey(apiKey),
+  });
+}
+
+/**
+ * Runs the live check of a case against the real upstream, or reports why it does not apply. The
+ * environment decides which provider and which key the check uses, so the case stays free of
+ * configuration.
+ */
+export async function runLiveConformanceCase(
+  conformanceCase: ConformanceCase,
+  environment: LiveProviderEnvironment,
+  annotate: LiveContext["annotate"],
+): Promise<CaseOutcome> {
+  const { liveVerify } = conformanceCase;
+  if (liveVerify === undefined) {
+    return {
+      status: "skipped",
+      reason: LIVE_EXCLUDED_CASES.get(conformanceCase.name) ?? "no live check",
+    };
+  }
+  const reason = skipReason(conformanceCase, await environment.provider.getCapabilities());
+  if (reason !== undefined) {
+    return { status: "skipped", reason };
+  }
+  await runLiveCheck(liveVerify, environment, annotate);
+  return { status: "passed", skippedHalves: [] };
+}
+
+/**
+ * Registers the live half of the shared suite under `describe(name)`: every case with a
+ * `liveVerify` runs against the real upstream, and every excluded case is listed as skipped with
+ * its reason. Property assertions only, since a real answer cannot be scripted.
+ */
+export function runLiveConformanceSuite(name: string, environment: LiveProviderEnvironment): void {
+  describe(`live provider conformance: ${name}`, () => {
+    for (const conformanceCase of CONFORMANCE_CASES) {
+      if (conformanceCase.liveVerify === undefined) {
+        const reason = LIVE_EXCLUDED_CASES.get(conformanceCase.name) ?? "no live check";
+        it.skip(`${conformanceCase.name} (excluded: ${reason})`, () => undefined);
+        continue;
+      }
+      it(conformanceCase.name, async (context) => {
+        const outcome = await runLiveConformanceCase(
+          conformanceCase,
+          environment,
+          async (message, type) => {
+            await context.annotate(message, type);
+          },
+        );
+        if (outcome.status === "skipped") {
+          context.skip(outcome.reason);
         }
       });
     }

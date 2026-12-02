@@ -825,6 +825,7 @@ describe("IbmGatewayProvider constructor guard", () => {
     ["query", `https://gateway.test/?key=${CANARY}`],
     ["fragment", `https://gateway.test/#${CANARY}`],
     ["not a URL", `not a url ${CANARY}`],
+    ["plain http off loopback", `http://${CANARY}.gateway.test/`],
     ["a /v1 suffix", "https://gateway.test/v1"],
     ["a /v1/ suffix", "https://gateway.test/v1/"],
   ])("rejects a base URL with %s using a fixed message", (_name, baseUrl) => {
@@ -845,6 +846,13 @@ describe("IbmGatewayProvider constructor guard", () => {
       expect(() => new IbmGatewayProvider({ ...config, apiKey }, { http })).toThrow(
         IbmGatewayConfigError,
       );
+    },
+  );
+
+  it.each(["http://127.0.0.1:4000", "http://localhost:4000", "http://[::1]:4000"])(
+    "allows plain http on loopback (%s)",
+    (baseUrl) => {
+      expect(() => new IbmGatewayProvider({ ...config, baseUrl }, { http })).not.toThrow();
     },
   );
 

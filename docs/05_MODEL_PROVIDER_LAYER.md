@@ -114,7 +114,7 @@ Decisions and the full table of facts are in [ADR-0007](adr/0007-ibm-gateway-con
 
 ### 5.5.2 Adapter as built (P1-04)
 
-Decisions, the error table, the retry policy and the deferred items are in [ADR-0008](adr/0008-ibm-gateway-adapter-text-and-errors.md). Code lives in `packages/model-providers/src/adapters/ibm-gateway`, and the factory in `apps/server/src/providers`. The real gateway has not been called yet: everything is tested against a mock server that replays the P1-03 fixtures, and the first live call is the P1-07 smoke CLI.
+Decisions, the error table, the retry policy and the deferred items are in [ADR-0008](adr/0008-ibm-gateway-adapter-text-and-errors.md). Code lives in `packages/model-providers/src/adapters/ibm-gateway`, and the factory in `apps/server/src/providers`. The real gateway has not been called by the adapter: everything is tested against a mock server that replays the P1-03 fixtures. The tooling for the first live call exists since P1-07 (section 5.5.2.3) and waits for the user's run.
 
 - **Scope:** `generate()` for plain text (P1-04), `stream()` for plain text (P1-05, see below), and tool calls, parallel tool calls and structured output in both modes (P1-06, see 5.5.2.2).
 - **Structure:** `IbmGatewayProvider` composes pure mappers (request, response, error), an injected `HttpClient` (the real one is `createFetchHttpClient` on global `fetch`) and `withRetry`. `createModelProvider` in `apps/server` picks the adapter by `MODEL_PROVIDER` and returns no provider when it is unset.
@@ -157,8 +157,18 @@ Decisions, the obligations for the runtime and the open live checks are in [ADR-
 - **Streamed calls.** Fragments are accumulated by wire `index` and emitted as `tool-call-delta` events, which are unvalidated display data. The validated `tool-call-complete` events are buffered and released only at `[DONE]`, before `usage` and `done`. A second finish chunk, or content after the finish reason, is a `MalformedResponseError`. Act on a call only after `done` with finish reason `tool_calls`.
 - **Continuation.** A result is sent as `{role: "tool", tool_call_id, content}` and is never merged into system or user text. A failed tool (`isError`) is marked by the prefix `Error: ` in the text, because the wire has no error flag. The request is refused when a result answers no earlier call, answers a call twice, when a call id repeats in the history, or when a tool is defined twice. `tool_choice`, `parallel_tool_calls` and `stream_options` are never sent.
 - **Structured output.** `response_format` with `json_schema` (`name: "anton_response"`, `strict: true`). Verified live only on one flat `additionalProperties: false` schema, so a nested schema is an open check. The model's JSON is untrusted and must be validated by the runtime.
-- **Usage.** `generate` returns token counts and, when the gateway header `x-litellm-response-cost` is a plain decimal, a cost. Streams carry no usage chunk and `stream_options.include_usage` is not sent, so stream usage is absent in practice. The PRD line "usage in both modes" is therefore met as "on `generate`, and on streams only if the gateway emits it" (deliberate deviation, ADR-0010). A live probe of `include_usage` is a P1-07 follow-up.
+- **Usage.** `generate` returns token counts and, when the gateway header `x-litellm-response-cost` is a plain decimal, a cost. Streams carry no usage chunk and `stream_options.include_usage` is not sent, so stream usage is absent in practice. The PRD line "usage in both modes" is therefore met as "on `generate`, and on streams only if the gateway emits it" (deliberate deviation, ADR-0010). A live probe of `include_usage` is possible with the P1-07 extras and still waits for the user's run.
 - **Image input** stays false until an injected image resolver, size caps and a media-type allowlist exist (a later PRD).
+
+### 5.5.2.3 Smoke CLI and live checks as built (P1-07)
+
+Decisions are in [ADR-0011](adr/0011-provider-smoke-cli-and-live-tests.md). How to run everything safely, with a results table to fill in, is in [live-checks.md](live-checks.md). **Status: the tooling is built and tested against mocks and fakes. The real gateway has never been called by it, and the Phase 1 gate waits for the user's live run.**
+
+- **Smoke CLI.** `pnpm provider:ask [--stream] [--max-output-tokens <n>] "<prompt>"` lives in `apps/server/src/cli`. It reuses `loadConfig` and `createModelProvider`, sends one user message and forces retries to 0. The answer goes to stdout, everything else (provider, model, finish reason, latency, tokens, cost) to stderr. Exit codes: 0 success, 1 provider failure, 2 usage or configuration error, 130 cancelled (Ctrl-C).
+- **Live suite.** `ANTON_LIVE_TESTS=1 pnpm test:live` runs `*.live.test.ts` through `vitest.live.config.ts`. The default `pnpm test` excludes them, and `pnpm test:live` without the flag skips with a notice. Each shared conformance case that can run live carries a `liveVerify` that asserts properties of a real answer, and five cases are excluded with a reason (`LIVE_EXCLUDED_CASES`). Three live-only checks cover a nested strict schema, tool history with no declared tools, and a system message with a token cap.
+- **Budget.** At most 20 requests per run, 200 output tokens per request, no retries, timeouts capped at 60 s. The run prints counts only.
+- **Probe extras.** `node --env-file=.env infrastructure/scripts/probe-gateway.mjs --extras-only --model <id>` keeps raw samples of what the adapter would turn into an error: a streamed tool call, `include_usage`, and others.
+- **Dry run.** Default CI runs every live check against a scripted `FakeProvider`. That shows the assertions are not vacuous. It says nothing about the real gateway.
 
 ### 5.5.3 Original checklist
 

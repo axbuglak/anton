@@ -78,6 +78,10 @@ A gateway with its own protocol will answer none of the candidate paths. Then th
 2. I save sanitized samples as fixtures, write `docs/adr/0007-ibm-gateway-contract.md`, name the adapter family and fill in `docs/05_MODEL_PROVIDER_LAYER.md` section 5.5.
 3. P1-04 starts from that ADR. The shared conformance suite (ADR-0006) then runs against a mock built from the fixtures.
 
+## Extras and live checks (P1-07)
+
+`--extras` and `--extras-only` send a few more tiny requests that keep the raw wire samples the adapter hides (a streamed tool call, `stream_options.include_usage`, tool history without tools, a nested strict schema, a client-side abort). They are described, with the other live checks and a safe run order, in [live-checks.md](live-checks.md). The real gateway has not been called by that tooling yet.
+
 ## Maintenance notes
 
 - Code: `infrastructure/scripts/probe-gateway.mjs` (CLI) and `infrastructure/scripts/probe-gateway/` (modules and tests). It has no dependencies. The tests run with `pnpm test`, against a local mock gateway and a made-up key.

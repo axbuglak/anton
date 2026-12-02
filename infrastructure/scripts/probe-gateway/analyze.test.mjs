@@ -27,8 +27,19 @@ describe("assertSafeBaseUrl", () => {
     expect(assertSafeBaseUrl("http://localhost:8080/").hostname).toBe("localhost");
   });
 
-  it("rejects text that is not a URL", () => {
+  it("rejects text that is not a URL without echoing it", () => {
     expect(() => assertSafeBaseUrl("not a url")).toThrow(/not a valid URL/);
+    expect(() => assertSafeBaseUrl("secret-token-9 not a url")).not.toThrow(/secret-token-9/);
+  });
+
+  it.each([
+    "https://user:pw-canary-3@gateway.example.com/",
+    "https://pw-canary-3@gateway.example.com/",
+    "https://gateway.example.com/?key=pw-canary-3",
+    "https://gateway.example.com/#pw-canary-3",
+  ])("rejects credentials, a query or a fragment with a fixed message: %s", (value) => {
+    expect(() => assertSafeBaseUrl(value)).toThrow(/must not contain credentials/);
+    expect(() => assertSafeBaseUrl(value)).not.toThrow(/pw-canary-3/);
   });
 });
 

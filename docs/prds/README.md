@@ -18,6 +18,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 
 | PRD | Needs |
 |---|---|
+| P1-07 gate | A live run with a dedicated low-budget gateway key, following [live-checks.md](../live-checks.md). Phase 2 does not wait for it (it runs on the fake provider) |
 | P4-01 | Only the vault path. Folder policy is decided: read all except excluded folders, write only to `Anton/` |
 | P4-10 | A Brave Search API key. Provider is decided: Brave (not Google) |
 | P8-03 | Sample recordings. Languages are decided: German, English, Russian, Ukrainian |
@@ -39,7 +40,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P1-04](phase-1-provider/P1-04-gateway-adapter-text-and-errors.md) | Gateway adapter: text and errors (done) | M |
 | [P1-05](phase-1-provider/P1-05-gateway-streaming-and-cancellation.md) | Gateway adapter: streaming and cancellation (done) | M |
 | [P1-06](phase-1-provider/P1-06-gateway-tool-calling-and-usage.md) | Gateway adapter: tool calling and usage (done, mock only; stream usage and the live check move to P1-07) | M |
-| [P1-07](phase-1-provider/P1-07-provider-smoke-cli-and-live-tests.md) | Smoke CLI and opt-in live tests | S |
+| [P1-07](phase-1-provider/P1-07-provider-smoke-cli-and-live-tests.md) | Smoke CLI and opt-in live tests (tooling done; phase 1 gate pending the user's live run) | S |
 
 ## Phase 2 — Conversation backend and web chat
 | ID | Title | Size |

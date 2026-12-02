@@ -1,4 +1,15 @@
 ## 2026-12-02
+* **Relate** [2026-12-02T03:03:32Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `plan/prd-roadmap.md` (P1-07 tooling is done, the Phase 1 gate waits for the user's live run).
+* **Relate** [2026-12-02T03:03:31Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `requirements/testing-strategy.md` (Implements the opt-in real gateway test rule).
+* **Relate** [2026-12-02T03:03:31Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `facts/ibm-gateway.md` (Targets the unverified gateway facts, not run yet).
+* **Relate** [2026-12-02T03:03:31Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `decisions/provider-agnostic-models.md` (Adds a live half to the shared conformance suite).
+* **Relate** [2026-12-02T03:03:31Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `decisions/gateway-adapter-streaming.md` (Provides the tooling for the live streaming and abort checks that P1-05 left open).
+* **Relate** [2026-12-02T03:03:30Z]: Linked `decisions/provider-smoke-cli-and-live-tests.md` to `decisions/gateway-adapter-tool-calling.md` (Provides the tooling for the live checks that P1-06 left open).
+* **Update** [2026-12-02T03:03:20Z]: Updated concept `requirements/testing-strategy.md`. — P1-07: opt-in live test rules
+* **Update** [2026-12-02T03:03:20Z]: Updated concept `decisions/provider-agnostic-models.md`. — P1-07: live suite semantics (liveVerify, exclusions, dry run)
+* **Update** [2026-12-02T03:03:20Z]: Updated concept `facts/ibm-gateway.md`. — P1-07: live-check item list, where results will be recorded, still no real gateway call
+* **Update** [2026-12-02T03:03:20Z]: Updated concept `plan/prd-roadmap.md`. — P1-07 tooling done, Phase 1 gate pending the user's live run, next Phase 2 on the fake provider
+* **Creation** [2026-12-02T03:02:35Z]: Documented concept `decisions/provider-smoke-cli-and-live-tests.md` (Provider smoke CLI and opt-in live tests (P1-07)). — Record ADR-0011: P1-07 smoke CLI and opt-in live tests
 * **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `plan/prd-roadmap.md` (P1-06 is done, live checks move to P1-07).
 * **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `requirements/approval-integrity.md` (Rejects unrepresentable numbers so the executed arguments equal the hashed ones).
 * **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `architecture/tool-execution-pipeline.md` (Leaves the listed obligations to the runtime, policy and approval layers).

@@ -1,10 +1,10 @@
 import { performance } from "node:perf_hooks";
 import { TextDecoder } from "node:util";
 
-const MAX_BODY_BYTES = 256 * 1024;
+export const MAX_BODY_BYTES = 256 * 1024;
 
 /** A short, secret-free reason for a request that never produced a response. */
-function describeFailure(error, timeoutMs) {
+export function describeFailure(error, timeoutMs) {
   if (error?.name === "TimeoutError") {
     return `timed out after ${timeoutMs} ms`;
   }
@@ -12,7 +12,8 @@ function describeFailure(error, timeoutMs) {
   return String(error?.cause?.code ?? error?.name ?? "request failed");
 }
 
-async function readBody(response, startedAt) {
+/** Reads the body up to MAX_BODY_BYTES and cancels the rest, so a hostile body cannot fill memory. */
+export async function readBody(response, startedAt) {
   if (response.body === null) {
     return { text: "", truncated: false, firstChunkMs: undefined };
   }
