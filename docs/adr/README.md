@@ -19,3 +19,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0011](0011-provider-smoke-cli-and-live-tests.md)              | Provider smoke CLI and opt-in live tests                | Accepted | 2026-12-02 |
 | [0012](0012-sqlite-foundation.md)                              | SQLite foundation on node:sqlite                        | Accepted | 2026-12-02 |
 | [0013](0013-chat-repositories.md)                              | Chat repositories                                       | Accepted | 2026-12-02 |
+| [0014](0014-event-contract-and-sse-transport.md)               | Event contract and SSE transport                        | Accepted | 2026-12-02 |

@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: agent/mcp, at: "2026-12-02T04:43:34Z" }
+generated: { by: agent/mcp, at: "2026-12-02T05:47:45Z" }
 status: stable
 ---
 
@@ -23,7 +23,7 @@ The live run of the Phase 1 gate, following `docs/live-checks.md` (dedicated low
 ## Status
 Phase 0 (P0-01 to P0-04) is done. Phase 1 tooling is done through P1-07: contract, fake provider with conformance suite, gateway discovery, the gateway adapter for text and errors, streaming with cancellation, tool calling with structured output, and the `provider:ask` smoke CLI with the opt-in live tests (ADR-0011). Everything is verified against mocks and fakes only. The real gateway has NEVER been called by the adapter, the CLI or the live tests. The Phase 1 gate is PENDING the user's live run: a real Sonnet request, streaming, and the open live checks (echo tool round trip, streamed tool-call shape, tool history without declared tools, nested strict schema, `include_usage`, abort and upstream billing, auth failure). P1-06 deviation still stands: usage on streams is met only if the gateway emits it. Image input has no PRD yet.
 
-Phase 2 has started on the fake provider and does not wait for the gate. P2-01 (SQLite foundation, ADR-0012) is done: `packages/database` with `node:sqlite`, migrations, backups and `withTransaction`, wired into the server start. FTS5 on Linux is still unverified (P4-03). P2-02 (chat repositories, ADR-0013) is done: synchronous conversation and message repositories in `packages/domain` interfaces with SQLite and in-memory implementations, one contract suite for both. They are not wired into the server yet (P2-04). Next: P2-03 (event bus and SSE contract).
+Phase 2 has started on the fake provider and does not wait for the gate. P2-01 (SQLite foundation, ADR-0012) is done: `packages/database` with `node:sqlite`, migrations, backups and `withTransaction`, wired into the server start. FTS5 on Linux is still unverified (P4-03). P2-02 (chat repositories, ADR-0013) is done: synchronous conversation and message repositories in `packages/domain` interfaces with SQLite and in-memory implementations, one contract suite for both. They are not wired into the server yet (P2-04). P2-03 (event contract, in-memory bus and SSE transport, ADR-0014) is done: types and the bus port in `packages/domain`, schemas in `packages/shared`, bus and `streamRunEvents` in `apps/server`. There is no route and no `main.ts` wiring yet (P2-05). Next: P2-04 (send-message use case), which inherits the event obligations in the decision record.
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release
@@ -32,3 +32,4 @@ Phase 2 has started on the fake provider and does not wait for the gate. P2-01 (
 - [IBM gateway adapter: tool calling and structured output (P1-06)](../decisions/gateway-adapter-tool-calling.md): P1-06 is done and recorded here
 - [Provider smoke CLI and opt-in live tests (P1-07)](../decisions/provider-smoke-cli-and-live-tests.md): P1-07 tooling is done, the gate waits for the live run
 - [SQLite foundation on node:sqlite (P2-01)](../decisions/sqlite-foundation.md): P2-01 is done and recorded here
+- [Event contract and SSE transport (P2-03)](../decisions/event-contract-and-sse.md): P2-03 is done and recorded here; P2-04 inherits its obligations.

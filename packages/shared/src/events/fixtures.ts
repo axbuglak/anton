@@ -1,0 +1,47 @@
+import type { AntonEvent, AntonEventInput } from "@anton/domain";
+
+// Test-only builders. Not exported from the package.
+const ENVELOPE = {
+  version: 1,
+  runId: "run_01ABC",
+  conversationId: "conv_01ABC",
+  seq: 1,
+  timestamp: "2026-01-02T03:04:05.678Z",
+} as const;
+
+export const VALID_EVENTS: readonly AntonEvent[] = [
+  { ...ENVELOPE, type: "run.started", payload: { userMessageId: "msg_01ABC" } },
+  { ...ENVELOPE, type: "assistant.delta", payload: { messageId: "msg_01DEF", text: "Hel" } },
+  { ...ENVELOPE, type: "assistant.message", payload: { messageId: "msg_01DEF", text: "Hello" } },
+  {
+    ...ENVELOPE,
+    type: "run.completed",
+    payload: {
+      messageId: "msg_01DEF",
+      finishReason: "stop",
+      usage: { inputTokens: 3, outputTokens: 5, costUsd: 0.01 },
+    },
+  },
+  {
+    ...ENVELOPE,
+    type: "run.failed",
+    payload: {
+      messageId: null,
+      error: { code: "timeout", message: "Too slow.", retryable: true },
+    },
+  },
+  { ...ENVELOPE, type: "run.cancelled", payload: { messageId: "msg_01DEF" } },
+];
+
+export function withoutAssigned(event: AntonEvent): AntonEventInput {
+  const input: Record<string, unknown> = { ...event };
+  delete input["seq"];
+  delete input["timestamp"];
+  return input as AntonEventInput;
+}
+
+export function eventOfType(type: AntonEvent["type"]): AntonEvent {
+  const found = VALID_EVENTS.find((event) => event.type === type);
+  if (found === undefined) throw new Error(`no fixture for ${type}`);
+  return found;
+}

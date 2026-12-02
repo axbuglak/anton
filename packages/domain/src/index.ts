@@ -47,3 +47,28 @@ export {
   isWithinJsonBounds,
   serializeBounded,
 } from "./stored-message.js";
+export type {
+  AntonEvent,
+  AntonEventInput,
+  AntonEventType,
+  AssistantDeltaEvent,
+  AssistantMessageEvent,
+  RunCancelledEvent,
+  RunCompletedEvent,
+  RunError,
+  RunErrorCode,
+  RunFailedEvent,
+  RunStartedEvent,
+  RunUsage,
+  TerminalEventType,
+} from "./events.js";
+export type {
+  EventBus,
+  EventBusErrorCode,
+  EventListener,
+  EventStreamCloseReason,
+  SubscribeOptions,
+  SubscribeResult,
+  Subscription,
+} from "./event-bus.js";
+export { EventBusError } from "./event-bus.js";

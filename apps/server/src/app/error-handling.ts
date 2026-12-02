@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from "fastify";
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 export interface ErrorBody {
   readonly error: {
@@ -32,6 +32,26 @@ const NOT_FOUND_MESSAGE = "Route not found";
 
 function errorBody(code: string, message: string, requestId: string): ErrorBody {
   return { error: { code, message, requestId } };
+}
+
+/** Statuses that routes may answer with directly, instead of throwing. */
+export type DirectErrorStatus = 400 | 404 | 410 | 503;
+
+/** Fixed codes only, so a client can branch on them and no caller can invent one. */
+export type DirectErrorCode = "bad_request" | "run_not_found" | "replay_gap" | "sse_capacity";
+
+/**
+ * For errors a route detects before it hijacks the response. Same body as the error handler.
+ * Callers pass fixed message strings, never text taken from a request or a provider.
+ */
+export function sendErrorResponse(
+  reply: FastifyReply,
+  request: FastifyRequest,
+  status: DirectErrorStatus,
+  code: DirectErrorCode,
+  message: string,
+): FastifyReply {
+  return reply.status(status).send(errorBody(code, message, request.id));
 }
 
 function isClientError(statusCode: number): boolean {
