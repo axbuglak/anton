@@ -4,6 +4,7 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     { "path": "../../packages/shared/tsconfig.build.json" },
-    { "path": "../../packages/model-providers/tsconfig.build.json" }
+    { "path": "../../packages/model-providers/tsconfig.build.json" },
+    { "path": "../../packages/database/tsconfig.build.json" }
   ]
 }

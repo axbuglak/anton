@@ -1,0 +1,15 @@
+export { DatabaseError, MigrationError, safeCause, TransactionError } from "./errors.js";
+export type { DatabaseErrorCode, SafeCause } from "./errors.js";
+export { DEFAULT_BUSY_TIMEOUT_MS, openDatabase } from "./open-database.js";
+export type { OpenDatabaseOptions } from "./open-database.js";
+export type { SqliteDatabase } from "./sqlite-database.js";
+export { withTransaction } from "./with-transaction.js";
+export {
+  BACKUPS_DIRECTORY_NAME,
+  BACKUPS_TO_KEEP,
+  MAX_BACKUPS,
+} from "./migrations/backup-database.js";
+export { DEFAULT_MIGRATIONS_DIR, loadMigrations } from "./migrations/load-migrations.js";
+export type { Migration } from "./migrations/load-migrations.js";
+export { migrateDatabase } from "./migrations/migrate-database.js";
+export type { MigrateDatabaseOptions, MigrationResult } from "./migrations/migrate-database.js";

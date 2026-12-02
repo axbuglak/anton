@@ -1,7 +1,11 @@
 // Composition root: the only place that wires concrete implementations together.
+import { basename } from "node:path";
+import { DatabaseError } from "@anton/database";
 import { buildApp } from "./app/build-app.js";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
+import { createShutdownCloser } from "./database/create-shutdown-closer.js";
+import { startDatabase } from "./database/start-database.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
 import { createLogger, createPinoLogger } from "./logging/create-logger.js";
 import { createModelProvider } from "./providers/create-model-provider.js";
@@ -29,19 +33,40 @@ async function main(): Promise<void> {
     );
   }
 
-  const app = buildApp({
-    loggerInstance: createPinoLogger(loggerOptions),
-    version: readPackageVersion(),
-    now: () => Date.now(),
-  });
-  installShutdownHandlers({
-    server: app,
-    logger,
-    signals: process,
-    exit: (code) => process.exit(code),
-  });
+  // Nothing consumes the database yet (P2-02 adds repositories). Migrations run before listen,
+  // so a failure stops the server before it accepts a request.
+  const { database, result: migration } = startDatabase({ path: config.database.path });
+  logger.info(
+    {
+      databaseFile: basename(config.database.path),
+      appliedMigrations: migration.applied.map((applied) => applied.version),
+      backedUp: migration.backupPath !== undefined,
+      backupFile: migration.backupPath === undefined ? undefined : basename(migration.backupPath),
+    },
+    "database ready",
+  );
 
-  await app.listen({ host: config.server.host, port: config.server.port });
+  try {
+    const app = buildApp({
+      loggerInstance: createPinoLogger(loggerOptions),
+      version: readPackageVersion(),
+      now: () => Date.now(),
+    });
+    installShutdownHandlers({
+      server: createShutdownCloser(app, database),
+      logger,
+      signals: process,
+      exit: (code) => process.exit(code),
+    });
+
+    await app.listen({ host: config.server.host, port: config.server.port });
+  } catch (error) {
+    // Start-up failed after the database opened: release it so the SQLite file is not left locked.
+    if (database.isOpen) {
+      database.close();
+    }
+    throw error;
+  }
 }
 
 main().catch((error: unknown) => {
@@ -49,6 +74,11 @@ main().catch((error: unknown) => {
     // The message lists variable names and problems only, never values.
     console.error(error.message);
     process.exit(EXIT_CODE_INVALID_CONFIG);
+  }
+  if (error instanceof DatabaseError) {
+    // Database error messages are fixed text plus a migration version or name, never SQL or rows.
+    console.error(`Database startup failed (${error.code}): ${error.message}`);
+    process.exit(EXIT_CODE_STARTUP_FAILURE);
   }
   console.error("Failed to start the server:", error instanceof Error ? error.message : error);
   process.exit(EXIT_CODE_STARTUP_FAILURE);

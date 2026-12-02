@@ -42,5 +42,9 @@ export interface AppConfig {
   readonly logging: {
     readonly level: LogLevel;
   };
+  readonly database: {
+    /** Absolute file path, or ":memory:" (tests only). */
+    readonly path: string;
+  };
   readonly gateway: GatewayConfig;
 }

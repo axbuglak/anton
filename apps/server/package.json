@@ -9,6 +9,7 @@
     "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts"
   },
   "dependencies": {
+    "@anton/database": "workspace:*",
     "@anton/model-providers": "workspace:*",
     "fastify": "^5.12.8",
     "pino": "^10.4.0",
