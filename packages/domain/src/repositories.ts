@@ -1,0 +1,64 @@
+import type { Conversation, NewConversation } from "./conversation.js";
+import type { Page, PageRequest } from "./pagination.js";
+import type { Clock, IdGenerator } from "./ports.js";
+import type {
+  NewMessage,
+  StatusChange,
+  StatusTransitionResult,
+  StoredMessage,
+} from "./stored-message.js";
+
+// The interfaces are synchronous because SQLite access and `withTransaction`
+// are synchronous. An async signature would promise concurrency the store lacks.
+
+export interface ConversationRepository {
+  create(input: NewConversation): Conversation;
+  /** Includes archived conversations. */
+  get(id: string): Conversation | null;
+  /** Non-archived only, `updatedAt` DESC then `id` DESC. */
+  list(request: PageRequest): Page<Conversation>;
+  /** Throws `invalid_title` or `conversation_not_found`. Does not change `updatedAt`. */
+  rename(id: string, title: string): Conversation;
+  /** Idempotent: `true` keeps an existing `archivedAt`, `false` sets null. Does not change `updatedAt`. */
+  setArchived(id: string, archived: boolean): Conversation;
+}
+
+// `updatedAt` means last message activity: `append` raises it (never lowers it, even
+// if the clock moves backwards), while rename,
+// archive and `transitionStatus` do not, so the list order is not reshuffled by housekeeping.
+// Archived conversations can still be appended to here. Whether that is allowed
+// is a use-case decision, not a storage rule.
+export interface MessageRepository {
+  /**
+   * Assigns the next `sequence`. Throws, in this order, `invalid_status`,
+   * `conversation_not_found`, then `invalid_message` or `message_too_large`
+   * (message and metadata).
+   */
+  append(input: NewMessage): StoredMessage;
+  /** `sequence` ASC. Throws `conversation_not_found`. */
+  list(conversationId: string, request: PageRequest): Page<StoredMessage>;
+  /** The last `limit` messages, ascending. `limit` follows `resolvePageLimit` (1..MAX). */
+  listRecent(conversationId: string, limit: number): readonly StoredMessage[];
+  /**
+   * Throws, in this order, `invalid_status`, `message_not_found`,
+   * `invalid_status_transition`, (`stale` is returned here, not thrown),
+   * `role_changed`, then `invalid_message` or `message_too_large`.
+   * The message must belong to `conversationId`: another conversation's message
+   * and an unknown id are both `message_not_found`, so ids reveal nothing.
+   */
+  transitionStatus(
+    conversationId: string,
+    messageId: string,
+    change: StatusChange,
+  ): StatusTransitionResult;
+}
+
+export interface ChatRepositories {
+  readonly conversations: ConversationRepository;
+  readonly messages: MessageRepository;
+}
+
+export interface ChatRepositoryDeps {
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+}

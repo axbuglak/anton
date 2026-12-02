@@ -46,7 +46,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | ID | Title | Size |
 |---|---|---|
 | [P2-01](phase-2-chat/P2-01-database-foundation.md) | SQLite foundation and migrations (done) | M |
-| [P2-02](phase-2-chat/P2-02-conversation-and-message-repositories.md) | Conversation and message repositories | M |
+| [P2-02](phase-2-chat/P2-02-conversation-and-message-repositories.md) | Conversation and message repositories (done) | M |
 | [P2-03](phase-2-chat/P2-03-event-bus-and-sse-contract.md) | Event bus and SSE contract | M |
 | [P2-04](phase-2-chat/P2-04-send-message-use-case.md) | Send-message use case (no tools) | M |
 | [P2-05](phase-2-chat/P2-05-conversation-api.md) | Conversation HTTP API and cancel | M |

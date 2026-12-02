@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: agent/mcp, at: "2026-12-02T03:50:11Z" }
+generated: { by: agent/mcp, at: "2026-12-02T04:43:34Z" }
 status: stable
 ---
 
@@ -23,7 +23,7 @@ The live run of the Phase 1 gate, following `docs/live-checks.md` (dedicated low
 ## Status
 Phase 0 (P0-01 to P0-04) is done. Phase 1 tooling is done through P1-07: contract, fake provider with conformance suite, gateway discovery, the gateway adapter for text and errors, streaming with cancellation, tool calling with structured output, and the `provider:ask` smoke CLI with the opt-in live tests (ADR-0011). Everything is verified against mocks and fakes only. The real gateway has NEVER been called by the adapter, the CLI or the live tests. The Phase 1 gate is PENDING the user's live run: a real Sonnet request, streaming, and the open live checks (echo tool round trip, streamed tool-call shape, tool history without declared tools, nested strict schema, `include_usage`, abort and upstream billing, auth failure). P1-06 deviation still stands: usage on streams is met only if the gateway emits it. Image input has no PRD yet.
 
-Phase 2 has started on the fake provider and does not wait for the gate. P2-01 (SQLite foundation, ADR-0012) is done: `packages/database` with `node:sqlite`, migrations, backups and `withTransaction`, wired into the server start. FTS5 on Linux is still unverified (P4-03). Next: P2-02 (repositories).
+Phase 2 has started on the fake provider and does not wait for the gate. P2-01 (SQLite foundation, ADR-0012) is done: `packages/database` with `node:sqlite`, migrations, backups and `withTransaction`, wired into the server start. FTS5 on Linux is still unverified (P4-03). P2-02 (chat repositories, ADR-0013) is done: synchronous conversation and message repositories in `packages/domain` interfaces with SQLite and in-memory implementations, one contract suite for both. They are not wired into the server yet (P2-04). Next: P2-03 (event bus and SSE contract).
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release

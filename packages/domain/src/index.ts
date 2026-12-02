@@ -12,3 +12,38 @@ export type {
 } from "./messages.js";
 export { assistantMessage, systemMessage, toolResultMessage, userMessage } from "./messages.js";
 export type { Usage } from "./usage.js";
+export type { Conversation, NewConversation } from "./conversation.js";
+export { DEFAULT_CONVERSATION_TITLE, MAX_TITLE_LENGTH, normalizeTitle } from "./conversation.js";
+export type { Page, PageRequest } from "./pagination.js";
+export { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, resolvePageLimit } from "./pagination.js";
+export type { Clock, IdGenerator, IdPrefix } from "./ports.js";
+export type { RepositoryErrorCode } from "./repository-errors.js";
+export { CorruptRowError, RepositoryError } from "./repository-errors.js";
+export type {
+  ChatRepositories,
+  ChatRepositoryDeps,
+  ConversationRepository,
+  MessageRepository,
+} from "./repositories.js";
+export { createInMemoryChatRepositories } from "./testing/in-memory-chat-repositories.js";
+export type {
+  MessageStatus,
+  NewMessage,
+  StatusChange,
+  StatusTransitionResult,
+  StoredMessage,
+} from "./stored-message.js";
+export type { SerializedKind } from "./stored-message.js";
+export {
+  MAX_JSON_DEPTH,
+  MAX_MESSAGE_JSON_LENGTH,
+  MAX_METADATA_JSON_LENGTH,
+  MESSAGE_STATUSES,
+  assertAllowedTransition,
+  assertMessageStatus,
+  assertRoleUnchanged,
+  isAllowedTransition,
+  isMessageStatus,
+  isWithinJsonBounds,
+  serializeBounded,
+} from "./stored-message.js";

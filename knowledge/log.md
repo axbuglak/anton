@@ -1,4 +1,12 @@
 ## 2026-12-02
+* **Update** [2026-12-02T04:43:34Z]: Updated concept `decisions/sqlite-foundation.md`. — Mark P2-02 repository obligation done.
+* **Update** [2026-12-02T04:43:34Z]: Updated concept `plan/prd-roadmap.md`. — P2-02 done, next P2-03.
+* **Relate** [2026-12-02T04:43:33Z]: Linked `decisions/chat-repositories.md` to `requirements/testing-strategy.md` (One contract suite runs against the SQLite and in-memory implementations.).
+* **Relate** [2026-12-02T04:43:33Z]: Linked `decisions/chat-repositories.md` to `requirements/untrusted-content-handling.md` (Stored titles and message text are untrusted data and need framing before reaching the model or logs.).
+* **Relate** [2026-12-02T04:43:33Z]: Linked `decisions/chat-repositories.md` to `architecture/package-boundaries.md` (domain defines interfaces and ports, packages/database implements them and now depends on domain and zod.).
+* **Relate** [2026-12-02T04:43:33Z]: Linked `decisions/chat-repositories.md` to `plan/prd-roadmap.md` (P2-02 is done; later PRDs inherit the obligations listed here.).
+* **Relate** [2026-12-02T04:43:32Z]: Linked `decisions/chat-repositories.md` to `decisions/sqlite-foundation.md` (Builds on the schema, sequence column and withTransaction from ADR-0012.).
+* **Creation** [2026-12-02T04:43:13Z]: Documented concept `decisions/chat-repositories.md` (Chat repositories contract (P2-02)). — Record P2-02 chat repositories decision (ADR-0013).
 * **Update** [2026-12-02T03:50:12Z]: Updated concept `decisions/monorepo-tooling.md`. — Node floor raised to 24.15 and SQLite binding reason updated (P2-01)
 * **Update** [2026-12-02T03:50:12Z]: Updated concept `decisions/config-and-logging.md`. — Add ANTON_DATABASE_PATH (P2-01)
 * **Update** [2026-12-02T03:50:12Z]: Updated concept `decisions/sqlite-and-obsidian-storage.md`. — Point to the implemented SQLite foundation

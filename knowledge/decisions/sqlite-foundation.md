@@ -3,7 +3,7 @@ type: Decision
 title: "SQLite foundation on node:sqlite (P2-01)"
 description: "The database layer uses the built-in node:sqlite (Node >=24.15), forward-only checksummed SQL migrations with a pre-migration VACUUM INTO backup, a synchronous BEGIN IMMEDIATE withTransaction, and typed errors that never expose raw SQLite causes."
 tags: [sqlite, database, migrations, backup, p2-01, transactions, security]
-generated: { by: agent/mcp, at: "2026-12-02T03:49:46Z" }
+generated: { by: agent/mcp, at: "2026-12-02T04:43:34Z" }
 status: stable
 ---
 
@@ -20,7 +20,7 @@ Full record: docs/adr/0012-sqlite-foundation.md. Code: packages/database, wired 
 - Schema 0001: conversations and messages with prefixed-ULID GLOB checks, UTC ISO strftime checks, status set streaming/complete/failed/cancelled, `messages.sequence` with UNIQUE(conversation_id, sequence) added beyond spec 12.2, messages FK ON DELETE RESTRICT.
 
 ## Obligations for later PRDs
-- P2-02 repositories must use `withTransaction`, assign `sequence` inside it and rely on the CHECKs.
+- DONE (P2-02, ADR-0013): repositories use `withTransaction`, assign `sequence` inside the INSERT and rely on the CHECKs.
 - P4-03 must verify FTS5 on macOS and Linux (not proven by P2-01 tests) and revisit `trusted_schema`.
 - P10-01 Docker image must ship `packages/database/migrations/`, run non-root with a writable storage volume.
 - P10-02 owns real backup and restore (periodic, off-disk, restore procedure).
@@ -32,3 +32,4 @@ Full record: docs/adr/0012-sqlite-foundation.md. Code: packages/database, wired 
 - [PRD roadmap and open items](../plan/prd-roadmap.md): P2-01 is done; later PRDs inherit the obligations listed here.
 - [Config loading and log redaction](config-and-logging.md): Adds ANTON_DATABASE_PATH to the config and logs only file base names.
 - [Package boundaries and dependency rules](../architecture/package-boundaries.md): packages/database imports no workspace package; apps/server wires it.
+- [Chat repositories contract (P2-02)](chat-repositories.md): P2-02 repositories build on this schema and fulfil its repository obligation.
