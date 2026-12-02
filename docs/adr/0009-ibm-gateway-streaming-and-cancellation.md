@@ -123,6 +123,8 @@ No usage chunk was observed (ADR-0007), and `stream_options.include_usage` is **
 
 `streaming` is now **true**. `toolCalling`, `parallelToolCalls`, `structuredOutput` and `imageInput` stay **false** until P1-06 and later. A stream request that needs one of them is refused before anything is sent, and a stream chunk that carries tool calls is a `MalformedResponseError`.
 
+> **Amendment (P1-06, [ADR-0010](0010-ibm-gateway-tool-calling-and-structured-output.md)):** `toolCalling`, `parallelToolCalls` and `structuredOutput` are now true, and streamed tool calls are accumulated and released at `[DONE]`. `imageInput` stays false. The stream usage decision above is unchanged.
+
 ### Security decisions from review
 
 - **Validation messages are capped** (`describeIssuePaths`): at most 5 unique paths, array indices collapsed to `[]`, 200 characters in total. A hostile chunk can break the schema in very many places.

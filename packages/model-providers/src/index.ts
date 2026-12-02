@@ -17,6 +17,7 @@ export {
   IBM_GATEWAY_PROVIDER_ID,
   IbmGatewayConfigError,
   IbmGatewayProvider,
+  TOOL_ERROR_PREFIX,
   createFetchHttpClient,
   findBaseUrlProblem,
   isValidApiKey,

@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
-import { userMessage } from "@anton/domain";
+import { assistantMessage, toolResultMessage, userMessage } from "@anton/domain";
+import type { ToolCall } from "@anton/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AuthError,
@@ -497,5 +498,108 @@ describe("IbmGatewayProvider over HTTP: streaming", () => {
       expect(harness.events.length).toBeGreaterThan(0);
     }
     expect(terminalError(leakedEvents)).toBeInstanceOf(MalformedResponseError);
+  });
+});
+
+// --- tool calls ---------------------------------------------------------------------------------
+
+const SEARCH_TOOL = {
+  name: "obsidian.search",
+  description: "Search the vault",
+  inputSchema: { type: "object" },
+};
+const CLOCK_TOOL = { name: "clock.now", description: "Current time", inputSchema: {} };
+const TOOL_REQUEST: ModelRequest = { ...PING, tools: [SEARCH_TOOL, CLOCK_TOOL] };
+const SEARCH_CALL: ToolCall = { id: "call_1", name: "obsidian.search", arguments: { query: "a" } };
+const CLOCK_CALL: ToolCall = { id: "call_2", name: "clock.now", arguments: {} };
+/** `by-mode`: the mock answers generate with JSON and stream with a SYNTHETIC SSE (see its docs). */
+const toolCallsReply: MockReply = wireReplyFor({
+  kind: "tool-calls",
+  toolCalls: [SEARCH_CALL, CLOCK_CALL],
+  usage: { inputTokens: 30, outputTokens: 9 },
+});
+
+describe("IbmGatewayProvider over HTTP: tool calls", () => {
+  it("returns parallel tool calls with decoded names from a real response", async () => {
+    const harness = await start([toolCallsReply]);
+
+    const response = await harness.provider.generate(TOOL_REQUEST);
+
+    expect(response.finishReason).toBe("tool_calls");
+    expect(response.message).toEqual(assistantMessage("", [SEARCH_CALL, CLOCK_CALL]));
+    const sent = harness.gateway.requests[0]?.body as {
+      tools: Array<{ function: { name: string } }>;
+    };
+    expect(sent.tools.map((tool) => tool.function.name)).toEqual([
+      "obsidian__search",
+      "clock__now",
+    ]);
+  });
+
+  it("continues the round trip with the tool result on the next request", async () => {
+    const harness = await start([toolCallsReply, okReply]);
+    const first = await harness.provider.generate(TOOL_REQUEST);
+
+    await harness.provider.generate({
+      ...TOOL_REQUEST,
+      messages: [
+        ...TOOL_REQUEST.messages,
+        first.message,
+        toolResultMessage("call_1", "3 notes"),
+        toolResultMessage("call_2", "clock unavailable", true),
+      ],
+    });
+
+    const continuation = harness.gateway.requests[1]?.body as { messages: unknown[] };
+    expect(continuation.messages.slice(-2)).toEqual([
+      { role: "tool", tool_call_id: "call_1", content: "3 notes" },
+      { role: "tool", tool_call_id: "call_2", content: "Error: clock unavailable" },
+    ]);
+  });
+
+  it("streams parallel tool calls: deltas, completes, then one done with tool_calls", async () => {
+    const harness = await start([toolCallsReply]);
+    const events: ModelStreamEvent[] = [];
+
+    for await (const event of harness.provider.stream(TOOL_REQUEST)) {
+      events.push(event);
+    }
+
+    const completed = events.flatMap((event) =>
+      event.type === "tool-call-complete" ? [event.toolCall] : [],
+    );
+    expect(completed).toEqual([SEARCH_CALL, CLOCK_CALL]);
+    expect(events.some((event) => event.type === "tool-call-delta")).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "tool_calls" });
+    expect(terminalCount(events)).toBe(1);
+  });
+
+  it("ends a stream with invalid tool arguments in a MalformedResponseError event", async () => {
+    // Inline and SYNTHETIC: the standard OpenAI streamed tool-call shape, never captured live.
+    const chunk = (fragment: Record<string, unknown>): string =>
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [fragment] }, finish_reason: null }] })}${SSE_END}`;
+    const finishToolCalls = `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}${SSE_END}`;
+    const harness = await start([
+      streamReply(
+        {
+          write: chunk({
+            index: 0,
+            id: "call_1",
+            type: "function",
+            function: { name: "clock__now", arguments: "{broken" },
+          }),
+        },
+        { write: finishToolCalls },
+        { write: DONE_EVENT },
+      ),
+    ]);
+    const events: ModelStreamEvent[] = [];
+
+    for await (const event of harness.provider.stream(TOOL_REQUEST)) {
+      events.push(event);
+    }
+
+    expect(terminalError(events)).toBeInstanceOf(MalformedResponseError);
+    expect(terminalCount(events)).toBe(1);
   });
 });

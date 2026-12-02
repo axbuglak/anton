@@ -8,12 +8,28 @@ import { tokenCountSchema } from "./wire-schema.js";
  * `finish_reason` stays a plain string so the mapper can reject an unknown value with a specific
  * error. `choices` may be empty because a usage-only chunk carries none.
  */
+/**
+ * One fragment of a streamed tool call. Only the first fragment of an index must carry the id and
+ * the name, which the accumulator enforces, so every field is optional here. The shape is
+ * UNOBSERVED live (ADR-0007) and follows the OpenAI chat-completions convention.
+ */
+const streamToolCallFragmentSchema = z.object({
+  index: z.number().int().min(0),
+  id: z.string().nullish(),
+  type: z.string().nullish(),
+  function: z
+    .object({
+      name: z.string().nullish(),
+      arguments: z.string().nullish(),
+    })
+    .nullish(),
+});
+
 const streamChoiceSchema = z.object({
   finish_reason: z.string().nullish(),
   delta: z.object({
     content: z.string().nullish(),
-    // Tool calls arrive in P1-06. Until then any non-empty list is an error, so its shape is not parsed.
-    tool_calls: z.array(z.unknown()).nullish(),
+    tool_calls: z.array(streamToolCallFragmentSchema).nullish(),
   }),
 });
 
@@ -27,4 +43,5 @@ export const chatCompletionChunkSchema = z.object({
   usage: streamUsageSchema.nullish(),
 });
 
+export type StreamToolCallFragment = z.infer<typeof streamToolCallFragmentSchema>;
 export type ChatCompletionChunk = z.infer<typeof chatCompletionChunkSchema>;

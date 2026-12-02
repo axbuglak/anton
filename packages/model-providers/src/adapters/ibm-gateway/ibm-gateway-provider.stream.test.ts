@@ -1,9 +1,11 @@
 import { inspect } from "node:util";
 import { assistantMessage, userMessage } from "@anton/domain";
+import type { ToolCall } from "@anton/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AuthError,
   CancelledError,
+  InvalidRequestError,
   MalformedResponseError,
   RateLimitError,
   TimeoutError,
@@ -262,6 +264,16 @@ async function collectOnFakeClock(
   return pending;
 }
 
+async function firstNextFailure(provider: IbmGatewayProvider, request: ModelRequest) {
+  return provider
+    .stream(request)
+    .next()
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+}
+
 function terminalEvents(events: readonly ModelStreamEvent[]): ModelStreamEvent[] {
   return events.filter((event) => event.type === "done" || event.type === "error");
 }
@@ -382,13 +394,62 @@ describe("IbmGatewayProvider.stream: success", () => {
 });
 
 describe("IbmGatewayProvider.stream: refusals", () => {
-  it("refuses tool traffic when iteration starts, without sending", async () => {
+  const IMAGE_REQUEST: ModelRequest = {
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "image", reference: "img_1", mediaType: "image/png" }],
+      },
+    ],
+  };
+
+  it("refuses an image when iteration starts, without sending", async () => {
     const { provider, requests } = harness([okStream()]);
+
+    const failure = await firstNextFailure(provider, IMAGE_REQUEST);
+
+    expect(failure).toBeInstanceOf(UnsupportedCapabilityError);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("refuses colliding tool names at the first next(), without sending", async () => {
+    const { provider, requests } = harness([okStream()]);
+    const colliding: ModelRequest = {
+      ...PING,
+      tools: [
+        { name: "a__b", description: "one", inputSchema: {} },
+        { name: "a.b", description: "two", inputSchema: {} },
+      ],
+    };
+    const iterator = provider.stream(colliding);
+
+    // Creating the generator must not throw: a refusal surfaces at the first pull, as in the fake.
+    expect(requests).toHaveLength(0);
+    const failure = await iterator.next().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(InvalidRequestError);
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe("IbmGatewayProvider.stream: unserializable history", () => {
+  it("throws InvalidRequestError at the first pull and sends nothing", async () => {
+    const { provider, requests } = harness([okStream()]);
+    let nested: Record<string, unknown> = {};
+    for (let level = 0; level < 100_000; level += 1) {
+      nested = { a: nested };
+    }
     const request: ModelRequest = {
       messages: [
-        userMessage("hi"),
-        assistantMessage("", [{ id: "call_1", name: "clock.now", arguments: {} }]),
+        userMessage("go"),
+        assistantMessage("", [
+          { id: "call_1", name: "clock.now", arguments: nested as ToolCall["arguments"] },
+        ]),
       ],
+      tools: [{ name: "clock.now", description: "Time", inputSchema: {} }],
     };
 
     const failure = await provider
@@ -399,21 +460,207 @@ describe("IbmGatewayProvider.stream: refusals", () => {
         (error: unknown) => error,
       );
 
-    expect(failure).toBeInstanceOf(UnsupportedCapabilityError);
+    expect(failure).toBeInstanceOf(InvalidRequestError);
     expect(requests).toHaveLength(0);
   });
+});
 
-  it("refuses tool definitions the same way", async () => {
-    const { provider, requests } = harness([okStream()]);
-    const request: ModelRequest = {
-      ...PING,
-      tools: [{ name: "clock.now", description: "now", inputSchema: { type: "object" } }],
-    };
+describe("IbmGatewayProvider.stream: tool calls", () => {
+  const SEARCH_TOOL = { name: "obsidian.search", description: "Search", inputSchema: {} };
+  const CLOCK_TOOL = { name: "clock.now", description: "Time", inputSchema: {} };
+  const TOOL_REQUEST: ModelRequest = { ...PING, tools: [SEARCH_TOOL, CLOCK_TOOL] };
+  const ID_CANARY = "sk-call-id-canary-5555";
+  const NAME_CANARY = "sk_name_canary_6666";
+  const ARGS_CANARY = "sk-args-canary-7777";
 
-    await expect(provider.stream(request).next()).rejects.toBeInstanceOf(
-      UnsupportedCapabilityError,
+  const toolChunk = (fragment: Record<string, unknown>): string =>
+    sseData(
+      JSON.stringify({ choices: [{ delta: { tool_calls: [fragment] }, finish_reason: null }] }),
     );
-    expect(requests).toHaveLength(0);
+  const opening = (index: number, id: string, name: string): string =>
+    toolChunk({ index, id, type: "function", function: { name, arguments: "" } });
+  const fragmentOf = (index: number, text: string): string =>
+    toolChunk({ index, function: { arguments: text } });
+
+  async function collectTools(
+    provider: IbmGatewayProvider,
+    signal?: AbortSignal,
+  ): Promise<ModelStreamEvent[]> {
+    const events: ModelStreamEvent[] = [];
+    for await (const event of provider.stream(
+      TOOL_REQUEST,
+      signal === undefined ? {} : { signal },
+    )) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it("streams deltas, then completes the calls, then done with tool_calls", async () => {
+    const { provider } = harness([
+      okStream(
+        opening(0, "call_1", "obsidian__search"),
+        fragmentOf(0, '{"query":'),
+        fragmentOf(0, '"anton"}'),
+        finish("tool_calls"),
+        DONE,
+      ),
+    ]);
+
+    const events = await collectTools(provider);
+
+    expect(events).toEqual([
+      {
+        type: "tool-call-delta",
+        toolCallId: "call_1",
+        name: "obsidian.search",
+        argumentsDelta: '{"query":',
+      },
+      {
+        type: "tool-call-delta",
+        toolCallId: "call_1",
+        name: "obsidian.search",
+        argumentsDelta: '"anton"}',
+      },
+      {
+        type: "tool-call-complete",
+        toolCall: { id: "call_1", name: "obsidian.search", arguments: { query: "anton" } },
+      },
+      { type: "done", finishReason: "tool_calls" },
+    ]);
+    expect(terminalEvents(events)).toHaveLength(1);
+  });
+
+  it("completes parallel calls interleaved on the wire, in index order", async () => {
+    const { provider } = harness([
+      okStream(
+        opening(0, "call_1", "obsidian__search"),
+        opening(1, "call_2", "clock__now"),
+        fragmentOf(1, "{}"),
+        fragmentOf(0, '{"query":"a"}'),
+        finish("tool_calls"),
+        DONE,
+      ),
+    ]);
+
+    const events = await collectTools(provider);
+
+    const completed = events.flatMap((event) =>
+      event.type === "tool-call-complete" ? [event.toolCall] : [],
+    );
+    expect(completed).toEqual([
+      { id: "call_1", name: "obsidian.search", arguments: { query: "a" } },
+      { id: "call_2", name: "clock.now", arguments: {} },
+    ]);
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "tool_calls" });
+  });
+
+  it("sends the encoded tools and never tool_choice, parallel_tool_calls or stream_options", async () => {
+    const { provider, requests } = harness([okStream(delta("x"), finish(), DONE)]);
+
+    await collectTools(provider);
+
+    const body = JSON.parse(requests[0]?.body ?? "{}") as {
+      tools: Array<{ function: { name: string } }>;
+    };
+    expect(body.tools.map((tool) => tool.function.name)).toEqual([
+      "obsidian__search",
+      "clock__now",
+    ]);
+    for (const forbidden of ["tool_choice", "parallel_tool_calls", "stream_options"]) {
+      expect(requests[0]?.body).not.toContain(forbidden);
+    }
+  });
+
+  it("ends with a MalformedResponseError event on invalid arguments, and does not throw", async () => {
+    const { provider } = harness([
+      okStream(
+        opening(0, "call_1", "clock__now"),
+        fragmentOf(0, "{not json"),
+        finish("tool_calls"),
+        DONE,
+      ),
+    ]);
+
+    const events = await collectTools(provider);
+
+    expect(errorOf(events)).toBeInstanceOf(MalformedResponseError);
+    expect(terminalEvents(events)).toHaveLength(1);
+    expect(events.some((event) => event.type === "tool-call-complete")).toBe(false);
+  });
+
+  it("ends with CancelledError last when aborted in the middle of a tool call", async () => {
+    const controller = new AbortController();
+    let closed = false;
+    const { provider } = harness([
+      () =>
+        Promise.resolve(
+          streamResponse(
+            bodyOf(
+              [
+                opening(0, "call_1", "clock__now"),
+                fragmentOf(0, '{"a":'),
+                fragmentOf(0, "1}"),
+                finish("tool_calls"),
+                DONE,
+              ],
+              () => {
+                closed = true;
+              },
+            ),
+          ),
+        ),
+    ]);
+
+    const seen: ModelStreamEvent[] = [];
+    for await (const event of provider.stream(TOOL_REQUEST, { signal: controller.signal })) {
+      seen.push(event);
+      if (event.type === "tool-call-delta") {
+        controller.abort();
+      }
+    }
+
+    expect(errorOf(seen)).toBeInstanceOf(CancelledError);
+    expect(terminalEvents(seen)).toHaveLength(1);
+    expect(seen.some((event) => event.type === "tool-call-complete")).toBe(false);
+    expect(closed).toBe(true);
+  });
+
+  it("keeps canaries in tool ids, names and arguments out of errors, events and call events", async () => {
+    const leaky: ReadonlyArray<readonly string[]> = [
+      [
+        opening(0, ID_CANARY, NAME_CANARY),
+        fragmentOf(0, `{"k": ${ARGS_CANARY}`),
+        finish("tool_calls"),
+        DONE,
+      ],
+      [
+        opening(0, ID_CANARY, "clock__now"),
+        fragmentOf(0, `["${ARGS_CANARY}"]`),
+        finish("tool_calls"),
+        DONE,
+      ],
+      [
+        opening(0, ID_CANARY, "clock__now"),
+        fragmentOf(0, `{"k":"${ARGS_CANARY}"}`),
+        finish("stop"),
+        DONE,
+      ],
+    ];
+
+    for (const parts of leaky) {
+      const { provider, events: calls } = harness([okStream(...parts)]);
+
+      const events = await collectTools(provider);
+
+      expect(errorOf(events)).toBeInstanceOf(MalformedResponseError);
+      for (const exposed of [errorOf(events), calls]) {
+        const text = `${dump(exposed)}${JSON.stringify(exposed)}`;
+        for (const canary of [ID_CANARY, NAME_CANARY, ARGS_CANARY]) {
+          expect(text).not.toContain(canary);
+        }
+      }
+    }
   });
 });
 

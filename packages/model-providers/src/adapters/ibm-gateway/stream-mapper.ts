@@ -1,9 +1,16 @@
 import type { Usage } from "@anton/domain";
 import { MalformedResponseError } from "../../contracts/index.js";
-import type { FinishReason, ModelStreamEvent } from "../../contracts/index.js";
-import { TEXT_FINISH_REASONS, describeIssuePaths } from "./response-mapper.js";
+import type {
+  FinishReason,
+  ModelStreamEvent,
+  ToolCallCompleteEvent,
+} from "../../contracts/index.js";
+import { mapFinishReason } from "./finish-reason.js";
+import { describeIssuePaths } from "./response-mapper.js";
 import { chatCompletionChunkSchema } from "./stream-wire-schema.js";
 import type { ChatCompletionChunk } from "./stream-wire-schema.js";
+import { createToolCallAccumulator } from "./tool-call-accumulator.js";
+import type { ToolNameTable } from "./tool-name-mapper.js";
 
 const STREAM_END_MARKER = "[DONE]";
 
@@ -26,17 +33,24 @@ export interface StreamMapper {
  * The shape of an error chunk is UNOBSERVED (ADR-0007), so it is not special-cased: a chunk that
  * fails the schema is malformed, whatever it was meant to say.
  */
-export function createStreamMapper(): StreamMapper {
+export function createStreamMapper(table: ToolNameTable): StreamMapper {
+  const toolCalls = createToolCallAccumulator(table);
   let finishReason: FinishReason | undefined;
   let pendingUsage: Usage | undefined;
+  // Validated at the finish chunk but released only at [DONE]: a stream that fails before its end
+  // must never have exposed a complete call that a consumer could already have acted on.
+  let completedCalls: ToolCallCompleteEvent[] = [];
   let done = false;
 
   function complete(): ModelStreamEvent[] {
     if (finishReason === undefined) {
       throw new MalformedResponseError("Gateway stream ended without a finish reason");
     }
+    if (toolCalls.hasCalls) {
+      throw new MalformedResponseError("Gateway stream has tool calls after its finish reason");
+    }
     done = true;
-    const events: ModelStreamEvent[] = [];
+    const events: ModelStreamEvent[] = [...completedCalls];
     if (pendingUsage !== undefined) {
       events.push({ type: "usage", usage: pendingUsage });
     }
@@ -58,17 +72,43 @@ export function createStreamMapper(): StreamMapper {
     if (choice === undefined) {
       return [];
     }
-    if (choice.delta.tool_calls !== undefined && choice.delta.tool_calls !== null) {
-      if (choice.delta.tool_calls.length > 0) {
-        throw new MalformedResponseError("Gateway stream has tool calls that were not requested");
-      }
-    }
-    if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
-      finishReason = parseFinishReason(choice.finish_reason);
+    const hasFinishReason = choice.finish_reason !== undefined && choice.finish_reason !== null;
+    const text = choice.delta.content;
+    const fragments = choice.delta.tool_calls ?? [];
+    const hasText = text !== undefined && text !== null && text !== "";
+    const hasContent = hasText || fragments.length > 0;
+    // The first finish reason is final: a later one, or more content after it, would let a stream
+    // change what the consumer already believes about how the turn ended.
+    if (finishReason !== undefined && (hasFinishReason || hasContent)) {
+      throw new MalformedResponseError("Gateway stream continues after its finish reason");
     }
 
-    const text = choice.delta.content;
-    return text === undefined || text === null || text === "" ? [] : [{ type: "text-delta", text }];
+    const events: ModelStreamEvent[] = hasText ? [{ type: "text-delta", text }] : [];
+    events.push(...toolCalls.add(fragments));
+
+    if (hasFinishReason) {
+      finishReason = mapFinishReason(choice.finish_reason);
+      completedCalls = completeToolCalls(finishReason);
+    }
+    return events;
+  }
+
+  /** Tool calls are only valid with the `tool_calls` finish reason, and that reason needs a call. */
+  function completeToolCalls(reason: FinishReason): ToolCallCompleteEvent[] {
+    if (reason !== "tool_calls") {
+      if (toolCalls.hasCalls) {
+        throw new MalformedResponseError(
+          reason === "length"
+            ? "Gateway stream was cut off in the middle of tool calls"
+            : "Gateway stream has tool calls without the tool_calls finish reason",
+        );
+      }
+      return [];
+    }
+    if (!toolCalls.hasCalls) {
+      throw new MalformedResponseError("Gateway stream finished with tool_calls but has none");
+    }
+    return toolCalls.complete();
   }
 
   return {
@@ -107,12 +147,4 @@ function parseChunk(data: string): ChatCompletionChunk {
     );
   }
   return parsed.data;
-}
-
-function parseFinishReason(reason: string): FinishReason {
-  const finishReason = TEXT_FINISH_REASONS.get(reason);
-  if (finishReason === undefined) {
-    throw new MalformedResponseError("Gateway stream has an unsupported finish reason");
-  }
-  return finishReason;
 }

@@ -4,7 +4,6 @@ import {
   ProviderError,
   TimeoutError,
   UnavailableError,
-  UnsupportedCapabilityError,
   assertRequestSupported,
 } from "../../contracts/index.js";
 import type {
@@ -14,7 +13,6 @@ import type {
   ModelRequest,
   ModelResponse,
   ModelStreamEvent,
-  RequestMode,
 } from "../../contracts/index.js";
 import { DEFAULT_MAX_STREAM_DURATION_MS, assertValidGatewaySettings } from "./config.js";
 import type { IbmGatewayConfig } from "./config.js";
@@ -24,6 +22,7 @@ import type { HttpClient, HttpPostRequest, HttpPostResponse } from "./http-clien
 import { TIMEOUT_ERROR_NAME, createAttemptGuard } from "./idle-watchdog.js";
 import type { AttemptGuard } from "./idle-watchdog.js";
 import { toChatCompletionRequest } from "./request-mapper.js";
+import type { RequestMappingOptions } from "./request-mapper.js";
 import { COST_HEADER_NAME, fromChatCompletion } from "./response-mapper.js";
 import { withRetry } from "./retry.js";
 import type { RetryOptions, Sleep } from "./retry.js";
@@ -33,6 +32,8 @@ import {
   throwIfCancelled,
   toStreamError,
 } from "./stream-reader.js";
+import { createToolNameTable } from "./tool-name-mapper.js";
+import type { ToolNameTable } from "./tool-name-mapper.js";
 
 export const IBM_GATEWAY_PROVIDER_ID = "ibm-gateway";
 
@@ -41,15 +42,16 @@ export const IBM_GATEWAY_CONTEXT_LENGTH = 1_000_000;
 
 /**
  * ADR-0007 verified streaming, tools, parallel tools, structured output and image input on the
- * gateway. The adapter maps text, non-streaming (P1-04) and streaming (P1-05). The other flags turn
- * on in the PRD that maps them (tools in P1-06). Reporting them as true earlier would let a request
- * through that the adapter cannot send.
+ * gateway. The adapter maps text (P1-04), streaming (P1-05), and tool calls, parallel tool calls and
+ * structured output (P1-06, ADR-0010). `imageInput` stays false although the gateway accepts images:
+ * a canonical image part carries only a reference, and there is no resolver to turn it into bytes
+ * yet, so `assertRequestSupported` refuses images before anything is sent.
  */
 export const IBM_GATEWAY_CAPABILITIES: ModelCapabilities = {
   streaming: true,
-  toolCalling: false,
-  parallelToolCalls: false,
-  structuredOutput: false,
+  toolCalling: true,
+  parallelToolCalls: true,
+  structuredOutput: true,
   imageInput: false,
   audioInput: false,
   audioOutput: false,
@@ -92,8 +94,9 @@ export interface IbmGatewayDependencies {
 
 /**
  * `ModelProvider` for the IBM gateway on the OpenAI chat-completions protocol (ADR-0007).
- * Text only, with and without streaming. Pure mappers do the translation, `HttpClient` the I/O,
- * and `withRetry` the bounded retry, so this class only composes them and normalizes failures.
+ * Text, tool calls and structured output, with and without streaming. Pure mappers do the
+ * translation, `HttpClient` the I/O, and `withRetry` the bounded retry, so this class only composes
+ * them and normalizes failures.
  */
 export class IbmGatewayProvider implements ModelProvider {
   readonly id = IBM_GATEWAY_PROVIDER_ID;
@@ -114,18 +117,19 @@ export class IbmGatewayProvider implements ModelProvider {
   }
 
   async generate(request: ModelRequest, options: GenerateOptions = {}): Promise<ModelResponse> {
-    assertSupported(this.id, request, "generate");
+    assertRequestSupported(this.id, IBM_GATEWAY_CAPABILITIES, request, "generate");
     const { signal } = options;
     if (signal?.aborted === true) {
       throw new CancelledError("Request was cancelled before it was sent");
     }
 
-    const body = JSON.stringify(toChatCompletionRequest(request, this.#config.model));
+    const table = createToolNameTable(request);
+    const body = this.#encodeBody(request, table);
     let attempt = 0;
     return withRetry(
       () => {
         attempt += 1;
-        return this.#attempt(body, attempt, signal);
+        return this.#attempt(body, table, attempt, signal);
       },
       this.#config.retry,
       retryOptions(signal, this.#deps),
@@ -133,20 +137,23 @@ export class IbmGatewayProvider implements ModelProvider {
   }
 
   /**
-   * An async generator, so a refusal surfaces when iteration starts, as in the fake. After that it
+   * An async generator, so every refusal before sending (an unsupported capability, a bad tool name,
+   * a request that cannot be mapped) surfaces when iteration starts, as in the fake. After that it
    * never throws: it yields exactly one terminal event, `done` or `error`, then ends.
    */
   async *stream(
     request: ModelRequest,
     options: GenerateOptions = {},
   ): AsyncGenerator<ModelStreamEvent> {
-    assertSupported(this.id, request, "stream");
+    assertRequestSupported(this.id, IBM_GATEWAY_CAPABILITIES, request, "stream");
+    const table = createToolNameTable(request);
+    const body = this.#encodeBody(request, table, { stream: true });
     const { signal } = options;
     const call: StreamCall = { startedAt: performance.now(), attempt: 0, ended: false };
     // Manual iteration, not `for await`: a consumer `return()` at a yield must reach only `finally`.
     // With `for await`, closing the inner stream could throw (an aborted body) into the `catch` below
     // and yield an `error` after the consumer asked to stop.
-    const events = this.#streamEvents(request, signal, call);
+    const events = this.#streamEvents(body, table, signal, call);
     let terminalYielded = false;
     try {
       for (let next = await events.next(); next.done !== true; next = await events.next()) {
@@ -167,6 +174,14 @@ export class IbmGatewayProvider implements ModelProvider {
       await closeEvents(events, call);
       this.#endStream(call);
     }
+  }
+
+  #encodeBody(
+    request: ModelRequest,
+    table: ToolNameTable,
+    options?: RequestMappingOptions,
+  ): string {
+    return JSON.stringify(toChatCompletionRequest(request, this.#config.model, table, options));
   }
 
   /** Releases the attempt guard and reports a started stream once, whichever path ends it first. */
@@ -190,14 +205,12 @@ export class IbmGatewayProvider implements ModelProvider {
   }
 
   async *#streamEvents(
-    request: ModelRequest,
+    body: string,
+    table: ToolNameTable,
     signal: AbortSignal | undefined,
     call: StreamCall,
   ): AsyncGenerator<ModelStreamEvent> {
     throwIfCancelled(signal);
-    const body = JSON.stringify(
-      toChatCompletionRequest(request, this.#config.model, { stream: true }),
-    );
     // Retry covers only the open phase. Once the headers have arrived, text may already be on its
     // way to the caller, so a later failure is reported, never replayed.
     const opened = await withRetry(
@@ -210,7 +223,7 @@ export class IbmGatewayProvider implements ModelProvider {
       retryOptions(signal, this.#deps),
     );
     call.guard = opened.guard;
-    yield* readStreamEvents(opened.body, opened.guard, signal, () => {
+    yield* readStreamEvents(opened.body, opened.guard, signal, table, () => {
       call.cleanupFailed = true;
     });
   }
@@ -254,6 +267,7 @@ export class IbmGatewayProvider implements ModelProvider {
   /** One full try: HTTP call, status check and mapping. Always throws a `ProviderError`. */
   async #attempt(
     body: string,
+    table: ToolNameTable,
     attempt: number,
     callerSignal: AbortSignal | undefined,
   ): Promise<ModelResponse> {
@@ -263,7 +277,7 @@ export class IbmGatewayProvider implements ModelProvider {
     try {
       const response = await this.#post(body, callerSignal);
       status = response.status;
-      result = toModelResponse(response);
+      result = toModelResponse(response, table);
     } catch (error) {
       const providerError = toProviderError(error, callerSignal);
       this.#report({ attempt, status, startedAt, errorKind: providerError.kind });
@@ -361,26 +375,15 @@ function retryOptions(signal: AbortSignal | undefined, deps: IbmGatewayDependenc
   };
 }
 
-function assertSupported(providerId: string, request: ModelRequest, mode: RequestMode): void {
-  assertRequestSupported(providerId, IBM_GATEWAY_CAPABILITIES, request, mode);
-  if (carriesToolTraffic(request)) {
-    throw new UnsupportedCapabilityError(providerId, "toolCalling");
-  }
-}
-
-/** Tool results and assistant tool calls in the history need tool calling just as `tools` does. */
-function carriesToolTraffic(request: ModelRequest): boolean {
-  return request.messages.some(
-    (message) =>
-      message.role === "tool" || (message.role === "assistant" && message.toolCalls.length > 0),
-  );
-}
-
-function toModelResponse(response: HttpPostResponse): ModelResponse {
+function toModelResponse(response: HttpPostResponse, table: ToolNameTable): ModelResponse {
   if (response.status < 200 || response.status >= 300) {
     throw mapHttpFailure(response.status, response.headers);
   }
-  return fromChatCompletion(parseJson(response.text), response.headers.get(COST_HEADER_NAME));
+  return fromChatCompletion(
+    parseJson(response.text),
+    response.headers.get(COST_HEADER_NAME),
+    table,
+  );
 }
 
 function parseJson(text: string): unknown {

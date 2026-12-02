@@ -1,4 +1,16 @@
 ## 2026-12-02
+* **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `plan/prd-roadmap.md` (P1-06 is done, live checks move to P1-07).
+* **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `requirements/approval-integrity.md` (Rejects unrepresentable numbers so the executed arguments equal the hashed ones).
+* **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `architecture/tool-execution-pipeline.md` (Leaves the listed obligations to the runtime, policy and approval layers).
+* **Relate** [2026-12-02T01:21:40Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `facts/ibm-gateway.md` (Maps the observed tool and structured output formats, mock-verified only, streamed calls synthetic).
+* **Relate** [2026-12-02T01:21:39Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `decisions/provider-agnostic-models.md` (Extends the conformance suite to 14 cases and turns on tool and structured output capabilities).
+* **Relate** [2026-12-02T01:21:39Z]: Linked `decisions/gateway-adapter-tool-calling.md` to `decisions/gateway-adapter-streaming.md` (Builds on the P1-05 stream reader: adds streamed tool-call accumulation and release at [DONE]).
+* **Update** [2026-12-02T01:21:29Z]: Updated concept `plan/prd-roadmap.md`. — Status through P1-06, next P1-07
+* **Update** [2026-12-02T01:21:29Z]: Updated concept `facts/ibm-gateway.md`. — P1-06: tools and structured output now mapped, mock-verified only; streamed tool calls are synthetic
+* **Update** [2026-12-02T01:21:29Z]: Updated concept `decisions/provider-agnostic-models.md`. — P1-06: conformance case 14, capabilities, skipped list now only image input
+* **Update** [2026-12-02T01:21:29Z]: Updated concept `decisions/gateway-adapter-streaming.md`. — Note that P1-06 turned on tool calling and structured output, and that stream usage is unchanged
+* **Update** [2026-12-02T01:21:29Z]: Updated concept `architecture/tool-execution-pipeline.md`. — Add the obligations the P1-06 gateway adapter leaves to the runtime and policy layers
+* **Creation** [2026-12-02T01:20:42Z]: Documented concept `decisions/gateway-adapter-tool-calling.md` (IBM gateway adapter: tool calling and structured output (P1-06)). — Record ADR-0010 for P1-06 tool calling and structured output
 * **Relate** [2026-12-02T00:33:17Z]: Linked `plan/prd-roadmap.md` to `decisions/gateway-adapter-streaming.md` (P1-05 is done and recorded here, next is P1-06).
 * **Relate** [2026-12-02T00:33:17Z]: Linked `decisions/gateway-adapter-streaming.md` to `facts/ibm-gateway.md` (Maps the observed stream format (SSE, no usage chunk) and marks what is mock-verified only).
 * **Relate** [2026-12-02T00:33:17Z]: Linked `decisions/gateway-adapter-streaming.md` to `decisions/provider-agnostic-models.md` (Extends the conformance suite (streamUsage opt-in, timeout stream half, skipped-half reporting)).
