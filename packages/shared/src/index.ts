@@ -1,1 +1,19 @@
 export const SHARED_PACKAGE_NAME = "@anton/shared";
+
+export * from "./events/index.js";
+// Re-exported so web clients import the event types from one package.
+export type {
+  AntonEvent,
+  AntonEventInput,
+  AntonEventType,
+  AssistantDeltaEvent,
+  AssistantMessageEvent,
+  RunCancelledEvent,
+  RunCompletedEvent,
+  RunError,
+  RunErrorCode,
+  RunFailedEvent,
+  RunStartedEvent,
+  RunUsage,
+  TerminalEventType,
+} from "@anton/domain";

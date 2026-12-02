@@ -1,4 +1,13 @@
 ## 2026-12-02
+* **Relate** [2026-12-02T05:47:45Z]: Linked `plan/prd-roadmap.md` to `decisions/event-contract-and-sse.md` (P2-03 is done and recorded here; P2-04 inherits its obligations.).
+* **Update** [2026-12-02T05:47:44Z]: Updated concept `plan/prd-roadmap.md`. — P2-03 done, next P2-04
+* **Relate** [2026-12-02T05:47:31Z]: Linked `decisions/event-contract-and-sse.md` to `requirements/untrusted-content-handling.md` (Event text is untrusted: fixed run error messages, no payload logging, and model text stays inside the JSON data line.).
+* **Relate** [2026-12-02T05:47:31Z]: Linked `decisions/event-contract-and-sse.md` to `architecture/package-boundaries.md` (Event types and the EventBus port sit in domain so agent-runtime can import them; schemas in shared; bus and SSE in apps/server.).
+* **Relate** [2026-12-02T05:47:31Z]: Linked `decisions/event-contract-and-sse.md` to `plan/prd-roadmap.md` (P2-03 is done and recorded here; P2-04 and P2-05 inherit the obligations listed here.).
+* **Relate** [2026-12-02T05:47:31Z]: Linked `decisions/event-contract-and-sse.md` to `decisions/server-skeleton.md` (Adds sendErrorResponse to the error handling, and the SSE shutdown hook and request-id header follow the server skeleton conventions.).
+* **Relate** [2026-12-02T05:47:31Z]: Linked `decisions/event-contract-and-sse.md` to `decisions/sqlite-foundation.md` (A client that falls behind the in-memory buffer gets 410 and reloads the run from SQLite, the durable source of truth.).
+* **Relate** [2026-12-02T05:47:30Z]: Linked `decisions/event-contract-and-sse.md` to `decisions/chat-repositories.md` (Builds on the repositories: run events reference stored message IDs, and orphaned streaming rows need the same startup reconciliation.).
+* **Creation** [2026-12-02T05:47:22Z]: Documented concept `decisions/event-contract-and-sse.md` (Event contract and SSE transport (P2-03)). — P2-03 done: event contract, bus and SSE transport recorded (ADR-0014)
 * **Update** [2026-12-02T04:43:34Z]: Updated concept `decisions/sqlite-foundation.md`. — Mark P2-02 repository obligation done.
 * **Update** [2026-12-02T04:43:34Z]: Updated concept `plan/prd-roadmap.md`. — P2-02 done, next P2-03.
 * **Relate** [2026-12-02T04:43:33Z]: Linked `decisions/chat-repositories.md` to `requirements/testing-strategy.md` (One contract suite runs against the SQLite and in-memory implementations.).
