@@ -7,6 +7,8 @@ import { createRootOptions } from "./root-options.js";
 import "./styles/theme.css";
 import "./styles/base.css";
 import "./styles/shell.css";
+import "./styles/chat.css";
+import "./styles/markdown.css";
 
 const container = document.getElementById("root");
 if (container === null) {

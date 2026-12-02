@@ -1,0 +1,514 @@
+import { MAX_ASSISTANT_TEXT_LENGTH } from "@anton/shared";
+import type { AntonEvent } from "@anton/shared";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  TEST_ASSISTANT_MESSAGE_ID,
+  TEST_RUN_ID,
+  TEST_USER_MESSAGE_ID,
+  assistantMessage,
+  delta,
+  resetEventSeq,
+  runCancelled,
+  runCompleted,
+  runFailed,
+  runStarted,
+} from "../testing/events.js";
+import { chatReducer, initialChatState } from "./chat-reducer.js";
+import type { ChatAction, ChatError, ChatMessage, ChatState } from "./chat-types.js";
+
+const LOCAL_KEY = "local_1";
+
+function reduce(actions: readonly ChatAction[], start: ChatState = initialChatState): ChatState {
+  return actions.reduce(chatReducer, start);
+}
+
+function event(value: AntonEvent): ChatAction {
+  return { type: "streamEvent", event: value };
+}
+
+/** A send that the server accepted: the state every stream test starts from. */
+function acceptedState(text = "Hi"): ChatState {
+  return reduce([
+    { type: "sendStarted", localKey: LOCAL_KEY, text },
+    { type: "runAccepted", runId: TEST_RUN_ID },
+  ]);
+}
+
+function messageByKey(state: ChatState, key: string): ChatMessage | undefined {
+  return state.messages.find((message) => message.key === key);
+}
+
+beforeEach(() => {
+  resetEventSeq();
+});
+
+describe("send lifecycle", () => {
+  it("adds an optimistic user message and enters sending", () => {
+    const state = reduce([{ type: "sendStarted", localKey: LOCAL_KEY, text: "Hi" }]);
+
+    expect(state.run).toMatchObject({ status: "sending", lastSentText: "Hi", runId: null });
+    expect(state.messages).toEqual([
+      { key: LOCAL_KEY, id: null, role: "user", status: "sending", text: "Hi" },
+    ]);
+  });
+
+  it("shows streaming as soon as the run is accepted", () => {
+    const state = acceptedState();
+
+    expect(state.run).toMatchObject({ status: "streaming", runId: TEST_RUN_ID, lastSeq: 0 });
+    expect(state.messages[0]?.status).toBe("complete");
+  });
+
+  it("removes the optimistic message on rejection, shows the error and goes idle", () => {
+    const error: ChatError = { code: "network", message: "Offline", retryable: true };
+    const state = reduce([
+      { type: "sendStarted", localKey: LOCAL_KEY, text: "Hi" },
+      { type: "sendRejected", error },
+    ]);
+
+    expect(state.messages).toEqual([]);
+    expect(state.run).toMatchObject({ status: "idle", error, lastSentText: "Hi" });
+  });
+
+  it("keeps the key of the optimistic message when the server names it", () => {
+    const state = reduce([event(runStarted())], acceptedState());
+
+    expect(state.messages).toEqual([
+      { key: LOCAL_KEY, id: TEST_USER_MESSAGE_ID, role: "user", status: "complete", text: "Hi" },
+    ]);
+  });
+
+  it("clears the previous error when a new send starts", () => {
+    const failed = reduce([event(runStarted()), event(runFailed())], acceptedState());
+    const state = reduce([{ type: "sendStarted", localKey: "local_2", text: "Again" }], failed);
+
+    expect(state.run.error).toBeNull();
+    expect(state.run.status).toBe("sending");
+  });
+});
+
+describe("history", () => {
+  const loaded: ChatMessage[] = [
+    { key: "msg_1", id: "msg_1", role: "user", status: "complete", text: "Q" },
+    { key: "msg_2", id: "msg_2", role: "assistant", status: "complete", text: "A" },
+  ];
+
+  it("replaces the list, so a reload leaves no duplicates", () => {
+    const first = reduce([{ type: "historyLoaded", messages: loaded, trimmed: false }]);
+    const second = reduce([{ type: "historyLoaded", messages: loaded, trimmed: true }], first);
+
+    expect(second.messages).toEqual(loaded);
+    expect(second.historyTrimmed).toBe(true);
+  });
+
+  it("drops the local message, the run and the error but remembers the last text", () => {
+    const state = reduce(
+      [{ type: "historyLoaded", messages: loaded, trimmed: false }],
+      acceptedState("Hi"),
+    );
+
+    expect(state.run).toMatchObject({
+      status: "idle",
+      runId: null,
+      lastSeq: 0,
+      error: null,
+      lastSentText: "Hi",
+    });
+  });
+});
+
+describe("streaming", () => {
+  it("creates the assistant message on the first delta and appends the next", () => {
+    const state = reduce(
+      [event(runStarted()), event(delta("Hel")), event(delta("lo"))],
+      acceptedState(),
+    );
+
+    const assistant = messageByKey(state, TEST_ASSISTANT_MESSAGE_ID);
+    expect(assistant).toMatchObject({ role: "assistant", status: "streaming", text: "Hello" });
+    expect(state.run.assistantKey).toBe(TEST_ASSISTANT_MESSAGE_ID);
+  });
+
+  it("appends batched text after the first delta", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(delta("Hel")),
+        { type: "deltaFlushed", text: "lo wor" },
+        { type: "deltaFlushed", text: "ld" },
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("Hello world");
+  });
+
+  it("ignores batched text when no assistant message exists yet", () => {
+    const state = reduce([{ type: "deltaFlushed", text: "x" }], acceptedState());
+    expect(state.messages).toHaveLength(1);
+  });
+
+  it("caps the assistant text at the shared maximum", () => {
+    const big = "a".repeat(MAX_ASSISTANT_TEXT_LENGTH - 2);
+    const state = reduce(
+      [event(runStarted()), event(delta(big)), { type: "deltaFlushed", text: "bcdef" }],
+      acceptedState(),
+    );
+
+    const text = messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text ?? "";
+    expect(text).toHaveLength(MAX_ASSISTANT_TEXT_LENGTH);
+    expect(text.endsWith("abc")).toBe(true);
+  });
+
+  it("caps a first delta that is already too long", () => {
+    const state = reduce(
+      [event(runStarted()), event(delta("a".repeat(MAX_ASSISTANT_TEXT_LENGTH + 5)))],
+      acceptedState(),
+    );
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toHaveLength(
+      MAX_ASSISTANT_TEXT_LENGTH,
+    );
+  });
+});
+
+describe("capping at a code point", () => {
+  const EMOJI = "\u{1F600}";
+
+  it("does not split a surrogate pair at the cap in a streamed text", () => {
+    const filler = "a".repeat(MAX_ASSISTANT_TEXT_LENGTH - 1);
+    const state = reduce([event(runStarted()), event(delta(filler + EMOJI))], acceptedState());
+
+    const text = messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text ?? "";
+    expect(text).toBe(filler);
+  });
+
+  it("does not split a surrogate pair at the cap in flushed text", () => {
+    const filler = "a".repeat(MAX_ASSISTANT_TEXT_LENGTH - 2);
+    const state = reduce(
+      [event(runStarted()), event(delta("x")), { type: "deltaFlushed", text: filler + EMOJI }],
+      acceptedState(),
+    );
+
+    const text = messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text ?? "";
+    expect(text).toBe("x" + filler);
+  });
+
+  it("keeps an authoritative final text whole when it fits, emoji included", () => {
+    const fits = "a".repeat(MAX_ASSISTANT_TEXT_LENGTH - 2) + EMOJI;
+    const state = reduce([event(runStarted()), event(assistantMessage(fits))], acceptedState());
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe(fits);
+  });
+
+  it("cuts an authoritative final text safely when it exceeds the cap", () => {
+    const tooLong = "a".repeat(MAX_ASSISTANT_TEXT_LENGTH - 1) + EMOJI;
+    const state = reduce([event(runStarted()), event(assistantMessage(tooLong))], acceptedState());
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe(
+      "a".repeat(MAX_ASSISTANT_TEXT_LENGTH - 1),
+    );
+  });
+});
+
+describe("reconciling the final text", () => {
+  it.each([
+    ["a shorter streamed text", "Hel"],
+    ["a longer streamed text", "Hello there, and more that never made it"],
+    ["no streamed text", ""],
+  ])("the final message wins over %s", (_label, streamed) => {
+    const streamEvents = streamed === "" ? [] : [event(delta(streamed))];
+    const state = reduce(
+      [
+        event(runStarted()),
+        ...streamEvents,
+        event(assistantMessage("Hello")),
+        event(runCompleted()),
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+      status: "complete",
+      text: "Hello",
+    });
+    expect(state.messages.filter((message) => message.role === "assistant")).toHaveLength(1);
+  });
+
+  it("completes the run and clears stopping and reconnecting", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        { type: "stopRequested" },
+        { type: "reconnecting", value: true },
+        event(assistantMessage()),
+        event(runCompleted()),
+      ],
+      acceptedState(),
+    );
+
+    expect(state.run).toMatchObject({
+      status: "completed",
+      isStopping: false,
+      isReconnecting: false,
+    });
+  });
+});
+
+describe("terminal failures", () => {
+  it("marks the assistant message failed and keeps its partial text", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(delta("Par")),
+        event(runFailed({ error: { code: "timeout", message: "x", retryable: true } })),
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+      status: "failed",
+      text: "Par",
+    });
+    expect(state.run.status).toBe("failed");
+    expect(state.run.error).toEqual({
+      code: "timeout",
+      message: "The model service took too long to answer.",
+      retryable: true,
+    });
+  });
+
+  it("never shows the message text of the payload", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(
+          runFailed({
+            error: { code: "internal", message: "<script>alert(1)</script>", retryable: false },
+          }),
+        ),
+      ],
+      acceptedState(),
+    );
+
+    expect(JSON.stringify(state)).not.toContain("<script>");
+    expect(state.run.error?.message).toBe("Something went wrong while answering.");
+    expect(state.run.error?.retryable).toBe(false);
+  });
+
+  it("handles a failure with no assistant message", () => {
+    const state = reduce(
+      [event(runStarted()), event(runFailed({ messageId: null }))],
+      acceptedState(),
+    );
+
+    expect(state.messages).toHaveLength(1);
+    expect(state.run.status).toBe("failed");
+  });
+
+  it("handles a failure naming a message that is not in the list", () => {
+    const state = reduce([event(runStarted()), event(runFailed())], acceptedState());
+    expect(state.messages).toHaveLength(1);
+    expect(state.run.status).toBe("failed");
+  });
+});
+
+describe("cancel", () => {
+  it("marks stopping, then cancelled with the partial text kept", () => {
+    const stopping = reduce(
+      [event(runStarted()), event(delta("Par")), { type: "stopRequested" }],
+      acceptedState(),
+    );
+    expect(stopping.run).toMatchObject({ isStopping: true, status: "streaming" });
+
+    const state = reduce([event(runCancelled())], stopping);
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+      status: "cancelled",
+      text: "Par",
+    });
+    expect(state.run).toMatchObject({ status: "cancelled", isStopping: false });
+  });
+
+  it("handles a cancel before any assistant message", () => {
+    const state = reduce([event(runCancelled({ messageId: null }))], acceptedState());
+    expect(state.run.status).toBe("cancelled");
+    expect(state.messages).toHaveLength(1);
+  });
+
+  it("stopFailed ends stopping and shows the error while the run goes on", () => {
+    const error: ChatError = { code: "unknown", message: "Could not stop.", retryable: false };
+    const state = reduce(
+      [{ type: "stopRequested" }, { type: "stopFailed", error }],
+      acceptedState(),
+    );
+
+    expect(state.run).toMatchObject({ isStopping: false, status: "streaming", error });
+  });
+});
+
+describe("event guards", () => {
+  it("ignores an event with a seq already applied", () => {
+    const first = delta("a", { seq: 1 });
+    const state = reduce(
+      [event(first), event(first), event(delta("b", { seq: 1 }))],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("a");
+    expect(state.run.lastSeq).toBe(1);
+  });
+
+  it("ignores an event with a lower seq", () => {
+    const state = reduce(
+      [event(delta("a", { seq: 5 })), event(delta("b", { seq: 3 }))],
+      acceptedState(),
+    );
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("a");
+  });
+
+  it("ignores events of another run", () => {
+    const state = reduce([event(delta("x", { runId: "run_OTHER" }))], acceptedState());
+
+    expect(state.messages).toHaveLength(1);
+    expect(state.run.lastSeq).toBe(0);
+  });
+
+  it("ignores events when no run is attached", () => {
+    const state = reduce([event(delta("x"))]);
+    expect(state.messages).toEqual([]);
+  });
+
+  it("tracks the last applied seq as a guard against applying an event twice", () => {
+    const state = reduce(
+      [event(runStarted()), event(delta("a")), event(delta("b"))],
+      acceptedState(),
+    );
+    expect(state.run.lastSeq).toBe(3);
+  });
+});
+
+describe("reattach", () => {
+  const partial: ChatMessage = {
+    key: TEST_ASSISTANT_MESSAGE_ID,
+    id: TEST_ASSISTANT_MESSAGE_ID,
+    role: "assistant",
+    status: "streaming",
+    text: "Hel",
+  };
+
+  it("does not double the text when the replay re-delivers it", () => {
+    const loaded = reduce([{ type: "historyLoaded", messages: [partial], trimmed: false }]);
+    const state = reduce(
+      [
+        { type: "runAccepted", runId: TEST_RUN_ID },
+        event(runStarted()),
+        event(delta("Hel")),
+        event(delta("lo")),
+      ],
+      loaded,
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("Hello");
+    expect(state.messages).toHaveLength(1);
+  });
+});
+
+describe("reattach to a run that ended before the replay", () => {
+  const persisted = (status: ChatMessage["status"], text: string): ChatMessage => ({
+    key: TEST_ASSISTANT_MESSAGE_ID,
+    id: TEST_ASSISTANT_MESSAGE_ID,
+    role: "assistant",
+    status,
+    text,
+  });
+  const userRow: ChatMessage = {
+    key: TEST_USER_MESSAGE_ID,
+    id: TEST_USER_MESSAGE_ID,
+    role: "user",
+    status: "complete",
+    text: "Q",
+  };
+
+  it.each(["failed", "cancelled", "complete"] as const)(
+    "does not double the text of a %s row when the replay re-delivers it",
+    (status) => {
+      const loaded = reduce([
+        { type: "historyLoaded", messages: [userRow, persisted(status, "Par")], trimmed: false },
+      ]);
+      const state = reduce(
+        [
+          { type: "runAccepted", runId: TEST_RUN_ID },
+          event(runStarted()),
+          event(delta("Par")),
+          event(delta("tial")),
+        ],
+        loaded,
+      );
+
+      expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+        status: "streaming",
+        text: "Partial",
+      });
+      expect(state.messages).toHaveLength(2);
+    },
+  );
+
+  it("leaves assistant rows of earlier turns alone", () => {
+    const earlier: ChatMessage = {
+      key: "msg_OLD",
+      id: "msg_OLD",
+      role: "assistant",
+      status: "complete",
+      text: "Old answer",
+    };
+    const olderUser: ChatMessage = { ...userRow, key: "msg_U0", id: "msg_U0", text: "Q0" };
+    const loaded = reduce([
+      {
+        type: "historyLoaded",
+        messages: [olderUser, earlier, userRow, persisted("failed", "Par")],
+        trimmed: false,
+      },
+    ]);
+
+    const state = reduce([{ type: "runAccepted", runId: TEST_RUN_ID }], loaded);
+
+    expect(messageByKey(state, "msg_OLD")?.text).toBe("Old answer");
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("");
+  });
+});
+
+describe("notices", () => {
+  it("shows an error without changing the run status", () => {
+    const error: ChatError = { code: "conversation_busy", message: "Busy", retryable: false };
+    const state = reduce([{ type: "noticeShown", error }], initialChatState);
+
+    expect(state.run).toMatchObject({ status: "idle", error });
+  });
+});
+
+describe("connection state", () => {
+  it("toggles reconnecting", () => {
+    const on = reduce([{ type: "reconnecting", value: true }], acceptedState());
+    expect(on.run.isReconnecting).toBe(true);
+    expect(reduce([{ type: "reconnecting", value: false }], on).run.isReconnecting).toBe(false);
+  });
+
+  it("streamLost fails the run, settles live messages and drops unsent ones", () => {
+    const error: ChatError = { code: "connection_lost", message: "Lost", retryable: true };
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(delta("Par")),
+        { type: "reconnecting", value: true },
+        { type: "streamLost", error },
+      ],
+      acceptedState(),
+    );
+
+    expect(state.run).toMatchObject({ status: "failed", isReconnecting: false, error });
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.status).toBe("failed");
+  });
+
+  it("reset returns to the initial state", () => {
+    expect(reduce([{ type: "reset" }], acceptedState())).toEqual(initialChatState);
+  });
+});

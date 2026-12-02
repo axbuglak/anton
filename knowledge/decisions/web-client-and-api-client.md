@@ -3,7 +3,7 @@ type: Decision
 title: Web client scaffold and typed API client (P2-06)
 description: "React and Vite shell in apps/web plus a framework-agnostic packages/api-client with strict response parsing and SSE over fetch (not EventSource) with Last-Event-ID reconnect; production serving, CSP and security headers are deferred to P10-01."
 tags: [web, api-client, sse, vite, react, p2-06, security, csp]
-generated: { by: agent/mcp, at: "2026-12-02T18:55:12Z" }
+generated: { by: agent/mcp, at: "2026-12-02T21:14:08Z" }
 status: stable
 ---
 
@@ -29,7 +29,7 @@ Full record: docs/adr/0017-web-client-and-api-client.md. Reference: docs/10_INTE
 - The built UI is NOT served: pnpm start has no UI. Production serving, CSP and headers are P10-01. vite preview (port 4173) is not in the server's origin allowlist.
 
 ## Dependencies (exact pins, MIT, no install scripts, no allowBuilds change)
-react and react-dom 19.3.1, vite 8.3.8, @vitejs/plugin-react 6.3.0, @types/react and @types/react-dom 19.3.0 (apps/web); jsdom 31.0.1, @testing-library/react 16.3.3, @testing-library/dom 10.4.2, eslint-plugin-react-hooks 7.1.1 (root dev). Rejected: TanStack Query (revisit in P2-08), router (P2-08), user-event and jest-dom (P2-07), eslint-plugin-react and jsx-a11y (ESLint 9 peer cap), zod in web, @fastify/static, EventSource, happy-dom, pnpm minimumReleaseAge (rejects 13 locked packages).
+react and react-dom 19.3.1, vite 8.3.8, @vitejs/plugin-react 6.3.0, @types/react and @types/react-dom 19.3.0 (apps/web); jsdom 31.0.1, @testing-library/react 16.3.3, @testing-library/dom 10.4.2, eslint-plugin-react-hooks 7.1.1 (root dev). Rejected: TanStack Query (revisit in P2-08), router (P2-08), user-event and jest-dom (deferred to P2-07, which then did not add them: fireEvent suffices), eslint-plugin-react and jsx-a11y (ESLint 9 peer cap), zod in web, @fastify/static, EventSource, happy-dom, pnpm minimumReleaseAge (rejects 13 locked packages).
 
 ## Known limitations and risks
 - React Native fetch has no streaming body: mobile needs a polyfill (P9).
@@ -39,7 +39,7 @@ react and react-dom 19.3.1, vite 8.3.8, @vitejs/plugin-react 6.3.0, @types/react
 - Security review: no critical or high findings. Fixed: dev-server fs scope, type-check output in dist.
 
 ## Obligations for later PRDs
-- P2-07: handle ReplayGapError by reloading messages, reattach through activeRunId, add user-event and jest-dom, sanitizing Markdown renderer, useRun hook.
+- P2-07: done in decisions/chat-ui-and-markdown-rendering (ReplayGapError and run_not_found handled by reload and replay, reattach through activeRunId, useRun hook, sanitizing renderer). user-event and jest-dom were not added.
 - P2-08: router and the list-caching decision (query library or plain hooks), failed and cancelled messages from status.
 - P10-01: serve only index.html and assets/ from apps/web/dist; send CSP default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none', plus X-Content-Type-Options nosniff and Referrer-Policy no-referrer, in production only; same-origin UI or allowlisted prod origin. frame-ancestors matters before Phase 5 approval buttons.
 - P5-06: auth header goes into the shared request path of the client.
@@ -50,3 +50,4 @@ react and react-dom 19.3.1, vite 8.3.8, @vitejs/plugin-react 6.3.0, @types/react
 - [Package boundaries and dependency rules](../architecture/package-boundaries.md): Adds apps/web and packages/api-client under the client rule: api-client and shared only, no credentials, no orchestration.
 - [Monorepo tooling choices](monorepo-tooling.md): Adds Vitest projects, web scripts and React lint rules to the tooling.
 - [Untrusted content handling](../requirements/untrusted-content-handling.md): Server responses and model output are untrusted in the client: strict parsing, no raw HTML, CSP required before serving.
+- [Chat UI, run state and Markdown rendering (P2-07)](chat-ui-and-markdown-rendering.md): Builds the chat UI on this client and fulfils the P2-07 obligations recorded here.

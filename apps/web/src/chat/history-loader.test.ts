@@ -1,0 +1,223 @@
+import type { ListOptions } from "@anton/api-client";
+import type { MessageDto, Page } from "@anton/shared";
+import { describe, expect, it, vi } from "vitest";
+import { messageDto } from "../testing/chat-fixtures.js";
+import { TEST_CONVERSATION_ID } from "../testing/events.js";
+import { createFakeApiClient } from "../testing/fake-api-client.js";
+import { HISTORY_PAGE_LIMIT, MAX_HISTORY_PAGES, MAX_RENDERED_MESSAGES } from "./limits.js";
+import { loadHistory } from "./history-loader.js";
+
+function numberedMessages(count: number, offset = 0): MessageDto[] {
+  return Array.from({ length: count }, (_unused, index) =>
+    messageDto({ id: `msg_${String(offset + index)}`, sequence: offset + index + 1 }),
+  );
+}
+
+function clientWithPages(pages: readonly Page<MessageDto>[]) {
+  const listMessages = vi.fn((_id: string, options?: ListOptions) => {
+    const index = options?.cursor === undefined ? 0 : Number(options.cursor);
+    const page = pages[index];
+    if (page === undefined) throw new Error("no such page");
+    return Promise.resolve(page);
+  });
+  return { listMessages, api: createFakeApiClient(undefined, { listMessages }) };
+}
+
+describe("loadHistory", () => {
+  it("maps messages with the server id as the key", async () => {
+    const { api } = clientWithPages([
+      {
+        items: [messageDto({ id: "msg_1", role: "assistant", status: "failed", text: "Partial" })],
+        nextCursor: null,
+      },
+    ]);
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(history).toEqual({
+      messages: [
+        { key: "msg_1", id: "msg_1", role: "assistant", status: "failed", text: "Partial" },
+      ],
+      trimmed: false,
+    });
+  });
+
+  it("walks the cursor chain in order with the page limit", async () => {
+    const { api, listMessages } = clientWithPages([
+      { items: numberedMessages(2), nextCursor: "1" },
+      { items: numberedMessages(2, 2), nextCursor: "2" },
+      { items: numberedMessages(1, 4), nextCursor: null },
+    ]);
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(history.messages.map((message) => message.id)).toEqual([
+      "msg_0",
+      "msg_1",
+      "msg_2",
+      "msg_3",
+      "msg_4",
+    ]);
+    expect(history.trimmed).toBe(false);
+    expect(listMessages.mock.calls.map(([, options]) => options?.cursor)).toEqual([
+      undefined,
+      "1",
+      "2",
+    ]);
+    expect(listMessages.mock.calls[0]?.[1]?.limit).toBe(HISTORY_PAGE_LIMIT);
+  });
+
+  it("keeps only user and assistant messages", async () => {
+    const { api } = clientWithPages([
+      {
+        items: [
+          messageDto({ id: "msg_s", role: "system" }),
+          messageDto({ id: "msg_u", role: "user" }),
+          messageDto({ id: "msg_t", role: "tool" }),
+          messageDto({ id: "msg_a", role: "assistant" }),
+        ],
+        nextCursor: null,
+      },
+    ]);
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(history.messages.map((message) => message.id)).toEqual(["msg_u", "msg_a"]);
+  });
+
+  it("keeps the newest messages and reports the cut", async () => {
+    const total = MAX_RENDERED_MESSAGES + 3;
+    const { api } = clientWithPages([{ items: numberedMessages(total), nextCursor: null }]);
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(history.trimmed).toBe(true);
+    expect(history.messages).toHaveLength(MAX_RENDERED_MESSAGES);
+    expect(history.messages[0]?.id).toBe("msg_3");
+    expect(history.messages.at(-1)?.id).toBe(`msg_${String(total - 1)}`);
+  });
+
+  it("stops at the page cap even when the cursor chain goes on", async () => {
+    const listMessages = vi.fn((_id: string, options?: ListOptions) =>
+      Promise.resolve({
+        items: [messageDto({ id: `msg_${options?.cursor ?? "0"}` })],
+        nextCursor: String(Number(options?.cursor ?? "0") + 1),
+      }),
+    );
+    const api = createFakeApiClient(undefined, { listMessages });
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(listMessages).toHaveBeenCalledTimes(MAX_HISTORY_PAGES);
+    expect(history.trimmed).toBe(true);
+  });
+
+  it("does not report a cut when the last allowed page is also the last page", async () => {
+    const listMessages = vi.fn((_id: string, options?: ListOptions) => {
+      const index = Number(options?.cursor ?? "0");
+      return Promise.resolve({
+        items: [messageDto({ id: `msg_${String(index)}` })],
+        nextCursor: index + 1 === MAX_HISTORY_PAGES ? null : String(index + 1),
+      });
+    });
+    const api = createFakeApiClient(undefined, { listMessages });
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(history.trimmed).toBe(false);
+    expect(history.messages).toHaveLength(MAX_HISTORY_PAGES);
+  });
+
+  it("rejects with the abort reason when aborted mid-walk", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    const listMessages = vi.fn(() => {
+      controller.abort(reason);
+      return Promise.resolve({ items: numberedMessages(1), nextCursor: "1" });
+    });
+    const api = createFakeApiClient(undefined, { listMessages });
+
+    await expect(loadHistory(api, TEST_CONVERSATION_ID, controller.signal)).rejects.toBe(reason);
+    expect(listMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call the API when already aborted", async () => {
+    const listMessages = vi.fn();
+    const api = createFakeApiClient(undefined, { listMessages });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(loadHistory(api, TEST_CONVERSATION_ID, controller.signal)).rejects.toBe(
+      controller.signal.reason,
+    );
+    expect(listMessages).not.toHaveBeenCalled();
+  });
+
+  it("stops with trimmed set when the next cursor equals the current one", async () => {
+    const listMessages = vi.fn((_id: string, options?: ListOptions) => {
+      const index = Number(options?.cursor ?? "0");
+      return Promise.resolve({
+        items: [messageDto({ id: `msg_${String(index)}` })],
+        nextCursor: "1",
+      });
+    });
+    const api = createFakeApiClient(undefined, { listMessages });
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(listMessages).toHaveBeenCalledTimes(2);
+    expect(history.trimmed).toBe(true);
+    expect(history.messages.map((message) => message.id)).toEqual(["msg_0", "msg_1"]);
+  });
+
+  it("stops with trimmed set when a cursor comes round again", async () => {
+    const cursors = ["a", "b", "a"];
+    const listMessages = vi.fn((_id: string, options?: ListOptions) => {
+      const index = options?.cursor === undefined ? 0 : cursors.indexOf(options.cursor) + 1;
+      return Promise.resolve({
+        items: [messageDto({ id: `msg_${String(index)}` })],
+        nextCursor: cursors[index] ?? "a",
+      });
+    });
+    const api = createFakeApiClient(undefined, { listMessages });
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(listMessages.mock.calls.length).toBeLessThan(MAX_HISTORY_PAGES);
+    expect(history.trimmed).toBe(true);
+  });
+
+  it("never returns two messages with the same id", async () => {
+    const { api, listMessages } = clientWithPages([
+      { items: numberedMessages(2), nextCursor: "1" },
+      { items: numberedMessages(2, 1), nextCursor: "2" },
+      { items: numberedMessages(2, 3), nextCursor: null },
+    ]);
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(history.messages.map((message) => message.id)).toEqual(["msg_0", "msg_1", "msg_2"]);
+    expect(history.trimmed).toBe(true);
+    expect(listMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last loaded messages when the page cap and the render cap both cut", async () => {
+    const perPage = 11;
+    const listMessages = vi.fn((_id: string, options?: ListOptions) => {
+      const index = Number(options?.cursor ?? "0");
+      return Promise.resolve({
+        items: numberedMessages(perPage, index * perPage),
+        nextCursor: String(index + 1),
+      });
+    });
+    const api = createFakeApiClient(undefined, { listMessages });
+
+    const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    const loaded = MAX_HISTORY_PAGES * perPage;
+    expect(history.trimmed).toBe(true);
+    expect(history.messages).toHaveLength(MAX_RENDERED_MESSAGES);
+    expect(history.messages.at(-1)?.id).toBe(`msg_${String(loaded - 1)}`);
+    expect(history.messages[0]?.id).toBe(`msg_${String(loaded - MAX_RENDERED_MESSAGES)}`);
+  });
+});

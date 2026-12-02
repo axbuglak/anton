@@ -1,5 +1,6 @@
 import type { ApiClient } from "@anton/api-client";
 import { useCallback, useState } from "react";
+import { ChatController } from "../chat/ChatController.js";
 import { ConnectionIndicator } from "../connection/ConnectionIndicator.js";
 import { useConnectionStatus } from "../connection/use-connection-status.js";
 import { AppShell } from "../layout/AppShell.js";
@@ -14,14 +15,6 @@ interface Props {
   readonly createClient: () => ApiClient;
 }
 
-function ConversationPlaceholder() {
-  return (
-    <section className="empty-state">
-      <h2>Select or start a conversation</h2>
-    </section>
-  );
-}
-
 function Workspace() {
   const api = useApiClient();
   const probe = useCallback(
@@ -34,7 +27,7 @@ function Workspace() {
 
   return (
     <AppShell status={<ConnectionIndicator status={status} />}>
-      <ConversationPlaceholder />
+      <ChatController />
     </AppShell>
   );
 }

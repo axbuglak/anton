@@ -1,0 +1,136 @@
+import type {
+  AssistantDeltaEvent,
+  AssistantMessageEvent,
+  RunCancelledEvent,
+  RunCompletedEvent,
+  RunError,
+  RunFailedEvent,
+  RunStartedEvent,
+} from "@anton/shared";
+
+// Builders for valid events. `seq` increments per call unless given, so a script reads in order.
+// Reset with `resetEventSeq()` between tests that assert exact `seq` values.
+
+export const TEST_RUN_ID = "run_TEST1";
+export const TEST_CONVERSATION_ID = "conv_TEST1";
+export const TEST_USER_MESSAGE_ID = "msg_USER1";
+export const TEST_ASSISTANT_MESSAGE_ID = "msg_ASSIST1";
+
+const BASE_TIME_MS = Date.parse("2026-01-02T03:04:05.000Z");
+
+let nextSeq = 1;
+
+export function resetEventSeq(): void {
+  nextSeq = 1;
+}
+
+interface Envelope {
+  readonly version: 1;
+  readonly runId: string;
+  readonly conversationId: string;
+  readonly seq: number;
+  readonly timestamp: string;
+}
+
+interface EnvelopeOverrides {
+  readonly runId?: string;
+  readonly conversationId?: string;
+  readonly seq?: number;
+}
+
+function envelope(overrides: EnvelopeOverrides): Envelope {
+  const seq = overrides.seq ?? nextSeq;
+  nextSeq = seq + 1;
+  return {
+    version: 1,
+    runId: overrides.runId ?? TEST_RUN_ID,
+    conversationId: overrides.conversationId ?? TEST_CONVERSATION_ID,
+    seq,
+    timestamp: new Date(BASE_TIME_MS + seq).toISOString(),
+  };
+}
+
+export function runStarted(
+  overrides: EnvelopeOverrides & { readonly userMessageId?: string } = {},
+): RunStartedEvent {
+  return {
+    ...envelope(overrides),
+    type: "run.started",
+    payload: { userMessageId: overrides.userMessageId ?? TEST_USER_MESSAGE_ID },
+  };
+}
+
+export function delta(
+  text = "Hello",
+  overrides: EnvelopeOverrides & { readonly messageId?: string } = {},
+): AssistantDeltaEvent {
+  return {
+    ...envelope(overrides),
+    type: "assistant.delta",
+    payload: { messageId: overrides.messageId ?? TEST_ASSISTANT_MESSAGE_ID, text },
+  };
+}
+
+export function assistantMessage(
+  text = "Hello",
+  overrides: EnvelopeOverrides & { readonly messageId?: string } = {},
+): AssistantMessageEvent {
+  return {
+    ...envelope(overrides),
+    type: "assistant.message",
+    payload: { messageId: overrides.messageId ?? TEST_ASSISTANT_MESSAGE_ID, text },
+  };
+}
+
+export function runCompleted(
+  overrides: EnvelopeOverrides & {
+    readonly messageId?: string;
+    readonly finishReason?: "stop" | "length";
+  } = {},
+): RunCompletedEvent {
+  return {
+    ...envelope(overrides),
+    type: "run.completed",
+    payload: {
+      messageId: overrides.messageId ?? TEST_ASSISTANT_MESSAGE_ID,
+      finishReason: overrides.finishReason ?? "stop",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    },
+  };
+}
+
+const DEFAULT_RUN_ERROR: RunError = {
+  code: "unavailable",
+  message: "The model service is not available right now.",
+  retryable: true,
+};
+
+export function runFailed(
+  overrides: EnvelopeOverrides & {
+    readonly messageId?: string | null;
+    readonly error?: RunError;
+  } = {},
+): RunFailedEvent {
+  return {
+    ...envelope(overrides),
+    type: "run.failed",
+    payload: {
+      messageId:
+        overrides.messageId === undefined ? TEST_ASSISTANT_MESSAGE_ID : overrides.messageId,
+      error: overrides.error ?? DEFAULT_RUN_ERROR,
+    },
+  };
+}
+
+export function runCancelled(
+  overrides: EnvelopeOverrides & { readonly messageId?: string | null } = {},
+): RunCancelledEvent {
+  return {
+    ...envelope(overrides),
+    type: "run.cancelled",
+    payload: {
+      messageId:
+        overrides.messageId === undefined ? TEST_ASSISTANT_MESSAGE_ID : overrides.messageId,
+    },
+  };
+}
