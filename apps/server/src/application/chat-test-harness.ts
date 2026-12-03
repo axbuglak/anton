@@ -10,6 +10,9 @@ import type {
   ChatRepositories,
   EventBus,
   NewMessage,
+  NewRun,
+  Run,
+  RunChange,
   StatusChange,
   StoredMessage,
 } from "@anton/domain";
@@ -42,6 +45,9 @@ export interface RepositoryFaults {
   listRecent?(): void;
   transitionStatus?(change: StatusChange): void;
   rename?(title: string): void;
+  /** Runs before the real run repository call, like the message hooks. */
+  createRun?(input: NewRun): void;
+  transitionRun?(runId: string, change: RunChange): void;
 }
 
 export interface ChatHarnessOptions {
@@ -55,6 +61,8 @@ export interface ChatHarnessOptions {
   readonly customProvider?: ModelProvider;
   /** Replaces the real timer of the run deadline, so a test fires it by hand. */
   readonly scheduleTimeout?: ScheduleTimeout;
+  /** Stored on every run. Absent means null, like the dev fake. */
+  readonly modelId?: string;
 }
 
 export interface ChatHarness {
@@ -74,6 +82,10 @@ export interface ChatHarness {
   createConversation(): string;
   messagesOf(conversationId: string): StoredMessage[];
   eventsOf(runId: string): AntonEvent[];
+  /** The stored run, read without fault injection. Fails the test when there is none. */
+  runOf(runId: string): Run;
+  /** The stored history of a run as `from -> to (reason)` lines, for exact assertions. */
+  transitionsOf(runId: string): string[];
   /** Everything persisted, as text, for leak checks. */
   rawStoredText(): string;
   waitUntil(predicate: () => boolean): Promise<void>;
@@ -111,6 +123,7 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
     clock,
     ids,
     logger: createCapturingLogger(logs),
+    ...(options.modelId === undefined ? {} : { modelId: options.modelId }),
     ...(options.scheduleTimeout === undefined ? {} : { scheduleTimeout: options.scheduleTimeout }),
   });
 
@@ -129,6 +142,8 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
       ...storage.messages.list(conversationId, { limit: 200 }).items,
     ],
     eventsOf: (runId) => events.filter((event) => event.runId === runId),
+    runOf: (runId) => defined(storage.runs.get(runId) ?? undefined),
+    transitionsOf: (runId) => describeTransitions(storage, runId),
     rawStoredText: () =>
       JSON.stringify(db.prepare("SELECT content_json, provider_metadata_json FROM messages").all()),
     waitUntil,
@@ -333,6 +348,17 @@ export function withRepositoryFaults(
         return base.messages.transitionStatus(conversationId, messageId, change);
       },
     },
+    runs: {
+      ...base.runs,
+      create: (input) => {
+        faults.createRun?.(input);
+        return base.runs.create(input);
+      },
+      transition: (runId, change) => {
+        faults.transitionRun?.(runId, change);
+        return base.runs.transition(runId, change);
+      },
+    },
   };
 }
 
@@ -431,6 +457,13 @@ export function failingProvider(error: Error, textBefore = ""): ModelProvider {
       throw error;
     },
   };
+}
+
+/** `from -> to (reason)` per stored transition, with `-` for the first row's missing origin. */
+export function describeTransitions(repositories: ChatRepositories, runId: string): string[] {
+  return repositories.runs
+    .listTransitions(runId)
+    .map((row) => `${row.from ?? "-"} -> ${row.to} (${row.reason})`);
 }
 
 /** Narrows a lookup that the test knows succeeded, with a failure that names the problem. */

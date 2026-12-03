@@ -57,7 +57,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 ## Phase 3 — Agent runtime and safe native tools
 | ID | Title | Size |
 |---|---|---|
-| [P3-01](phase-3-agent-runtime/P3-01-run-state-machine.md) | Durable run state machine | M |
+| [P3-01](phase-3-agent-runtime/P3-01-run-state-machine.md) | Durable run state machine (done except the manual kill-the-server check) | M |
 | [P3-02](phase-3-agent-runtime/P3-02-tool-definition-and-registry.md) | Tool definition and registry | M |
 | [P3-03](phase-3-agent-runtime/P3-03-tool-execution-pipeline.md) | Tool execution pipeline | M |
 | [P3-04](phase-3-agent-runtime/P3-04-bounded-agent-loop.md) | Bounded agent loop | L |

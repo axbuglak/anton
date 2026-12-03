@@ -62,6 +62,38 @@ describe("resolveApiError", () => {
     });
   });
 
+  describe("run errors", () => {
+    it("maps an unknown run to 404 run_not_found with fixed text", () => {
+      expect(resolveApiError(new RepositoryError("run_not_found", "run_SECRETid"))).toEqual({
+        status: 404,
+        code: "run_not_found",
+        message: "Run not found.",
+        logLevel: "warn",
+      });
+    });
+
+    it("maps a second active run to the 409 conversation_busy of the send route", () => {
+      expect(resolveApiError(new RepositoryError("run_already_active", "conv_abc"))).toEqual({
+        status: 409,
+        code: "conversation_busy",
+        message: SEND_MESSAGE_ERROR_MAPPING.conversation_busy.message,
+        logLevel: "warn",
+      });
+    });
+
+    it.each(["invalid_run", "illegal_run_transition"] as const)(
+      "hides %s behind internal_error: it is a programming error, not a client mistake",
+      (code) => {
+        expect(resolveApiError(new RepositoryError(code))).toMatchObject({
+          status: 500,
+          code: "internal_error",
+          message: "Internal server error",
+          logLevel: "error",
+        });
+      },
+    );
+  });
+
   it("answers internal_error with the generic text for storage defects", () => {
     const resolved = resolveApiError(new RepositoryError("corrupt_row", "msg_abc"));
 

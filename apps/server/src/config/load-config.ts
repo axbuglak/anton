@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
+import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
 import {
@@ -95,7 +96,12 @@ const envObjectSchema = z.object({
   IBM_GATEWAY_BASE_URL: gatewayBaseUrl.optional(),
   // No default, ever: the key comes from the local environment only.
   IBM_GATEWAY_API_KEY: z.string().refine(isValidApiKey, { error: API_KEY_PROBLEM }).optional(),
-  IBM_GATEWAY_MODEL: z.string().optional(),
+  IBM_GATEWAY_MODEL: z
+    .string()
+    .max(MAX_RUN_LABEL_LENGTH, {
+      error: `must be at most ${String(MAX_RUN_LABEL_LENGTH)} characters`,
+    })
+    .optional(),
   IBM_GATEWAY_TIMEOUT_MS: wholeNumber(1, MAX_GATEWAY_TIMEOUT_MS).default(
     DEFAULT_GATEWAY_TIMEOUT_MS,
   ),

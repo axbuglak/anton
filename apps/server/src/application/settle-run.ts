@@ -1,4 +1,13 @@
-import type { Clock, JsonObject, MessageRepository, MessageStatus } from "@anton/domain";
+import type {
+  Clock,
+  JsonObject,
+  MessageRepository,
+  MessageStatus,
+  RunChange,
+  RunError,
+  RunTransitionReason,
+  Usage,
+} from "@anton/domain";
 import { EventBusError, assistantMessage } from "@anton/domain";
 import { safeRunError } from "@anton/shared";
 import type { Logger } from "../logging/logger.js";
@@ -7,6 +16,13 @@ import { describeError } from "./log-fields.js";
 import { normalizeUsage } from "./normalize-usage.js";
 import type { RunPublisher } from "./run-event-publisher.js";
 import type { RunOutcome } from "./run-outcome.js";
+import { StaleRunError } from "./run-tracker.js";
+import type { RunTracker } from "./run-tracker.js";
+
+/** Every run is in `model_running` when it settles: tool states arrive with P3-04. */
+const SETTLING_STATUS = "model_running";
+/** One retry covers a transient lock (SQLITE_BUSY) without delaying the terminal event for long. */
+const TERMINAL_ADVANCE_ATTEMPTS = 2;
 
 export interface RunContext {
   readonly run: ActiveRun;
@@ -23,23 +39,30 @@ export interface RunContext {
 
 export interface SettleDeps {
   readonly messages: MessageRepository;
+  readonly runTracker: RunTracker;
   readonly activeRuns: ActiveRuns;
   readonly providerId: string;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** True once a shutdown started, which tells a cancel by shutdown from a cancel by the user. */
+  readonly isShuttingDown: () => boolean;
 }
 
-export type SettleRun = (context: RunContext, outcome: RunOutcome) => void;
+/** Why the outcome came about, when the outcome alone does not say. */
+export type SettleTrigger = "deadline";
+
+export type SettleRun = (context: RunContext, outcome: RunOutcome, trigger?: SettleTrigger) => void;
 
 /**
- * Closure factory. The returned function persists the final message, publishes the one terminal
- * event and frees the slot. It never throws and always releases the slot, so a fault in any step
- * cannot leave a conversation locked or a message `streaming`.
+ * Closure factory. The returned function persists the final message, moves the run to its terminal
+ * status, publishes the one terminal event and frees the slot, in that order, so a client that sees
+ * the event finds the stored state final. It never throws and always releases the slot, so a fault
+ * in any step cannot leave a conversation locked or a message `streaming`.
  */
 export function createRunSettler(deps: SettleDeps): SettleRun {
-  const { messages, activeRuns, providerId, clock, logger } = deps;
+  const { messages, runTracker, activeRuns, providerId, clock, logger } = deps;
 
-  function settle(context: RunContext, outcome: RunOutcome): void {
+  function settle(context: RunContext, outcome: RunOutcome, trigger?: SettleTrigger): void {
     if (context.settled) {
       return;
     }
@@ -47,7 +70,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
     context.cancelDeadline();
     const { runId, conversationId } = context.run;
     try {
-      const finalOutcome = persist(context, outcome);
+      const finalOutcome = persist(context, outcome, trigger);
       publishTerminal(context, finalOutcome);
       logger.info(
         {
@@ -71,27 +94,90 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
 
   // Returns the outcome that was actually stored, which differs from the input when the
   // final write of a completed answer fails.
-  function persist(context: RunContext, outcome: RunOutcome): RunOutcome {
-    if (outcome.kind !== "completed") {
-      tryTransition(context, outcome.kind === "failed" ? "failed" : "cancelled", outcome.text);
-      return outcome;
+  function persist(
+    context: RunContext,
+    outcome: RunOutcome,
+    trigger: SettleTrigger | undefined,
+  ): RunOutcome {
+    const { runId } = context.run;
+    switch (outcome.kind) {
+      case "completed":
+        return persistCompleted(context, outcome);
+      case "failed":
+        tryTransition(context, "failed", outcome.text);
+        advanceRunTerminal(runId, {
+          expected: SETTLING_STATUS,
+          next: "failed",
+          reason: failureReason(outcome.error, trigger),
+          error: outcome.error,
+        });
+        return outcome;
+      case "cancelled":
+        tryTransition(context, "cancelled", outcome.text);
+        advanceRunTerminal(runId, {
+          expected: SETTLING_STATUS,
+          next: "cancelled",
+          reason: deps.isShuttingDown() ? "server_shutdown" : "user_cancel",
+        });
+        return outcome;
     }
+  }
+
+  function persistCompleted(
+    context: RunContext,
+    outcome: Extract<RunOutcome, { kind: "completed" }>,
+  ): RunOutcome {
+    const { runId } = context.run;
     try {
       transition(context, "complete", outcome.text, completionMetadata(outcome));
-      return outcome;
     } catch (error) {
-      logger.error(
-        { runId: context.run.runId, ...describeError(error) },
-        "persisting answer failed",
-      );
-      const failed: RunOutcome = {
-        kind: "failed",
-        text: outcome.text,
-        error: safeRunError("internal", false),
-      };
-      tryTransition(context, "failed", outcome.text);
-      return failed;
+      logger.error({ runId, ...describeError(error) }, "persisting answer failed");
+      return persistFailedWrite(context, outcome.text);
     }
+    advanceRunTerminal(runId, {
+      expected: SETTLING_STATUS,
+      next: "completed",
+      reason: "answer_complete",
+      finishReason: outcome.finishReason,
+      ...(outcome.usage === null ? {} : { usage: storableUsage(outcome.usage) }),
+    });
+    return outcome;
+  }
+
+  function persistFailedWrite(context: RunContext, text: string): RunOutcome {
+    const error = safeRunError("internal", false);
+    tryTransition(context, "failed", text);
+    advanceRunTerminal(context.run.runId, {
+      expected: SETTLING_STATUS,
+      next: "failed",
+      reason: "persist_failed",
+      error,
+    });
+    return { kind: "failed", text, error };
+  }
+
+  // The message is already final, so a failed run write is retried once in the same settle. If it
+  // fails twice the run stays transient and is only logged: the answer is stored and sent, and the
+  // next send repairs the run (the orphan self-heal in send-message). A stale result is not retried:
+  // another writer already moved the run.
+  function advanceRunTerminal(runId: string, change: RunChange): void {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= TERMINAL_ADVANCE_ATTEMPTS; attempt += 1) {
+      try {
+        runTracker.advance(runId, change);
+        return;
+      } catch (error) {
+        if (error instanceof StaleRunError) {
+          logger.warn({ runId, actualStatus: error.actualStatus }, "run was already moved");
+          return;
+        }
+        lastError = error;
+      }
+    }
+    logger.error(
+      { runId, next: change.next, ...describeError(lastError) },
+      "run terminal transition failed",
+    );
   }
 
   function transition(
@@ -130,7 +216,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   }
 
   function completionMetadata(outcome: Extract<RunOutcome, { kind: "completed" }>): JsonObject {
-    const { inputTokens, outputTokens, costUsd } = normalizeUsage(outcome.usage);
+    const { inputTokens, outputTokens, costUsd } = storableUsage(outcome.usage);
     return {
       providerId,
       finishReason: outcome.finishReason,
@@ -191,4 +277,22 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   }
 
   return settle;
+}
+
+/** An internal failure is not a provider fault, and a deadline is told apart by its trigger. */
+function failureReason(error: RunError, trigger: SettleTrigger | undefined): RunTransitionReason {
+  if (trigger === "deadline") {
+    return "deadline_exceeded";
+  }
+  return error.code === "internal" ? "internal_error" : "provider_error";
+}
+
+/**
+ * The normalized figures: 0 and 0 when the provider reported nothing. The message metadata stores
+ * them as they are. The run row only stores what the provider really reported (callers skip this
+ * for a null usage, so the row stays NULL: it is never estimated), while the event carries 0 and 0.
+ */
+function storableUsage(usage: Usage | null): Usage {
+  const { inputTokens, outputTokens, costUsd } = normalizeUsage(usage);
+  return { inputTokens, outputTokens, ...(costUsd === undefined ? {} : { costUsd }) };
 }

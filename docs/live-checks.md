@@ -215,6 +215,43 @@ Assumptions made by P2-07 ([ADR-0018](adr/0018-chat-ui-run-state-and-markdown-re
 | Stream cancel mid-answer              | Ask a long question, press Stop midway, then reload.                                                                                      | `Stopping…`, then Stopped, the partial text is kept and matches the history after reload. Upstream billing after the abort is still a manual check. |          |      |
 | Long answer cap                       | Ask for a very long answer (several thousand words).                                                                                      | The answer streams without freezing the page. Past 100,000 characters the text is shown as plain text, and the server's own answer limit is noted.  |          |      |
 
+Check of P3-01 ([ADR-0020](adr/0020-durable-run-state-machine-and-startup-reconciliation.md)). The durable run state and the startup reconciliation are tested in automated tests only, where the crash is simulated by seeding rows and restarting the services on the same database. No real killed process has been observed. This check is **pending (user only)**. It needs no gateway key: it uses `pnpm dev:fake` and a throwaway database file (never a real one) whose absolute path is set for both starts so the data survives the restart. Run only one server on the database file at a time: a second server process on the same file would run the startup reconciliation and mark the first one's live runs `interrupted` (there is no lock yet, see the Consequences of ADR-0020).
+
+The fake model answers in eight chunks, 400 ms apart, so the answer takes about 3 seconds and there is time to kill the server midway. `jq` is used only to read the ids from the JSON.
+
+Terminal A, first start:
+
+```text
+ANTON_DATABASE_PATH=/tmp/anton-p3-01.sqlite pnpm dev:fake
+```
+
+Terminal B, create a conversation, send a message, capture the run id, then kill the server within 2 seconds:
+
+```text
+CONV=$(curl -s -X POST http://127.0.0.1:3000/api/v1/conversations -H 'Content-Type: application/json' -d '{"title":"Kill test"}' | jq -r .id)
+RUN=$(curl -s -X POST http://127.0.0.1:3000/api/v1/conversations/$CONV/messages -H 'Content-Type: application/json' -d '{"text":"Hello"}' | jq -r .runId)
+sleep 1; pkill -9 -f fake-model-server
+```
+
+Terminal A, second start with the same path:
+
+```text
+ANTON_DATABASE_PATH=/tmp/anton-p3-01.sqlite pnpm dev:fake
+```
+
+Terminal B, read the run and the messages (`$CONV` and `$RUN` are still set in this shell):
+
+```text
+curl -s http://127.0.0.1:3000/api/v1/runs/$RUN | jq
+curl -s http://127.0.0.1:3000/api/v1/conversations/$CONV/messages | jq
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:3000/api/v1/conversations/$CONV/messages -H 'Content-Type: application/json' -d '{"text":"Still there?"}'
+```
+
+| Check                        | How                                                                                                                    | Expected                                                                                                                                                                                                                                                     | Observed | Date |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ---- |
+| Kill the server mid-stream   | The first two commands of terminal B, then `kill -9` as shown, restart, then `GET /api/v1/runs/$RUN` and the messages. | The run has `"status": "interrupted"`, a `completedAt` and `"error": null`. The assistant message is `failed` with EMPTY text: streamed text lives only in memory, and only a graceful cancel or failure keeps partial text. The user message is `complete`. |          |      |
+| Send again after the restart | The third command of terminal B.                                                                                       | The send answers `202` (no `conversation_busy`). The new run reaches `completed` (`GET /api/v1/runs/<new runId>`), and the earlier run stays `interrupted`.                                                                                                  |          |      |
+
 Plus the two basic requests of section 1 (`pnpm provider:ask` with and without `--stream`), which are the first real Sonnet request of the Phase 1 gate. Record their outcome here as well:
 
 | Check                 | Command                                                | Expected                                                      | Observed | Date |

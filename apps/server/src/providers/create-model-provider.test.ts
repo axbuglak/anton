@@ -2,7 +2,7 @@ import type { HttpClient, ModelRequest } from "@anton/model-providers";
 import { describe, expect, it } from "vitest";
 import type { GatewayConfig } from "../config/app-config.js";
 import { createLogger } from "../logging/create-logger.js";
-import { createModelProvider } from "./create-model-provider.js";
+import { createModelProvider, modelIdOf } from "./create-model-provider.js";
 import { createProviderCallLogger } from "./log-provider-call.js";
 
 // The package root does not re-export the request type, so derive it from the client.
@@ -43,6 +43,13 @@ function echoingHttpClient(requests: HttpPostRequest[]): HttpClient {
     },
   };
 }
+
+describe("modelIdOf", () => {
+  it("is the configured model when a gateway is selected, and null otherwise", () => {
+    expect(modelIdOf(gateway)).toBe(MODEL);
+    expect(modelIdOf({ provider: undefined, timeoutMs: 1_000, maxRetries: 2 })).toBeNull();
+  });
+});
 
 describe("createModelProvider", () => {
   it("returns no provider when MODEL_PROVIDER is unset", () => {

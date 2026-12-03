@@ -1,13 +1,15 @@
 ---
 type: Decision
 title: Send-message use case and run lifecycle (P2-04)
-description: "A synchronous sendMessage returns a runId after run.started is published, one run per conversation, exactly one terminal event per run, fixed safe errors, a total run deadline and startup recovery of orphaned streaming messages; closure factories in apps/server/src/application."
+description: "A synchronous sendMessage returns a runId after run.started is published, one run per conversation, exactly one terminal event per run, fixed safe errors, a total run deadline and startup recovery of orphaned streaming messages; closure factories in apps/server/src/application. Since P3-01 the run state is durable (see decisions/durable-run-state-machine)."
 tags: [send-message, runs, p2-04, streaming, cancellation, security, limits, recovery]
-generated: { by: agent/mcp, at: "2026-12-02T17:45:54Z" }
+generated: { by: agent/mcp, at: "2026-12-03T00:55:40Z" }
 status: stable
 ---
 
-Full record: docs/adr/0015-send-message-use-case-and-run-lifecycle.md. Code: apps/server/src/application (send-message, settle-run, run-stream, run-event-publisher, active-runs, history-window, validate-user-text, map-provider-error, normalize-usage, recover-interrupted-messages, create-chat-services), apps/server/src/lifecycle/create-services-closer.ts, wiring in apps/server/src/start-server.ts (called by main.ts and the dev entry). agent-runtime does not exist yet; P3-04 moves the model loop (consumeStream), while persistence, publishing and settling stay in the application layer.
+Full record: docs/adr/0015-send-message-use-case-and-run-lifecycle.md. Code: apps/server/src/application (send-message, settle-run, run-tracker, run-stream, run-event-publisher, active-runs, history-window, validate-user-text, map-provider-error, normalize-usage, reconcile-interrupted-runs, create-chat-services), apps/server/src/lifecycle/create-services-closer.ts, wiring in apps/server/src/start-server.ts (called by main.ts and the dev entry). The P2 file recover-interrupted-messages was replaced by reconcile-interrupted-runs in P3-01. agent-runtime does not exist yet; P3-04 moves the model loop (consumeStream), while persistence, publishing and settling stay in the application layer.
+
+P3-01 update (ADR-0020, decisions/durable-run-state-machine): runs are now durable. sendMessage creates the run first and drives it through the transition table; ActiveRuns remains only as the in-process abort handle, slot and cap; settle order is message CAS, run transition (retried once), publish; an orphaned active run is self-healed to interrupted and the create is retried once. Where this concept says "P3-01 replaces" something, read the ADR-0020 outcome below.
 
 ## Decisions
 - Closure factories over injected dependencies, no Strategy or Command classes. Only ModelProvider, ModelRequest, ModelStreamEvent, ProviderError and ProviderErrorKind are imported from model-providers.
@@ -20,13 +22,13 @@ Full record: docs/adr/0015-send-message-use-case-and-run-lifecycle.md. Code: app
 - Settle: exactly one terminal event, persist then publish. Completed publishes assistant.message then run.completed. Failed keeps partial text and publishes no assistant.message. Cancelled keeps partial text. An invalid_event refusal falls back to a fixed run.failed(internal); only a bus_closed terminal publish is merely logged. The slot is released after the terminal publish. Settle is idempotent. A deadline gives failed timeout (retryable). A cancel racing completion keeps completed.
 - Errors: toRunError only through safeRunError, table keyed by ProviderErrorKind with compile-time exhaustiveness, unknown kinds give internal. Usage normalized (invalid counts 0, no usage 0 and 0).
 - cancelRun returns cancel_requested or not_active (no enumeration). Shutdown order: HTTP close, chat shutdown (abort runs, await idle), bus close, database close, via createServicesCloser and createShutdownCloser.
-- Startup recovery: MessageRepository.failInterruptedStreaming() marks streaming rows failed once at startup before listen, no change to content or updatedAt. P3-01 replaces it. The user message row stays when a later step throws (repositories have no delete).
+- Startup recovery: reconcileInterruptedRuns (replaced the P2 recoverInterruptedMessages wrapper) runs runs.interruptUnfinished("server_restart") and then calls MessageRepository.failInterruptedStreaming() directly, once at startup before listen, with no change to content or updatedAt. failInterruptedStreaming is kept as an orphan sweep for streaming rows with no run (ADR-0020). After a kill the assistant message is failed with EMPTY text, because streamed text lives only in memory. The user message row stays when a later step throws (repositories have no delete).
 - IdPrefix gained `run`. Logging: ids, kinds, codes, counts, durations only (describeError).
-- Rejected: async sendMessage, Strategy and Command classes, a durable run table now (P3-01), client-supplied run ids, merging consecutive user messages, a DB transaction around user message and placeholder (repositories do not nest).
+- Rejected: async sendMessage, Strategy and Command classes, a durable run table now (P3-01, since done), client-supplied run ids, merging consecutive user messages, a DB transaction around user message and placeholder (repositories do not nest).
 
 ## Obligations for later PRDs
 - P2-05: FULFILLED (ADR-0016) except authorization. Done: explicit bodyLimit 256 KiB, strict Zod bodies, JSON content type (415 otherwise), SendMessageError and RepositoryError mapped to fixed responses in exhaustive tables, request.body never logged, services wired through startServer into buildApp, 503 model_unavailable when chat is undefined, GET-only SSE route. Authorizing the conversation and runId before cancel or stream is deferred to P5-06 because no identity exists; unknown ids answer alike. OPEN: idempotency key for sends, rate limiting (P5-06).
-- P3-01: a durable runs table replaces ActiveRuns and the in-memory status; reconciliation replaces failInterruptedStreaming; provider and model per run go into runs, not message metadata.
+- P3-01: FULFILLED (ADR-0020) with one change. The runs table holds state and the provider and model per run; ActiveRuns stays only as the in-process abort handle, slot and cap; reconciliation (runs.interruptUnfinished) runs before failInterruptedStreaming, which is kept as an orphan sweep instead of being replaced.
 - P3-04: tool_calls finish and tool-call events move into the loop.
 - P3-05: the context builder replaces SYSTEM_PROMPT and the history window, with untrusted-content framing.
 

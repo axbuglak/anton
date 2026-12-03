@@ -4,7 +4,7 @@ import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
 import { createLogger } from "./logging/create-logger.js";
-import { createModelProvider } from "./providers/create-model-provider.js";
+import { createModelProvider, modelIdOf } from "./providers/create-model-provider.js";
 import { createProviderCallLogger } from "./providers/log-provider-call.js";
 import { loggerOptionsFor, startServer } from "./start-server.js";
 
@@ -26,7 +26,12 @@ async function main(): Promise<void> {
     );
   }
 
-  const server = await startServer({ config, modelProvider, logger });
+  const server = await startServer({
+    config,
+    modelProvider,
+    logger,
+    modelId: modelIdOf(config.gateway),
+  });
   installShutdownHandlers({
     server,
     logger,

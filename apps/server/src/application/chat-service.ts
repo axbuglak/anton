@@ -12,6 +12,8 @@ export interface ChatServiceDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly logger: Logger;
+  /** The configured model, stored on every run. Null when none is known, such as the dev fake. */
+  readonly modelId?: string | null;
   /** Arms the total run deadline. Defaults to a real, unref'd timer. */
   readonly scheduleTimeout?: ScheduleTimeout;
 }

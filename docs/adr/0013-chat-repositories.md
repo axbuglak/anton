@@ -128,7 +128,7 @@ Repositories receive `ChatRepositoryDeps { clock, ids }`. `domain` defines the p
 - Decide the policy for appending to an archived conversation. Decided in P2-04: the use case rejects it with `conversation_archived` (ADR-0015).
 - Never feed titles or stored text to the model or the logs without untrusted-data framing.
 - Do not call the repositories inside another transaction: `withTransaction` refuses nesting. A caller that needs it needs a savepoint-based design first.
-- Orphaned `streaming` rows after a crash need a startup recovery step (P2-04 or P3-01). Done in P2-04: `failInterruptedStreaming` runs once at startup (ADR-0015). P3-01 replaces it.
+- Orphaned `streaming` rows after a crash need a startup recovery step (P2-04 or P3-01). Done in P2-04: `failInterruptedStreaming` runs once at startup (ADR-0015). P3-01 added run-aware reconciliation in front of it and kept it as an orphan sweep ([ADR-0020](0020-durable-run-state-machine-and-startup-reconciliation.md)), which also adds `runs` to `ChatRepositories`.
 - The 1,000,000 character cap may be too small for big tool results in P3: truncate them or store them by reference.
 - Catch all exceptions in the agent loop, so a repository error cannot leave a message in `streaming`.
 - Wire `createSystemClock`, `createIdGenerator` and `createSqliteChatRepositories` in `apps/server` (P2-04). Done in P2-04 (`createChatServices`, ADR-0015).

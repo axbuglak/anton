@@ -3,7 +3,7 @@ type: Decision
 title: "Conversation HTTP API, access policy and dev fake model (P2-05)"
 description: "Versioned /api/v1 routes for conversations, messages, SSE and cancel with strict shared Zod DTOs, one exhaustive error mapping, a loopback-only Host/Origin/Fetch Metadata guard with no CORS, fixed limits and timeouts, and a dev-only fake model entry (pnpm dev:fake)."
 tags: [http-api, routes, validation, access-policy, cors, dev-fake, p2-05, security, limits]
-generated: { by: agent/mcp, at: "2026-12-02T23:24:03Z" }
+generated: { by: agent/mcp, at: "2026-12-02T23:57:08Z" }
 status: stable
 ---
 
@@ -11,6 +11,7 @@ Full record: docs/adr/0016-conversation-http-api.md. Reference: docs/10_INTERFAC
 
 ## Routes (all under /api/v1)
 - GET and POST /conversations (201 with Location), GET and PATCH /conversations/:id (PATCH is {title?, archived?}, atomic through ConversationRepository.update), GET and POST /conversations/:id/messages (POST gives 202 {runId}), GET /runs/:id/events (SSE, Last-Event-ID), POST /runs/:id/cancel (always 200: cancel_requested or not_active). Lists use limit 1 to 200 (default 50) and an opaque cursor. GET /conversations lists non-archived only.
+- GET /runs/:id (added in P3-01, ADR-0020) returns RunDto: id, conversationId, status (11 values, interrupted is terminal), startedAt, updatedAt, completedAt, error (code, fixed message, retryable; only for failed), finishReason and usage (only for completed), userMessageId, assistantMessageId. No prompts, bodies, provider or model ids, or transition list. Unknown id gives 404 run_not_found. RepositoryError run_already_active maps to 409 conversation_busy. No run.interrupted event exists. See decisions/durable-run-state-machine.
 - GET routes set exposeHeadRoute false so HEAD cannot reach the SSE code. HEAD, unsupported methods and unknown paths answer 404 not_found (not 405). A trailing slash on the collection gives 400 validation_failed for GET and PATCH, 404 for POST.
 - Without a provider: POST messages gives 503 model_unavailable, cancel gives not_active, CRUD and SSE keep working.
 
@@ -39,7 +40,7 @@ bodyLimit 262,144 (256 KiB), maxParamLength 128, requestTimeout 30,000 ms, conne
 - The curl script passed all checks against dev:fake on 2026-12-02 and again on 2026-12-03 (P2-08, temp database). That is the scripted model, not the real gateway.
 
 ## Deferred
-OpenAPI (Zod 4 z.toJSONSchema can generate later), rate limiting, idempotency key for sends, per-identity SSE cap, conversation-count caps and quotas, and authentication and authorization (P5-06). Known gaps: archived conversations cannot be listed (still true after P2-08: only an Undo toast); messages store no failure reason.
+OpenAPI (Zod 4 z.toJSONSchema can generate later), rate limiting, idempotency key for sends, per-identity SSE cap, conversation-count caps and quotas, and authentication and authorization (P5-06; this includes GET /runs/:id). Known gaps: archived conversations cannot be listed (still true after P2-08: only an Undo toast); messages store no failure reason; the api-client has no getRun yet (P3-01 deferred it until a client needs it).
 
 ## Obligations for later PRDs
 - P2-06 and P2-07: relative URLs, Vite proxy changeOrigin true, always JSON content type, no secrets in VITE_* or the bundle, use shared schemas and types, reattach via activeRunId, reload from the messages endpoint on 410 replay_gap, send only JSON.

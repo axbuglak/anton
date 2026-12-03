@@ -1,6 +1,7 @@
 import type { Conversation, ConversationPatch, NewConversation } from "./conversation.js";
 import type { Page, PageRequest } from "./pagination.js";
 import type { Clock, IdGenerator } from "./ports.js";
+import type { RunRepository } from "./run-repository.js";
 import type {
   NewMessage,
   StatusChange,
@@ -62,7 +63,8 @@ export interface MessageRepository {
    * the previous process, so it becomes `failed`. Returns the number of messages
    * changed. Content, sequence and `updatedAt` stay as they were.
    * Call it only at startup, before any run exists: with live runs it would fail them.
-   * P3-01 replaces it with run-aware reconciliation.
+   * Startup reconciliation runs it right after `RunRepository.interruptUnfinished`, as the
+   * sweep for placeholders that no run row covers (ADR-0020).
    */
   failInterruptedStreaming(): number;
 }
@@ -70,6 +72,7 @@ export interface MessageRepository {
 export interface ChatRepositories {
   readonly conversations: ConversationRepository;
   readonly messages: MessageRepository;
+  readonly runs: RunRepository;
 }
 
 export interface ChatRepositoryDeps {
