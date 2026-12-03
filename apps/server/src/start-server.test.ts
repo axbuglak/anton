@@ -7,6 +7,12 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildDevScript, createScriptedFakeProvider } from "./dev/scripted-fake-provider.js";
 import { openDatabase } from "@anton/database";
+import { FakeProvider, UnavailableError } from "@anton/model-providers";
+import type { ModelProvider } from "@anton/model-providers";
+import { createToolRegistry } from "@anton/tool-registry";
+import type { ToolCatalog } from "@anton/tool-registry";
+import { createDevEchoTool } from "./dev/dev-echo-tool.js";
+import { textScript } from "./application/chat-test-harness.js";
 import { loadConfig } from "./config/load-config.js";
 import { modelIdOf } from "./providers/create-model-provider.js";
 import { createLogger } from "./logging/create-logger.js";
@@ -48,6 +54,10 @@ interface StartOptions {
   readonly withModel: boolean;
   readonly gatewayEnv?: Record<string, string>;
   readonly modelId?: string | null;
+  readonly provider?: ModelProvider;
+  readonly toolRegistry?: ToolCatalog;
+  /** Extra environment for the config, such as the agent limits. */
+  readonly env?: Record<string, string>;
 }
 
 async function start(withModelOrOptions: boolean | StartOptions): Promise<{
@@ -55,7 +65,7 @@ async function start(withModelOrOptions: boolean | StartOptions): Promise<{
   readonly databasePath: string;
   readonly server: RunningServer;
 }> {
-  const { withModel, gatewayEnv, modelId }: StartOptions =
+  const { withModel, gatewayEnv, modelId, provider, toolRegistry, env }: StartOptions =
     typeof withModelOrOptions === "boolean"
       ? { withModel: withModelOrOptions }
       : withModelOrOptions;
@@ -70,14 +80,16 @@ async function start(withModelOrOptions: boolean | StartOptions): Promise<{
     ANTON_DATABASE_PATH: databasePath,
     ANTON_LOG_LEVEL: "silent",
     ...gatewayEnv,
+    ...env,
   });
   const server = await startServer({
     config,
-    modelProvider: withModel
-      ? createScriptedFakeProvider(buildDevScript(FAST_CHUNK_DELAY_MS))
-      : undefined,
+    modelProvider:
+      provider ??
+      (withModel ? createScriptedFakeProvider(buildDevScript(FAST_CHUNK_DELAY_MS)) : undefined),
     logger: createLogger(loggerOptionsFor(config)),
     ...(modelId === undefined ? {} : { modelId }),
+    ...(toolRegistry === undefined ? {} : { toolRegistry }),
   });
   servers.push(server);
   return { baseUrl: `http://${LOOPBACK_HOST}:${String(port)}`, databasePath, server };
@@ -116,6 +128,23 @@ async function storedModelIdAfterOneRun(options: StartOptions): Promise<string |
   } finally {
     database.close();
   }
+}
+
+/** Creates a conversation, sends one message and reads the run's stream to its end. */
+async function sendAndWait(baseUrl: string, text: string): Promise<void> {
+  const created = await fetch(`${baseUrl}/api/v1/conversations`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: "{}",
+  });
+  const { id } = (await created.json()) as { id: string };
+  const sent = await fetch(`${baseUrl}/api/v1/conversations/${id}/messages`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ text }),
+  });
+  const { runId } = (await sent.json()) as { runId: string };
+  await (await fetch(`${baseUrl}/api/v1/runs/${runId}/events`)).text();
 }
 
 describe("startServer", () => {
@@ -168,6 +197,73 @@ describe("startServer", () => {
     // SQLite deletes its -wal file when the last connection closes.
     expect(existsSync(`${databasePath}-wal`)).toBe(false);
     await expect(fetch(`${baseUrl}/api/v1/health`)).rejects.toThrow();
+  });
+
+  it("sends no tools to the model when the registry is empty, as in production", async () => {
+    const provider = new FakeProvider().enqueue(textScript("ok"));
+    const { baseUrl } = await start({
+      withModel: true,
+      provider,
+      toolRegistry: createToolRegistry(),
+    });
+
+    await sendAndWait(baseUrl, "hello");
+
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests[0]?.tools).toBeUndefined();
+  });
+
+  it("offers a registered tool to the model", async () => {
+    const provider = new FakeProvider().enqueue(textScript("ok"));
+    const toolRegistry = createToolRegistry();
+    toolRegistry.register(createDevEchoTool());
+    const { baseUrl } = await start({ withModel: true, provider, toolRegistry });
+
+    await sendAndWait(baseUrl, "hello");
+
+    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["dev.echo"]);
+  });
+
+  it("applies the configured agent limits even when no tool registry is passed", async () => {
+    // A transient failure before any output is retried only when the limit reaches the loop.
+    const provider = new FakeProvider()
+      .enqueue([{ type: "error", error: new UnavailableError("down") }])
+      .enqueue(textScript("back"));
+    const { baseUrl } = await start({
+      withModel: true,
+      provider,
+      env: { ANTON_AGENT_MAX_TRANSIENT_RETRIES: "1" },
+    });
+
+    await sendAndWait(baseUrl, "hello");
+
+    expect(provider.requests).toHaveLength(2);
+  });
+
+  it("applies the configured per-run result budget to tool results", async () => {
+    const provider = new FakeProvider()
+      .enqueue([
+        {
+          type: "tool-call-complete",
+          toolCall: { id: "call_1", name: "dev.echo", arguments: { text: "hello" } },
+        },
+        { type: "done", finishReason: "tool_calls" },
+      ])
+      .enqueue(textScript("done"));
+    const toolRegistry = createToolRegistry();
+    toolRegistry.register(createDevEchoTool());
+    const { baseUrl } = await start({
+      withModel: true,
+      provider,
+      toolRegistry,
+      // The smallest budget the config accepts: the tool result cannot fit into it.
+      env: { ANTON_RUN_RESULT_BUDGET_CHARS: "1" },
+    });
+
+    await sendAndWait(baseUrl, "hello");
+
+    const toolMessage = provider.requests[1]?.messages.find((message) => message.role === "tool");
+    expect(toolMessage?.content).toContain("[result omitted: run output budget reached]");
   });
 
   it("answers 503 model_unavailable for a send when no provider is configured", async () => {

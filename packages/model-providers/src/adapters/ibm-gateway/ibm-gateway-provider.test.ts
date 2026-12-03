@@ -527,7 +527,7 @@ describe("IbmGatewayProvider.generate: tool calling", () => {
       { role: "user", content: "find a and the time" },
       {
         role: "assistant",
-        content: "",
+        content: null,
         tool_calls: [
           {
             id: "call_1",

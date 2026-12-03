@@ -27,6 +27,37 @@ export interface IbmGatewayEnvConfig extends GatewayTuning {
 /** Discriminated by `provider`, so a selected provider always has its required settings. */
 export type GatewayConfig = NoGatewayConfig | IbmGatewayEnvConfig;
 
+/** Bounds of one agent run and of the tool output it may consume (P3-04). */
+export interface AgentConfig {
+  readonly maxToolRounds: number;
+  readonly maxToolExecutions: number;
+  readonly maxWallClockMs: number;
+  readonly maxTransientRetries: number;
+  /** Cap on one tool result sent to the model. */
+  readonly maxToolResultChars: number;
+  /** Cap on all tool results of one run. */
+  readonly runResultBudgetChars: number;
+}
+
+/**
+ * Highest configurable cap on one tool result. A framed result is stored as the content of a tool
+ * message, and its quotes and backslashes are escaped a second time by the message JSON (up to
+ * twice the length), so the cap stays well under half of `MAX_MESSAGE_JSON_LENGTH`. The proof is
+ * `tool-result-ceiling.test.ts`: a result that did not fit would fail the run after the tool ran.
+ */
+export const MAX_CONFIGURED_TOOL_RESULT_CHARS = 400_000;
+
+/** Same values as the agent-runtime defaults, plus the two result caps of the tool pipeline. */
+export const DEFAULT_AGENT_CONFIG: AgentConfig = {
+  maxToolRounds: 8,
+  maxToolExecutions: 16,
+  maxWallClockMs: 300_000,
+  // 0: the gateway adapter already retries (IBM_GATEWAY_MAX_RETRIES); a loop retry would stack billed requests.
+  maxTransientRetries: 0,
+  maxToolResultChars: 20_000,
+  runResultBudgetChars: 200_000,
+};
+
 /**
  * Validated, immutable configuration. Built once at startup by `loadConfig` and passed down
  * by the composition root. Modules never read `process.env` themselves.
@@ -49,4 +80,5 @@ export interface AppConfig {
     readonly path: string;
   };
   readonly gateway: GatewayConfig;
+  readonly agent: AgentConfig;
 }

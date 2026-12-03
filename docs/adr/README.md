@@ -28,3 +28,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0020](0020-durable-run-state-machine-and-startup-reconciliation.md) | Durable run state machine and startup reconciliation    | Accepted | 2026-12-03 |
 | [0021](0021-tool-definition-and-registry.md)                         | Tool definition and registry                            | Accepted | 2026-12-03 |
 | [0022](0022-tool-execution-pipeline.md)                              | Tool execution pipeline                                 | Accepted | 2026-12-03 |
+| [0023](0023-bounded-agent-loop.md)                                   | Bounded agent loop                                      | Accepted | 2026-12-03 |

@@ -6,6 +6,9 @@ import type {
   RunError,
   RunFailedEvent,
   RunStartedEvent,
+  ToolCompletedEvent,
+  ToolRequestedEvent,
+  ToolStartedEvent,
 } from "@anton/shared";
 
 // Builders for valid events. `seq` increments per call unless given, so a script reads in order.
@@ -15,6 +18,8 @@ export const TEST_RUN_ID = "run_TEST1";
 export const TEST_CONVERSATION_ID = "conv_TEST1";
 export const TEST_USER_MESSAGE_ID = "msg_USER1";
 export const TEST_ASSISTANT_MESSAGE_ID = "msg_ASSIST1";
+/** The assistant message of the second model round in a run that called a tool. */
+export const TEST_SECOND_ASSISTANT_MESSAGE_ID = "msg_ASSIST2";
 
 const BASE_TIME_MS = Date.parse("2026-01-02T03:04:05.000Z");
 
@@ -79,6 +84,60 @@ export function assistantMessage(
     ...envelope(overrides),
     type: "assistant.message",
     payload: { messageId: overrides.messageId ?? TEST_ASSISTANT_MESSAGE_ID, text },
+  };
+}
+
+export function toolRequested(
+  overrides: EnvelopeOverrides & {
+    readonly messageId?: string;
+    readonly callOrdinal?: number;
+    readonly toolId?: string | null;
+  } = {},
+): ToolRequestedEvent {
+  return {
+    ...envelope(overrides),
+    type: "tool.requested",
+    payload: {
+      messageId: overrides.messageId ?? TEST_ASSISTANT_MESSAGE_ID,
+      callOrdinal: overrides.callOrdinal ?? 1,
+      toolId: overrides.toolId === undefined ? "echo" : overrides.toolId,
+    },
+  };
+}
+
+export function toolStarted(
+  overrides: EnvelopeOverrides & {
+    readonly callOrdinal?: number;
+    readonly toolId?: string | null;
+  } = {},
+): ToolStartedEvent {
+  return {
+    ...envelope(overrides),
+    type: "tool.started",
+    payload: {
+      callOrdinal: overrides.callOrdinal ?? 1,
+      toolId: overrides.toolId === undefined ? "echo" : overrides.toolId,
+    },
+  };
+}
+
+export function toolCompleted(
+  overrides: EnvelopeOverrides & {
+    readonly callOrdinal?: number;
+    readonly toolId?: string | null;
+    readonly outcome?: ToolCompletedEvent["payload"]["outcome"];
+  } = {},
+): ToolCompletedEvent {
+  return {
+    ...envelope(overrides),
+    type: "tool.completed",
+    payload: {
+      callOrdinal: overrides.callOrdinal ?? 1,
+      toolId: overrides.toolId === undefined ? "echo" : overrides.toolId,
+      executionId: "exec_TEST1",
+      durationMs: 5,
+      outcome: overrides.outcome ?? { status: "succeeded", resultChars: 5, truncated: false },
+    },
   };
 }
 

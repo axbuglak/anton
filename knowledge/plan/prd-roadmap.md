@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: agent/mcp, at: "2026-12-03T02:27:11Z" }
+generated: { by: agent/mcp, at: "2026-12-03T06:53:50Z" }
 status: stable
 ---
 
@@ -31,7 +31,9 @@ Phase 3 started on the fake provider. P3-01 (durable run state machine, ADR-0020
 
 P3-02 (tool definition and registry, ADR-0021) is done, unit-tested only: `packages/tool-registry` with `defineTool` from a Zod schema, an in-memory registry, a read-only `ToolCatalog`, a five-field `ToolContext`, search ranking, and the risk and permission vocabulary in `packages/domain`. It is not wired into `apps/server` yet.
 
-P3-03 (tool execution pipeline, ADR-0022) is done, unit and integration tested with scripted tools only: `packages/agent-runtime/src/tool-execution/` holds one guarded step chain (resolve against the offered set, parse, enabled, permissions, a low-risk-only `PolicyGate`, a late final guard, execute with timeout and abort, frame the result as untrusted data, persist), and `tool_executions` (migration 0003) stores hashes and sizes only. Startup reconcile now also marks running tool executions interrupted. The executor is not composed in the server (no tools until P3-07, no loop until P3-04). Next: P3-04 (bounded agent loop).
+P3-03 (tool execution pipeline, ADR-0022) is done, unit and integration tested with scripted tools only: `packages/agent-runtime/src/tool-execution/` holds one guarded step chain (resolve against the offered set, parse, enabled, permissions, a low-risk-only `PolicyGate`, a late final guard, execute with timeout and abort, frame the result as untrusted data, persist), and `tool_executions` (migration 0003) stores hashes and sizes only. Startup reconcile now also marks running tool executions interrupted. The executor is composed by the loop since P3-04.
+
+P3-04 (bounded agent loop, ADR-0023, decisions/bounded-agent-loop) is done, verified with scripted ports, the fake provider and SQLite only: `runAgent` in `packages/agent-runtime/src/loop/`, limits from `ANTON_AGENT_*` (a limit stop is a completed run with a fixed notice and reason `limit_reached`; the wall clock is soft; retries are opt-in), the `tool.requested`, `tool.started` and `tool.completed` events, and `pnpm dev:fake` with the dev-only `dev.echo` tool. The real gateway never ran a tool round trip (live checks pending) and the production registry is empty until P3-07. Next: P3-05 (context builder), which must re-include tool exchanges as atomic units and count the history window after filtering.
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release

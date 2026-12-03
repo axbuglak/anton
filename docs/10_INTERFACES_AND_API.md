@@ -141,6 +141,8 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/runs/$RUN/cancel
 
 `infrastructure/scripts/p2-05-curl-flow.sh` runs the whole flow, including validation errors, a send during a run, a cancel and an archive, and exits non-zero on the first unexpected status. It needs a running server. `pnpm dev:fake` starts one with a scripted fake model and no gateway credentials (development only, never for real data). A run of that script on 2026-12-02 used the scripted model, not the real gateway.
 
+`infrastructure/scripts/p3-04-tool-flow.sh` does the same for the agent loop (P3-04): against `pnpm dev:fake`, `/echo hello` makes the scripted model call the dev-only `dev.echo` tool (events `tool.requested`, `tool.started`, `tool.completed`, a tool-role message and a final answer), and `/loop` calls it in every round until a limit stops the run. Production registers no tools. The loop bounds come from `ANTON_AGENT_MAX_TOOL_ROUNDS`, `ANTON_AGENT_MAX_TOOL_EXECUTIONS`, `ANTON_AGENT_MAX_WALL_CLOCK_MS`, `ANTON_AGENT_MAX_TRANSIENT_RETRIES`, `ANTON_TOOL_MAX_RESULT_CHARS` and `ANTON_RUN_RESULT_BUDGET_CHARS` (see `.env.example`).
+
 #### Routing behaviour
 
 - Only the listed methods exist. Any other method, a HEAD request (GET routes do not get a HEAD twin, so HEAD cannot open a stream), and any unknown path answer `404 not_found`, not 405.
@@ -187,7 +189,17 @@ Potential event types:
 - `run.failed`
 - `run.cancelled`
 
-Implemented in P2-03 to P2-05 (ADR-0014): the types are the six events `run.started`, `assistant.delta`, `assistant.message`, `run.completed`, `run.failed` and `run.cancelled`. The tool and approval events are planned (P3, P5). Each event is one SSE frame (`id: <seq>`, `event: <type>`, `data: <JSON>`), where `seq` starts at 1 per run and has no gaps. The stream starts with `retry: 3000`, sends a `: ping` comment every 15 seconds and ends after the terminal event (`run.completed`, `run.failed` or `run.cancelled`). A client that reconnects sends `Last-Event-ID: <last seq>` and receives only the later events. The server keeps at most 8,192 events or 1 MiB per run and the last 50 runs, for 5 minutes after the run ends.
+Implemented in P2-03 to P2-05 (ADR-0014) and P3-04 (ADR-0023): the types are the nine events `run.started`, `assistant.delta`, `assistant.message`, `tool.requested`, `tool.started`, `tool.completed`, `run.completed`, `run.failed` and `run.cancelled`. `approval.required` is planned (P5). Each event is one SSE frame (`id: <seq>`, `event: <type>`, `data: <JSON>`), where `seq` starts at 1 per run and has no gaps. The stream starts with `retry: 3000`, sends a `: ping` comment every 15 seconds and ends after the terminal event (`run.completed`, `run.failed` or `run.cancelled`). A client that reconnects sends `Last-Event-ID: <last seq>` and receives only the later events. The server keeps at most 8,192 events or 1 MiB per run and the last 50 runs, for 5 minutes after the run ends.
+
+Tool events (P3-04, [ADR-0023](adr/0023-bounded-agent-loop.md)) carry facts only, never arguments, results or the provider call id. Per tool call the order is `tool.requested`, `tool.started`, `tool.completed`:
+
+| Event | Payload |
+| --- | --- |
+| `tool.requested` | `messageId` (the assistant message of the round), `callOrdinal` (per-run integer from 1), `toolId` (registry ID, or `null` when the model named a tool that was not offered) |
+| `tool.started` | `callOrdinal`, `toolId` |
+| `tool.completed` | `callOrdinal`, `toolId`, `executionId` (`exec_...`), `durationMs`, `outcome` (`succeeded` with `resultChars` and `truncated`; `rejected` with a `reason`; `failed` with a `code`; `timed_out`; `cancelled`) |
+
+The text of a tool round, if the model wrote any, is announced with `assistant.message` when the round is stored. A round with no text publishes no `assistant.message`, and its stored row has an empty text. A run that hits a limit ends with `run.completed` (finish reason `stop`) after a final `assistant.message` that contains the fixed limit notice. `run.failed` and `run.cancelled` carry the `messageId` of the assistant message still open at the end of the run, or `null` when none is open. The web client does not render tool events yet (P3-08), and message DTOs do not expose the `limitReached` metadata.
 
 Title rule (P2-08, [ADR-0019](adr/0019-conversation-navigation-and-history-ui.md)): when the first message is sent to a conversation whose title is still `New conversation`, the server sets the title from that message: whitespace collapsed to single spaces, control, bidi, zero-width and invisible characters removed, at most 60 code points plus `…`, unchanged if nothing visible remains. An explicit title is never overwritten. As a result `title` in conversation responses carries the start of the person's first message. A secret pasted at the start of a first message would show in the title, which is a documented limitation with no redaction.
 

@@ -10,6 +10,7 @@ import {
   TEST_ASSISTANT_MESSAGE_ID,
   TEST_CONVERSATION_ID,
   TEST_RUN_ID,
+  TEST_SECOND_ASSISTANT_MESSAGE_ID,
   TEST_USER_MESSAGE_ID,
   assistantMessage,
   delta,
@@ -18,6 +19,9 @@ import {
   runCompleted,
   runFailed,
   runStarted,
+  toolCompleted,
+  toolRequested,
+  toolStarted,
 } from "../testing/events.js";
 import { createFakeApiClient } from "../testing/fake-api-client.js";
 import { createScriptedRun } from "../testing/scripted-run.js";
@@ -1449,5 +1453,94 @@ describe("lifecycle", () => {
 
     expect(harness.result.current.status).toBe("idle");
     expect(harness.streamRunEvents).not.toHaveBeenCalled();
+  });
+});
+
+describe("runs with tool calls", () => {
+  const SECOND = TEST_SECOND_ASSISTANT_MESSAGE_ID;
+
+  it("shows one message per round and ignores the tool events", async () => {
+    const harness = setup();
+    await startRun(harness);
+
+    await pushEvents(
+      harness,
+      runStarted(),
+      delta("Let me check."),
+      assistantMessage("Let me check."),
+      toolRequested(),
+      toolStarted(),
+      toolCompleted(),
+      delta("Done.", { messageId: SECOND }),
+    );
+    harness.frames.runFrame();
+    await pushEvents(
+      harness,
+      assistantMessage("Done.", { messageId: SECOND }),
+      runCompleted({ messageId: SECOND }),
+    );
+
+    expect(harness.result.current.status).toBe("completed");
+    expect(
+      harness.result.current.messages.map((message) => [
+        message.role,
+        message.status,
+        message.text,
+      ]),
+    ).toEqual([
+      ["user", "complete", "Hi"],
+      ["assistant", "complete", "Let me check."],
+      ["assistant", "complete", "Done."],
+    ]);
+  });
+
+  it("reattaches over a persisted tool transcript without a stuck bubble or doubled text", async () => {
+    const harness = setup({
+      server: {
+        activeRunId: TEST_RUN_ID,
+        messages: [
+          USER_ROW,
+          messageDto({ id: "msg_R1", role: "assistant", status: "complete", text: "" }),
+          messageDto({ id: "msg_T1", role: "tool", status: "complete", text: "5" }),
+          messageDto({
+            id: SECOND,
+            role: "assistant",
+            status: "streaming",
+            text: "Do",
+          }),
+        ],
+      },
+    });
+    await settle();
+
+    expect(harness.result.current.messages.map((message) => message.id)).toEqual([
+      TEST_USER_MESSAGE_ID,
+      SECOND,
+    ]);
+
+    await pushEvents(
+      harness,
+      runStarted(),
+      assistantMessage("", { messageId: "msg_R1" }),
+      toolRequested({ messageId: "msg_R1" }),
+      toolStarted(),
+      toolCompleted(),
+      delta("Do", { messageId: SECOND }),
+      delta("ne", { messageId: SECOND }),
+    );
+    harness.frames.runFrame();
+    await pushEvents(
+      harness,
+      assistantMessage("Done", { messageId: SECOND }),
+      runCompleted({ messageId: SECOND }),
+    );
+
+    expect(harness.result.current.status).toBe("completed");
+    expect(
+      harness.result.current.messages.map((message) => [message.id, message.status, message.text]),
+    ).toEqual([
+      [TEST_USER_MESSAGE_ID, "complete", "Hi"],
+      [SECOND, "complete", "Done"],
+    ]);
   });
 });

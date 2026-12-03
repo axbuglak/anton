@@ -1,10 +1,11 @@
 import type { AntonEvent, AntonEventInput, RunErrorCode } from "@anton/domain";
 import { describe, expect, it } from "vitest";
-import { MAX_ASSISTANT_TEXT_LENGTH, MAX_DELTA_TEXT_LENGTH } from "./limits.js";
+import { MAX_ASSISTANT_TEXT_LENGTH, MAX_DELTA_TEXT_LENGTH, MAX_TOOL_ID_LENGTH } from "./limits.js";
 import { eventOfType, VALID_EVENTS, withoutAssigned } from "./fixtures.js";
 import { RUN_ERROR_CODES, SAFE_RUN_ERROR_MESSAGES, safeRunError } from "./run-error.js";
 import { antonEventInputSchema, antonEventSchema } from "./schemas.js";
 import { isTerminalEvent, TERMINAL_EVENT_TYPES } from "./terminal.js";
+import { TOOL_FAILURE_CODES, TOOL_REJECTION_REASONS } from "./tool-outcome.js";
 
 // Plain-data clone that lets a test change one field without a type error on the union.
 function mutate(event: AntonEvent, change: (draft: Record<string, unknown>) => void): unknown {
@@ -178,6 +179,307 @@ describe("antonEventSchema", () => {
     );
   });
 
+  describe("tool events", () => {
+    const TOOL_TYPES = ["tool.requested", "tool.started", "tool.completed"] as const;
+    const withPayload = (
+      type: (typeof TOOL_TYPES)[number],
+      change: (payload: Record<string, unknown>) => void,
+    ): unknown =>
+      mutate(eventOfType(type), (draft) => {
+        change(payloadOf(draft));
+      });
+    const withOutcome = (outcome: unknown): unknown =>
+      withPayload("tool.completed", (payload) => {
+        payload["outcome"] = outcome;
+      });
+
+    // The payload can carry facts only. A new key here must be a conscious decision, because
+    // arguments, results and provider call ids must never reach a client (CLAUDE.md audit rule).
+    it("carries exactly the agreed facts and nothing that could hold arguments or results", () => {
+      const keysOf = (type: (typeof TOOL_TYPES)[number]): string[] =>
+        Object.keys((eventOfType(type) as { payload: Record<string, unknown> }).payload).sort();
+
+      expect(keysOf("tool.requested")).toEqual(["callOrdinal", "messageId", "toolId"]);
+      expect(keysOf("tool.started")).toEqual(["callOrdinal", "toolId"]);
+      expect(keysOf("tool.completed")).toEqual([
+        "callOrdinal",
+        "durationMs",
+        "executionId",
+        "outcome",
+        "toolId",
+      ]);
+    });
+
+    it("declares the same payload keys in the schema as the fixtures use", () => {
+      const declared = (type: string): string[] => {
+        const option = antonEventSchema.options.find(
+          (candidate) => candidate.shape.type.value === type,
+        );
+        return Object.keys((option?.shape.payload as unknown as { shape: object }).shape).sort();
+      };
+
+      for (const type of TOOL_TYPES) {
+        const fixture = eventOfType(type) as { payload: Record<string, unknown> };
+        expect(declared(type)).toEqual(Object.keys(fixture.payload).sort());
+      }
+    });
+
+    it.each(["arguments", "args", "input", "result", "output", "text", "callId", "error"])(
+      "rejects a payload key %s on every tool event",
+      (key) => {
+        for (const type of TOOL_TYPES) {
+          expect(accepts(withPayload(type, (payload) => (payload[key] = "secret")))).toBe(false);
+        }
+      },
+    );
+
+    it.each(TOOL_TYPES)("rejects a missing field on %s", (type) => {
+      const fields = Object.keys((eventOfType(type) as { payload: object }).payload);
+
+      for (const field of fields) {
+        expect(
+          accepts(
+            withPayload(type, (payload) => {
+              Reflect.deleteProperty(payload, field);
+            }),
+          ),
+        ).toBe(false);
+      }
+    });
+
+    describe("callOrdinal", () => {
+      it.each(TOOL_TYPES)("on %s accepts 1 and the largest safe integer", (type) => {
+        expect(accepts(withPayload(type, (payload) => (payload["callOrdinal"] = 1)))).toBe(true);
+        const largest = withPayload(
+          type,
+          (payload) => (payload["callOrdinal"] = Number.MAX_SAFE_INTEGER),
+        );
+
+        expect(accepts(largest)).toBe(true);
+      });
+
+      it.each([
+        0,
+        -1,
+        1.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.MAX_SAFE_INTEGER + 1,
+        1e21,
+        "1",
+        null,
+        undefined,
+      ])("on every tool event rejects %j", (ordinal) => {
+        for (const type of TOOL_TYPES) {
+          const event = withPayload(type, (payload) => (payload["callOrdinal"] = ordinal));
+
+          expect(accepts(event)).toBe(false);
+        }
+      });
+    });
+
+    describe("toolId", () => {
+      const withToolId = (toolId: unknown): unknown[] =>
+        TOOL_TYPES.map((type) => withPayload(type, (payload) => (payload["toolId"] = toolId)));
+
+      it.each(["echo", "obsidian.search", "web.search_news", "a", "a1.b2_c3", "notes.v2"])(
+        "accepts %j",
+        (toolId) => {
+          expect(withToolId(toolId).every(accepts)).toBe(true);
+        },
+      );
+
+      it("accepts null on every tool event: the model named a tool that does not exist", () => {
+        expect(withToolId(null).every(accepts)).toBe(true);
+      });
+
+      it.each([
+        "",
+        "Echo",
+        "1echo",
+        "_echo",
+        "echo_",
+        "echo__x",
+        "echo-x",
+        "echo x",
+        "echo\n",
+        "\necho",
+        ".echo",
+        "echo.",
+        "a..b",
+        "a._b",
+        "a.1b",
+        "ech\u00f6",
+        "\uff45cho",
+        "обер",
+        "echo\u0000",
+        42,
+        undefined,
+      ])("rejects %j", (toolId) => {
+        expect(withToolId(toolId).some(accepts)).toBe(false);
+      });
+
+      it("accepts the longest ID and rejects one more character", () => {
+        expect(withToolId("a".repeat(MAX_TOOL_ID_LENGTH)).every(accepts)).toBe(true);
+        expect(withToolId("a".repeat(MAX_TOOL_ID_LENGTH + 1)).some(accepts)).toBe(false);
+      });
+    });
+
+    describe("tool.requested messageId", () => {
+      it.each(["", "run_01ABC", "msg_", "msg_1\n", null, undefined])("rejects %j", (messageId) => {
+        const event = withPayload(
+          "tool.requested",
+          (payload) => (payload["messageId"] = messageId),
+        );
+
+        expect(accepts(event)).toBe(false);
+      });
+    });
+
+    describe("tool.completed", () => {
+      it.each(["", "exec_", "msg_01ABC", "exec_1\n", "exec_" + "a".repeat(65), null, 5])(
+        "rejects executionId %j",
+        (executionId) => {
+          const event = withPayload(
+            "tool.completed",
+            (payload) => (payload["executionId"] = executionId),
+          );
+
+          expect(accepts(event)).toBe(false);
+        },
+      );
+
+      it("accepts the longest execution id", () => {
+        const event = withPayload(
+          "tool.completed",
+          (payload) => (payload["executionId"] = "exec_" + "a".repeat(64)),
+        );
+
+        expect(accepts(event)).toBe(true);
+      });
+
+      it.each([0, 1, 120_000, Number.MAX_SAFE_INTEGER])("accepts durationMs %j", (durationMs) => {
+        const event = withPayload(
+          "tool.completed",
+          (payload) => (payload["durationMs"] = durationMs),
+        );
+
+        expect(accepts(event)).toBe(true);
+      });
+
+      it.each([
+        -1,
+        1.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.MAX_SAFE_INTEGER + 1,
+        "5",
+        null,
+      ])("rejects durationMs %j", (durationMs) => {
+        const event = withPayload(
+          "tool.completed",
+          (payload) => (payload["durationMs"] = durationMs),
+        );
+
+        expect(accepts(event)).toBe(false);
+      });
+    });
+
+    describe("outcome", () => {
+      it.each([
+        { status: "succeeded", resultChars: 0, truncated: false },
+        { status: "succeeded", resultChars: 1_000_000, truncated: true },
+        ...TOOL_REJECTION_REASONS.map((reason) => ({ status: "rejected", reason })),
+        ...TOOL_FAILURE_CODES.map((code) => ({ status: "failed", code })),
+        { status: "timed_out" },
+        { status: "cancelled" },
+      ])("accepts %j", (outcome) => {
+        expect(accepts(withOutcome(outcome))).toBe(true);
+      });
+
+      it.each([
+        ["an unknown status", { status: "running" }],
+        ["the recovery-only status", { status: "interrupted" }],
+        ["a missing status", { resultChars: 1, truncated: false }],
+        ["a null outcome", null],
+        ["a string outcome", "succeeded"],
+        ["succeeded without resultChars", { status: "succeeded", truncated: false }],
+        ["succeeded without truncated", { status: "succeeded", resultChars: 1 }],
+        [
+          "succeeded with negative resultChars",
+          { status: "succeeded", resultChars: -1, truncated: false },
+        ],
+        [
+          "succeeded with fractional resultChars",
+          { status: "succeeded", resultChars: 1.5, truncated: false },
+        ],
+        [
+          "succeeded with NaN resultChars",
+          { status: "succeeded", resultChars: Number.NaN, truncated: false },
+        ],
+        [
+          "succeeded with a string truncated",
+          { status: "succeeded", resultChars: 1, truncated: "no" },
+        ],
+        [
+          "succeeded carrying a failure code",
+          { status: "succeeded", resultChars: 1, truncated: false, code: "tool_threw" },
+        ],
+        [
+          "succeeded carrying the result text",
+          { status: "succeeded", resultChars: 1, truncated: false, text: "x" },
+        ],
+        ["rejected without a reason", { status: "rejected" }],
+        ["rejected with an unknown reason", { status: "rejected", reason: "denied" }],
+        [
+          "rejected with a failure code as its reason",
+          { status: "rejected", reason: "tool_threw" },
+        ],
+        ["rejected with resultChars", { status: "rejected", reason: "disabled", resultChars: 1 }],
+        ["failed without a code", { status: "failed" }],
+        ["failed with an unknown code", { status: "failed", code: "boom" }],
+        ["failed with a rejection reason as its code", { status: "failed", code: "disabled" }],
+        ["failed with the error text", { status: "failed", code: "tool_threw", message: "stack" }],
+        ["timed_out with a code", { status: "timed_out", code: "tool_threw" }],
+        ["timed_out with a reason", { status: "timed_out", reason: "disabled" }],
+        ["cancelled with extra data", { status: "cancelled", resultChars: 0 }],
+      ])("rejects %s", (_name, outcome) => {
+        expect(accepts(withOutcome(outcome))).toBe(false);
+      });
+
+      it("lists the same rejection reasons and failure codes as the domain", () => {
+        expect([...TOOL_REJECTION_REASONS]).toEqual([
+          "unknown_tool",
+          "invalid_arguments",
+          "disabled",
+          "permission_denied",
+          "policy_denied",
+          "duplicate_call",
+        ]);
+        expect([...TOOL_FAILURE_CODES]).toEqual([
+          "tool_threw",
+          "output_schema_mismatch",
+          "output_not_json",
+          "output_too_large",
+        ]);
+      });
+    });
+
+    it("rejects the type of one tool event with the payload of another", () => {
+      const started = eventOfType("tool.started") as { payload: unknown };
+      const asRequested = mutate(eventOfType("tool.requested"), (draft) => {
+        draft["payload"] = started.payload;
+      });
+      const requested = eventOfType("tool.requested") as { payload: unknown };
+      const asStarted = mutate(eventOfType("tool.started"), (draft) => {
+        draft["payload"] = requested.payload;
+      });
+
+      expect(accepts(asRequested)).toBe(false);
+      expect(accepts(asStarted)).toBe(false);
+    });
+  });
+
   describe("run.completed usage", () => {
     const withUsage = (usage: Record<string, unknown>): unknown =>
       mutate(eventOfType("run.completed"), (draft) => (payloadOf(draft)["usage"] = usage));
@@ -284,6 +586,9 @@ describe("isTerminalEvent", () => {
     ["run.started", false],
     ["assistant.delta", false],
     ["assistant.message", false],
+    ["tool.requested", false],
+    ["tool.started", false],
+    ["tool.completed", false],
     ["run.completed", true],
     ["run.failed", true],
     ["run.cancelled", true],

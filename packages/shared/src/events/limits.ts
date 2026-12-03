@@ -1,3 +1,4 @@
 export const MAX_DELTA_TEXT_LENGTH = 16_384;
 export const MAX_ASSISTANT_TEXT_LENGTH = 100_000;
 export const MAX_RUN_ERROR_MESSAGE_LENGTH = 200;
+export const MAX_TOOL_ID_LENGTH = 64;

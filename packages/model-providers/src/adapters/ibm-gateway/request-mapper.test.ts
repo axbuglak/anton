@@ -174,7 +174,7 @@ describe("toChatCompletionRequest", () => {
         { role: "user", content: "Time?" },
         {
           role: "assistant",
-          content: "",
+          content: null,
           tool_calls: [
             {
               id: "call_1",
@@ -185,6 +185,18 @@ describe("toChatCompletionRequest", () => {
         },
         { role: "tool", tool_call_id: "call_1", content: '{"time":"12:00"}' },
       ]);
+    });
+
+    it("sends null content for a tool-call message without text, an empty string otherwise", () => {
+      const withCalls = toChatCompletionRequest(
+        { messages: [assistantMessage("", calls)], tools: [TIME_TOOL] },
+        MODEL,
+      ).messages[0];
+      const withoutCalls = toChatCompletionRequest({ messages: [assistantMessage("")] }, MODEL)
+        .messages[0];
+
+      expect(withCalls).toMatchObject({ role: "assistant", content: null });
+      expect(withoutCalls).toEqual({ role: "assistant", content: "" });
     });
 
     it("keeps assistant text next to its tool calls and sends no index field", () => {
@@ -229,6 +241,10 @@ describe("toChatCompletionRequest", () => {
         Record<string, unknown>
       >;
       const fixtureCalls = expected[1]?.["tool_calls"] as Array<Record<string, unknown>>;
+      // Deliberate difference: the capture sent "" next to tool_calls, the mapper sends null (P3-04).
+      const fixtureAssistant = expected[1] ?? {};
+      expect(fixtureAssistant["content"]).toBe("");
+      fixtureAssistant["content"] = null;
       for (const call of fixtureCalls) {
         delete call["index"];
         const fn = call["function"] as { arguments: string };

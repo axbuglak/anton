@@ -15,7 +15,8 @@ export interface WireToolCall {
 
 export interface WireAssistantMessage {
   readonly role: "assistant";
-  readonly content: string;
+  /** Null only for a tool-call message without text: some Claude-backed gateways reject "". */
+  readonly content: string | null;
   readonly tool_calls?: readonly WireToolCall[];
 }
 

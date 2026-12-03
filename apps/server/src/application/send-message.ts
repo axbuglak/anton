@@ -1,3 +1,5 @@
+import { DEFAULT_AGENT_LIMITS, createRealScheduler, runAgent } from "@anton/agent-runtime";
+import type { AgentLoopDeps, LoopOutcome } from "@anton/agent-runtime";
 import {
   DEFAULT_CONVERSATION_TITLE,
   EventBusError,
@@ -6,9 +8,15 @@ import {
   systemMessage,
   userMessage,
 } from "@anton/domain";
-import type { ChatRepositories, Conversation, RunError, StoredMessage } from "@anton/domain";
+import type {
+  ChatRepositories,
+  Conversation,
+  Permission,
+  RunError,
+  StoredMessage,
+} from "@anton/domain";
 import type { ModelRequest } from "@anton/model-providers";
-import { safeRunError } from "@anton/shared";
+import { MAX_ASSISTANT_TEXT_LENGTH, safeRunError } from "@anton/shared";
 import { createActiveRuns } from "./active-runs.js";
 import type { ActiveRun } from "./active-runs.js";
 import { SendMessageError } from "./chat-errors.js";
@@ -26,11 +34,11 @@ import type {
 import { deriveConversationTitle } from "./derive-conversation-title.js";
 import { buildHistory } from "./history-window.js";
 import { describeError } from "./log-fields.js";
+import { NO_TOOLS_CATALOG, NO_TOOLS_EXECUTOR, createLoopPorts } from "./loop-ports.js";
+import { createModelTurn } from "./model-turn.js";
 import { scheduleRealTimeout } from "./schedule-timeout.js";
 import { createRunPublisher } from "./run-event-publisher.js";
 import type { RunPublisher } from "./run-event-publisher.js";
-import type { RunOutcome } from "./run-outcome.js";
-import { consumeStream } from "./run-stream.js";
 import { createRunTracker } from "./run-tracker.js";
 import { createRunSettler } from "./settle-run.js";
 import type { RunContext } from "./settle-run.js";
@@ -54,7 +62,13 @@ import { validateUserText } from "./validate-user-text.js";
 export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   const { provider, repositories, bus, clock, ids, logger } = deps;
   const modelId = deps.modelId ?? null;
+  // Without tools the loop makes one model call, exactly the single-shot flow of P2.
+  const toolCatalog = deps.toolCatalog ?? NO_TOOLS_CATALOG;
+  const toolExecutor = deps.toolExecutor ?? NO_TOOLS_EXECUTOR;
+  const agentLimits = deps.agentLimits ?? DEFAULT_AGENT_LIMITS;
+  const grantedPermissions = deps.grantedPermissions ?? new Set<Permission>();
   const scheduleTimeout = deps.scheduleTimeout ?? scheduleRealTimeout;
+  const scheduleRetry = deps.scheduleRetry ?? createRealScheduler();
   const activeRuns = createActiveRuns(MAX_CONCURRENT_RUNS);
   const runTracker = createRunTracker(repositories.runs, logger);
   let shuttingDown = false;
@@ -111,16 +125,15 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     const { request, userMessageId, assistantMessageId } = prepared;
 
     const stats = { deltaCount: 0 };
-    const publisher = countDeltas(
-      createRunPublisher(bus, { runId, conversationId, assistantMessageId }),
-      stats,
-    );
+    const publisher = countDeltas(createRunPublisher(bus, { runId, conversationId }), stats);
     const context: RunContext = {
       run,
-      assistantMessageId,
       publisher,
       startedAtMs: clock.now().getTime(),
       stats,
+      status: "model_running",
+      openMessageId: assistantMessageId,
+      lastMessageId: assistantMessageId,
       settled: false,
       cancelDeadline: () => undefined,
     };
@@ -233,7 +246,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     try {
       context.publisher.started(userMessageId);
     } catch (error) {
-      failPlaceholder(conversationId, context.assistantMessageId, runId);
+      failPlaceholder(conversationId, context.lastMessageId, runId);
       if (!(error instanceof EventBusError)) {
         runTracker.tryFail(runId, "internal_error", safeRunError("internal", false));
         throw error;
@@ -258,39 +271,80 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
 
   // Never rejects: every failure becomes an outcome, and `settle` frees the slot in any case.
   async function runInBackground(context: RunContext, request: ModelRequest): Promise<void> {
-    const accumulator = { text: "" };
     // An object, because the timer callback sets it while TypeScript only sees the initial value.
     const deadline = { exceeded: false };
     context.cancelDeadline = scheduleTimeout(() => {
       deadline.exceeded = true;
       context.run.controller.abort();
     }, MAX_RUN_DURATION_MS);
-    let outcome: RunOutcome;
+    let outcome: LoopOutcome;
     try {
-      outcome = await consumeStream({
-        provider,
-        request,
-        signal: context.run.controller.signal,
-        requestId: context.run.runId,
-        publisher: context.publisher,
-        logger,
-        accumulator,
-      });
+      outcome = await runAgent(
+        {
+          runId: context.run.runId,
+          conversationId: context.run.conversationId,
+          messages: request.messages,
+          signal: context.run.controller.signal,
+          startedAtMs: context.startedAtMs,
+          initialMessageId: context.lastMessageId,
+        },
+        loopDeps(context),
+      );
     } catch (error) {
-      logger.error({ runId: context.run.runId, ...describeError(error) }, "run stream failed");
-      outcome = { kind: "failed", text: accumulator.text, error: safeRunError("internal", false) };
+      // The loop reports every fault as an outcome, so a throw is a bug (or invalid limits). The
+      // context still knows the open placeholder and the stored status for the failed settle.
+      logger.error({ runId: context.run.runId, ...describeError(error) }, "agent loop failed");
+      outcome = {
+        kind: "failed",
+        text: "",
+        error: safeRunError("internal", false),
+        cause: "internal",
+        usage: null,
+        openMessageId: context.openMessageId,
+      };
     }
     if (deadline.exceeded && outcome.kind === "cancelled") {
-      settle(context, deadlineFailure(outcome.text), "deadline");
+      settle(context, deadlineFailure(outcome), "deadline");
       return;
     }
     settle(context, outcome);
   }
 
-  // A deadline abort looks like a user cancel to the stream, so it is told apart here. A run that
+  function loopDeps(context: RunContext): AgentLoopDeps {
+    const { runId } = context.run;
+    return {
+      turn: createModelTurn({ provider, runId, publisher: context.publisher, logger }),
+      catalog: toolCatalog,
+      executor: toolExecutor,
+      ...createLoopPorts({
+        messages: repositories.messages,
+        runTracker,
+        providerId: provider.id,
+        context,
+      }),
+      clock,
+      schedule: scheduleRetry,
+      limits: agentLimits,
+      grantedPermissions,
+      logger,
+      ...(deps.runResultBudgetChars === undefined
+        ? {}
+        : { resultBudgetChars: deps.runResultBudgetChars }),
+      maxTextChars: MAX_ASSISTANT_TEXT_LENGTH,
+    };
+  }
+
+  // A deadline abort looks like a user cancel to the loop, so it is told apart here. A run that
   // already finished on its own keeps its outcome.
-  function deadlineFailure(text: string): RunOutcome {
-    return { kind: "failed", text, error: safeRunError("timeout", true) };
+  function deadlineFailure(cancelled: Extract<LoopOutcome, { kind: "cancelled" }>): LoopOutcome {
+    return {
+      kind: "failed",
+      text: cancelled.text,
+      error: safeRunError("timeout", true),
+      cause: "provider",
+      usage: cancelled.usage,
+      openMessageId: cancelled.openMessageId,
+    };
   }
 
   function cancelRun(runId: string): CancelRunResult {
@@ -349,8 +403,8 @@ function requireOpenConversation(
 function countDeltas(publisher: RunPublisher, stats: { deltaCount: number }): RunPublisher {
   return {
     ...publisher,
-    delta: (text, onPublished) => {
-      publisher.delta(text, (piece) => {
+    delta: (messageId, text, onPublished) => {
+      publisher.delta(messageId, text, (piece) => {
         stats.deltaCount += 1;
         onPublished?.(piece);
       });

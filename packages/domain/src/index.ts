@@ -125,6 +125,9 @@ export type {
   RunStartedEvent,
   RunUsage,
   TerminalEventType,
+  ToolCompletedEvent,
+  ToolRequestedEvent,
+  ToolStartedEvent,
 } from "./events.js";
 export type {
   EventBus,

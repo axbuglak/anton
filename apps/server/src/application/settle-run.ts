@@ -1,3 +1,4 @@
+import type { LoopOutcome } from "@anton/agent-runtime";
 import type {
   Clock,
   JsonObject,
@@ -5,6 +6,7 @@ import type {
   MessageStatus,
   RunChange,
   RunError,
+  RunStatus,
   RunTransitionReason,
   Usage,
 } from "@anton/domain";
@@ -15,22 +17,27 @@ import type { ActiveRun, ActiveRuns } from "./active-runs.js";
 import { describeError } from "./log-fields.js";
 import { normalizeUsage } from "./normalize-usage.js";
 import type { RunPublisher } from "./run-event-publisher.js";
-import type { RunOutcome } from "./run-outcome.js";
 import { StaleRunError } from "./run-tracker.js";
 import type { RunTracker } from "./run-tracker.js";
 
-/** Every run is in `model_running` when it settles: tool states arrive with P3-04. */
-const SETTLING_STATUS = "model_running";
 /** One retry covers a transient lock (SQLITE_BUSY) without delaying the terminal event for long. */
 const TERMINAL_ADVANCE_ATTEMPTS = 2;
 
 export interface RunContext {
   readonly run: ActiveRun;
-  readonly assistantMessageId: string;
   readonly publisher: RunPublisher;
   readonly startedAtMs: number;
   /** Text chunks published to clients, for the end-of-run log line. */
   readonly stats: { deltaCount: number };
+  /**
+   * The run's status as stored. The loop ports keep it current, and `settle` uses it as the
+   * compare-and-set `expected`, because a run can end in any of the loop's transient states.
+   */
+  status: RunStatus;
+  /** The assistant message still streaming, or null between a tool round and the next call. */
+  openMessageId: string | null;
+  /** The newest assistant message of the run, for the end-of-run log line and the first placeholder. */
+  lastMessageId: string;
   /** Makes `settle` idempotent: the first outcome wins. */
   settled: boolean;
   /** Cancels the run deadline timer. `settle` calls it, so no timer outlives its run. */
@@ -51,7 +58,11 @@ export interface SettleDeps {
 /** Why the outcome came about, when the outcome alone does not say. */
 export type SettleTrigger = "deadline";
 
-export type SettleRun = (context: RunContext, outcome: RunOutcome, trigger?: SettleTrigger) => void;
+export type SettleRun = (
+  context: RunContext,
+  outcome: LoopOutcome,
+  trigger?: SettleTrigger,
+) => void;
 
 /**
  * Closure factory. The returned function persists the final message, moves the run to its terminal
@@ -62,7 +73,7 @@ export type SettleRun = (context: RunContext, outcome: RunOutcome, trigger?: Set
 export function createRunSettler(deps: SettleDeps): SettleRun {
   const { messages, runTracker, activeRuns, providerId, clock, logger } = deps;
 
-  function settle(context: RunContext, outcome: RunOutcome, trigger?: SettleTrigger): void {
+  function settle(context: RunContext, outcome: LoopOutcome, trigger?: SettleTrigger): void {
     if (context.settled) {
       return;
     }
@@ -76,7 +87,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
         {
           runId,
           conversationId,
-          assistantMessageId: context.assistantMessageId,
+          assistantMessageId: context.lastMessageId,
           outcome: finalOutcome.kind,
           durationMs: clock.now().getTime() - context.startedAtMs,
           deltaCount: context.stats.deltaCount,
@@ -96,28 +107,30 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   // final write of a completed answer fails.
   function persist(
     context: RunContext,
-    outcome: RunOutcome,
+    outcome: LoopOutcome,
     trigger: SettleTrigger | undefined,
-  ): RunOutcome {
+  ): LoopOutcome {
     const { runId } = context.run;
     switch (outcome.kind) {
       case "completed":
         return persistCompleted(context, outcome);
       case "failed":
-        tryTransition(context, "failed", outcome.text);
+        tryTransition(context, outcome.openMessageId, "failed", outcome.text);
         advanceRunTerminal(runId, {
-          expected: SETTLING_STATUS,
+          expected: context.status,
           next: "failed",
           reason: failureReason(outcome.error, trigger),
           error: outcome.error,
+          ...usageChange(outcome.usage),
         });
         return outcome;
       case "cancelled":
-        tryTransition(context, "cancelled", outcome.text);
+        tryTransition(context, outcome.openMessageId, "cancelled", outcome.text);
         advanceRunTerminal(runId, {
-          expected: SETTLING_STATUS,
+          expected: context.status,
           next: "cancelled",
           reason: deps.isShuttingDown() ? "server_shutdown" : "user_cancel",
+          ...usageChange(outcome.usage),
         });
         return outcome;
     }
@@ -125,35 +138,53 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
 
   function persistCompleted(
     context: RunContext,
-    outcome: Extract<RunOutcome, { kind: "completed" }>,
-  ): RunOutcome {
+    outcome: Extract<LoopOutcome, { kind: "completed" }>,
+  ): LoopOutcome {
     const { runId } = context.run;
     try {
-      transition(context, "complete", outcome.text, completionMetadata(outcome));
+      transition(
+        context,
+        outcome.finalMessageId,
+        "complete",
+        outcome.text,
+        completionMetadata(outcome),
+      );
     } catch (error) {
       logger.error({ runId, ...describeError(error) }, "persisting answer failed");
-      return persistFailedWrite(context, outcome.text);
+      return persistFailedWrite(context, outcome);
     }
     advanceRunTerminal(runId, {
-      expected: SETTLING_STATUS,
+      expected: context.status,
       next: "completed",
-      reason: "answer_complete",
+      // A limit stop is a normal completion, told apart by its reason.
+      reason: outcome.limit === null ? "answer_complete" : "limit_reached",
       finishReason: outcome.finishReason,
-      ...(outcome.usage === null ? {} : { usage: storableUsage(outcome.usage) }),
+      ...usageChange(outcome.usage),
     });
     return outcome;
   }
 
-  function persistFailedWrite(context: RunContext, text: string): RunOutcome {
+  function persistFailedWrite(
+    context: RunContext,
+    outcome: Extract<LoopOutcome, { kind: "completed" }>,
+  ): LoopOutcome {
     const error = safeRunError("internal", false);
-    tryTransition(context, "failed", text);
+    tryTransition(context, outcome.finalMessageId, "failed", outcome.text);
     advanceRunTerminal(context.run.runId, {
-      expected: SETTLING_STATUS,
+      expected: context.status,
       next: "failed",
       reason: "persist_failed",
       error,
+      ...usageChange(outcome.usage),
     });
-    return { kind: "failed", text, error };
+    return {
+      kind: "failed",
+      text: outcome.text,
+      error,
+      cause: "internal",
+      usage: outcome.usage,
+      openMessageId: outcome.finalMessageId,
+    };
   }
 
   // The message is already final, so a failed run write is retried once in the same settle. If it
@@ -182,20 +213,21 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
 
   function transition(
     context: RunContext,
+    messageId: string | null,
     next: MessageStatus,
     text: string,
     providerMetadata?: JsonObject,
   ): void {
-    const result = messages.transitionStatus(
-      context.run.conversationId,
-      context.assistantMessageId,
-      {
-        expected: "streaming",
-        next,
-        message: assistantMessage(text),
-        ...(providerMetadata === undefined ? {} : { providerMetadata }),
-      },
-    );
+    // A tool round settled the last message and no new one was opened: nothing is streaming.
+    if (messageId === null) {
+      return;
+    }
+    const result = messages.transitionStatus(context.run.conversationId, messageId, {
+      expected: "streaming",
+      next,
+      message: assistantMessage(text),
+      ...(providerMetadata === undefined ? {} : { providerMetadata }),
+    });
     if (result.outcome === "stale") {
       logger.warn(
         { runId: context.run.runId, actualStatus: result.actualStatus },
@@ -204,9 +236,14 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
     }
   }
 
-  function tryTransition(context: RunContext, next: MessageStatus, text: string): void {
+  function tryTransition(
+    context: RunContext,
+    messageId: string | null,
+    next: MessageStatus,
+    text: string,
+  ): void {
     try {
-      transition(context, next, text);
+      transition(context, messageId, next, text);
     } catch (error) {
       logger.error(
         { runId: context.run.runId, ...describeError(error) },
@@ -215,34 +252,42 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
     }
   }
 
-  function completionMetadata(outcome: Extract<RunOutcome, { kind: "completed" }>): JsonObject {
+  function completionMetadata(outcome: Extract<LoopOutcome, { kind: "completed" }>): JsonObject {
     const { inputTokens, outputTokens, costUsd } = storableUsage(outcome.usage);
     return {
       providerId,
       finishReason: outcome.finishReason,
       usage: { inputTokens, outputTokens, ...(costUsd === undefined ? {} : { costUsd }) },
+      // Only a limit stop sets it, so a normal answer stores the same metadata as before.
+      ...(outcome.limit === null ? {} : { limitReached: outcome.limit }),
     };
   }
 
-  function publishTerminal(context: RunContext, outcome: RunOutcome): void {
+  function publishTerminal(context: RunContext, outcome: LoopOutcome): void {
     const { publisher } = context;
     switch (outcome.kind) {
       case "completed":
-        tryPublish(context, () => {
-          publisher.assistantMessage(outcome.text);
+        tryPublish(context, outcome, () => {
+          publisher.assistantMessage(outcome.finalMessageId, outcome.text);
         });
-        tryPublish(context, () => {
-          publisher.completed(outcome.finishReason, normalizeUsage(outcome.usage));
+        tryPublish(context, outcome, () => {
+          publisher.completed(
+            outcome.finalMessageId,
+            outcome.finishReason,
+            normalizeUsage(outcome.usage),
+          );
         });
         return;
+      // Only the message that was still open is stopped. Between rounds none is open, and the
+      // newest message is a settled round that must stay complete in the client.
       case "failed":
-        tryPublish(context, () => {
-          publisher.failed(outcome.error);
+        tryPublish(context, outcome, () => {
+          publisher.failed(outcome.openMessageId, outcome.error);
         });
         return;
       case "cancelled":
-        tryPublish(context, () => {
-          publisher.cancelled();
+        tryPublish(context, outcome, () => {
+          publisher.cancelled(outcome.openMessageId);
         });
         return;
     }
@@ -251,7 +296,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   // The bus refusing the event as invalid must not leave the run without a terminal event: a live
   // run is never evicted, so enough of them would exhaust the bus. A fixed `run.failed` always
   // passes the schema. A closed bus is the one refusal that is only logged: nothing can be done.
-  function tryPublish(context: RunContext, publish: () => void): void {
+  function tryPublish(context: RunContext, outcome: LoopOutcome, publish: () => void): void {
     try {
       publish();
     } catch (error) {
@@ -260,14 +305,14 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
         "terminal publish failed",
       );
       if (error instanceof EventBusError && error.code === "invalid_event") {
-        publishFallbackFailure(context);
+        publishFallbackFailure(context, outcome);
       }
     }
   }
 
-  function publishFallbackFailure(context: RunContext): void {
+  function publishFallbackFailure(context: RunContext, outcome: LoopOutcome): void {
     try {
-      context.publisher.failed(safeRunError("internal", false));
+      context.publisher.failed(terminalMessageId(outcome), safeRunError("internal", false));
     } catch (error) {
       logger.error(
         { runId: context.run.runId, ...describeError(error) },
@@ -277,6 +322,11 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   }
 
   return settle;
+}
+
+/** The message a terminal event names: the answer that was stored, or the one left open. */
+function terminalMessageId(outcome: LoopOutcome): string | null {
+  return outcome.kind === "completed" ? outcome.finalMessageId : outcome.openMessageId;
 }
 
 /** An internal failure is not a provider fault, and a deadline is told apart by its trigger. */
@@ -292,7 +342,12 @@ function failureReason(error: RunError, trigger: SettleTrigger | undefined): Run
  * them as they are. The run row only stores what the provider really reported (callers skip this
  * for a null usage, so the row stays NULL: it is never estimated), while the event carries 0 and 0.
  */
-function storableUsage(usage: Usage | null): Usage {
+export function storableUsage(usage: Usage | null): Usage {
   const { inputTokens, outputTokens, costUsd } = normalizeUsage(usage);
   return { inputTokens, outputTokens, ...(costUsd === undefined ? {} : { costUsd }) };
+}
+
+/** The run row stores usage only when the provider reported some, so a null stays out. */
+function usageChange(usage: Usage | null): { readonly usage?: Usage } {
+  return usage === null ? {} : { usage: storableUsage(usage) };
 }

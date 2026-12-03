@@ -8,7 +8,10 @@ export interface HistoryOptions {
 
 /**
  * Prompt history from stored messages in sequence order. Keeps user messages of any status and
- * assistant messages with status complete; drops other assistant rows and system/tool rows. The
+ * assistant messages with status complete; drops other assistant rows and system/tool rows. Tool
+ * exchanges (an assistant row with tool calls and its tool rows) are left out entirely in P3-04:
+ * a half-kept exchange would be rejected by providers, and P3-05 re-includes whole exchanges as
+ * atomic units. The final answer of a run that used tools is a plain assistant row and stays. The
  * newest message is always kept; the character cap sums text lengths from newest backwards; leading
  * non-user messages are dropped last.
  *
@@ -31,12 +34,13 @@ function isPromptEligible(row: StoredMessage): boolean {
   if (row.message.role === "user") {
     return true;
   }
-  return row.message.role === "assistant" && row.status === "complete" && hasContent(row.message);
+  return row.message.role === "assistant" && row.status === "complete" && hasText(row.message);
 }
 
-// An empty assistant message is useless context, and some gateways reject it in the history.
-function hasContent(message: AssistantMessage): boolean {
-  return message.toolCalls.length > 0 || message.content.some((part) => part.text !== "");
+// An empty assistant message is useless context, and some gateways reject it in the history. A
+// row that requested tools is part of an exchange and is left out with it.
+function hasText(message: AssistantMessage): boolean {
+  return message.toolCalls.length === 0 && message.content.some((part) => part.text !== "");
 }
 
 function withinCharacterCap(messages: readonly Message[], maxCharacters: number): Message[] {

@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { AGENT_LIMIT_RANGES } from "@anton/agent-runtime";
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_AGENT_CONFIG, MAX_CONFIGURED_TOOL_RESULT_CHARS } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
 import { loadConfig } from "./load-config.js";
 import { REPO_ROOT } from "./repo-root.js";
@@ -379,5 +381,98 @@ describe("loadConfig database path", () => {
 
   it("is part of the frozen config", () => {
     expect(Object.isFrozen(loadConfig({}).database)).toBe(true);
+  });
+});
+
+describe("loadConfig agent limits", () => {
+  const CASES = [
+    { variable: "ANTON_AGENT_MAX_TOOL_ROUNDS", key: "maxToolRounds", min: 1, max: 32, fallback: 8 },
+    {
+      variable: "ANTON_AGENT_MAX_TOOL_EXECUTIONS",
+      key: "maxToolExecutions",
+      min: 1,
+      max: 128,
+      fallback: 16,
+    },
+    {
+      variable: "ANTON_AGENT_MAX_WALL_CLOCK_MS",
+      key: "maxWallClockMs",
+      min: 1000,
+      max: 600_000,
+      fallback: 300_000,
+    },
+    {
+      variable: "ANTON_AGENT_MAX_TRANSIENT_RETRIES",
+      key: "maxTransientRetries",
+      min: 0,
+      max: 3,
+      fallback: 0,
+    },
+    {
+      variable: "ANTON_TOOL_MAX_RESULT_CHARS",
+      key: "maxToolResultChars",
+      min: 1,
+      max: MAX_CONFIGURED_TOOL_RESULT_CHARS,
+      fallback: 20_000,
+    },
+    {
+      variable: "ANTON_RUN_RESULT_BUDGET_CHARS",
+      key: "runResultBudgetChars",
+      min: 1,
+      max: 2_000_000,
+      fallback: 200_000,
+    },
+  ] as const;
+
+  it("uses the documented defaults for an empty environment", () => {
+    expect(loadConfig({}).agent).toEqual({
+      maxToolRounds: 8,
+      maxToolExecutions: 16,
+      maxWallClockMs: 300_000,
+      maxTransientRetries: 0,
+      maxToolResultChars: 20_000,
+      runResultBudgetChars: 200_000,
+    });
+  });
+
+  it("freezes the agent section", () => {
+    expect(Object.isFrozen(loadConfig({}).agent)).toBe(true);
+  });
+
+  it("keeps the defaults inside the agent-runtime limit ranges", () => {
+    for (const range of Object.keys(AGENT_LIMIT_RANGES) as (keyof typeof AGENT_LIMIT_RANGES)[]) {
+      const { min, max } = AGENT_LIMIT_RANGES[range];
+      expect(DEFAULT_AGENT_CONFIG[range]).toBeGreaterThanOrEqual(min);
+      expect(DEFAULT_AGENT_CONFIG[range]).toBeLessThanOrEqual(max);
+    }
+  });
+
+  describe.each(CASES)("$variable", ({ variable, key, min, max, fallback }) => {
+    it("accepts both ends of the range", () => {
+      expect(loadConfig({ [variable]: String(min) }).agent[key]).toBe(min);
+      expect(loadConfig({ [variable]: String(max) }).agent[key]).toBe(max);
+    });
+
+    it("rejects values just outside the range", () => {
+      for (const value of [String(min - 1), String(max + 1)]) {
+        expect(captureConfigError({ [variable]: value }).issues[0]?.variable).toBe(variable);
+      }
+    });
+
+    it("rejects non-numeric values without echoing them", () => {
+      const error = captureConfigError({ [variable]: "lots-of-secret" });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
+      expect(`${error.message}${JSON.stringify(error.issues)}`).not.toContain("lots-of-secret");
+    });
+
+    it("rejects decimals", () => {
+      expect(captureConfigError({ [variable]: "1.5" }).issues[0]?.variable).toBe(variable);
+    });
+
+    it("treats an empty value as the default", () => {
+      expect(loadConfig({ [variable]: "" }).agent[key]).toBe(fallback);
+      expect(loadConfig({ [variable]: "   " }).agent[key]).toBe(fallback);
+    });
   });
 });

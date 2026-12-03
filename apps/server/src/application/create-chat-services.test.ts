@@ -3,13 +3,48 @@ import type { SqliteDatabase } from "@anton/database";
 import { EventBusError, userMessage } from "@anton/domain";
 import type { AntonEvent, AntonEventInput } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
-import { afterEach, describe, expect, it } from "vitest";
+import type * as AgentRuntime from "@anton/agent-runtime";
+import { createToolRegistry } from "@anton/tool-registry";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSystemClock } from "../clock/system-clock.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createLogger } from "../logging/create-logger.js";
 import { stallingScript, textScript } from "./chat-test-harness.js";
 import { createChatServices, shutdownChatServices } from "./create-chat-services.js";
 import type { ChatServices } from "./create-chat-services.js";
+import type { ChatServiceDeps } from "./chat-service.js";
+import type * as SendMessage from "./send-message.js";
+
+type AgentRuntimeModule = typeof AgentRuntime;
+type SendMessageModule = typeof SendMessage;
+
+// Spies that keep the real implementations: they record what the composition passes on.
+const spies = vi.hoisted(() => ({
+  executorDeps: [] as unknown[],
+  chatDeps: [] as ChatServiceDeps[],
+}));
+
+vi.mock("@anton/agent-runtime", async (importOriginal) => {
+  const actual = await importOriginal<AgentRuntimeModule>();
+  return {
+    ...actual,
+    createToolExecutor: (deps: Parameters<typeof actual.createToolExecutor>[0]) => {
+      spies.executorDeps.push(deps);
+      return actual.createToolExecutor(deps);
+    },
+  };
+});
+
+vi.mock("./send-message.js", async (importOriginal) => {
+  const actual = await importOriginal<SendMessageModule>();
+  return {
+    ...actual,
+    createChatService: (deps: ChatServiceDeps) => {
+      spies.chatDeps.push(deps);
+      return actual.createChatService(deps);
+    },
+  };
+});
 
 const MAX_WAIT_TICKS = 1_000;
 const SECRET_MARKER = "SECRET-listener-message";
@@ -18,6 +53,8 @@ const databases: SqliteDatabase[] = [];
 const services: ChatServices[] = [];
 
 afterEach(async () => {
+  spies.executorDeps.length = 0;
+  spies.chatDeps.length = 0;
   for (const created of services.splice(0)) {
     await created.shutdown();
   }
@@ -258,3 +295,105 @@ function busErrorCode(action: () => unknown): string | undefined {
   }
   return undefined;
 }
+
+describe("createChatServices tool composition", () => {
+  const LIMITS = {
+    maxToolRounds: 3,
+    maxToolExecutions: 5,
+    maxWallClockMs: 60_000,
+    maxTransientRetries: 0,
+  };
+
+  function setupWithCatalog() {
+    const toolCatalog = createToolRegistry();
+    const { logger } = createCapturingLogger();
+    const created = createChatServices({
+      database: createMigratedDatabase(),
+      provider: new FakeProvider(),
+      logger,
+      toolCatalog,
+      agentLimits: LIMITS,
+      maxToolResultChars: 123,
+      runResultBudgetChars: 4567,
+    });
+    services.push(created);
+    return { toolCatalog, created };
+  }
+
+  it("builds no executor and passes no tool fields without a catalog", () => {
+    setup(new FakeProvider());
+
+    expect(spies.executorDeps).toEqual([]);
+    const chatDeps = spies.chatDeps[0];
+    expect(chatDeps).toBeDefined();
+    expect(chatDeps?.toolCatalog).toBeUndefined();
+    expect(chatDeps?.toolExecutor).toBeUndefined();
+    expect(chatDeps?.agentLimits).toBeUndefined();
+    expect(chatDeps?.grantedPermissions).toBeUndefined();
+  });
+
+  it("hands the loop limits to the chat service even without a catalog", () => {
+    const { logger } = createCapturingLogger();
+    const created = createChatServices({
+      database: createMigratedDatabase(),
+      provider: new FakeProvider(),
+      logger,
+      agentLimits: LIMITS,
+    });
+    services.push(created);
+
+    expect(spies.executorDeps).toEqual([]);
+    expect(spies.chatDeps[0]?.agentLimits).toEqual(LIMITS);
+    expect(spies.chatDeps[0]?.toolCatalog).toBeUndefined();
+  });
+
+  it("builds the executor over the catalog with the configured result cap", () => {
+    const { toolCatalog } = setupWithCatalog();
+
+    expect(spies.executorDeps).toHaveLength(1);
+    expect(spies.executorDeps[0]).toMatchObject({ catalog: toolCatalog, maxResultChars: 123 });
+  });
+
+  it("uses the default policy gate: low risk runs, anything else is denied", () => {
+    setupWithCatalog();
+    const { policy } = spies.executorDeps[0] as {
+      policy: { evaluate(query: { tool: { risk: string } }): unknown };
+    };
+
+    expect(policy.evaluate({ tool: { risk: "low" } })).toEqual({ decision: "allow" });
+    expect(policy.evaluate({ tool: { risk: "medium" } })).toMatchObject({ decision: "deny" });
+  });
+
+  it("hands the chat service the catalog, executor, limits and an empty granted set", () => {
+    const { toolCatalog } = setupWithCatalog();
+
+    const chatDeps = spies.chatDeps[0];
+    expect(chatDeps?.toolCatalog).toBe(toolCatalog);
+    expect(chatDeps?.toolExecutor).toBeDefined();
+    expect(chatDeps?.agentLimits).toEqual(LIMITS);
+    expect(chatDeps?.grantedPermissions?.size).toBe(0);
+  });
+
+  it("hands the chat service the per-run result budget, and none without a catalog", () => {
+    setupWithCatalog();
+    expect(spies.chatDeps[0]?.runResultBudgetChars).toBe(4567);
+
+    spies.chatDeps.length = 0;
+    setup(new FakeProvider());
+    expect(spies.chatDeps[0]?.runResultBudgetChars).toBeUndefined();
+  });
+
+  it("builds no chat service, and so no tool wiring, without a provider", () => {
+    const { logger } = createCapturingLogger();
+    const created = createChatServices({
+      database: createMigratedDatabase(),
+      provider: undefined,
+      logger,
+      toolCatalog: createToolRegistry(),
+    });
+    services.push(created);
+
+    expect(created.chat).toBeUndefined();
+    expect(spies.chatDeps).toEqual([]);
+  });
+});

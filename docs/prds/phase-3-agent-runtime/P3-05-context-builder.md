@@ -33,3 +33,9 @@ Summarization of old history (later, measured). Retrieval (P4-08).
 Unit tests; log (redacted) context size per run and check it manually.
 
 Spec refs: §6.7, §7.4, §9.6, §5.9.
+
+## Inherited from P3-04 ([ADR-0023](../../adr/0023-bounded-agent-loop.md))
+- `buildHistory` leaves tool exchanges out entirely today (an assistant row with tool calls and its tool rows). Re-include them as atomic units, and only when every call of the round has its result row: after a cancel, a limit or a crash a stored round can have fewer tool rows than calls, and a half exchange is rejected by providers.
+- `HISTORY_WINDOW_MESSAGES` (40) counts raw stored rows before filtering, so tool runs use up the window while their rows are dropped and the effective context shrinks. Count after filtering, or move to the token budget above.
+- A tool row holds the framed untrusted result (ADR-0022). Keep the frame when it is sent again, and apply the redaction hook to it as to any other outgoing content.
+- An assistant row with tool calls and no text is sent to the gateway as `content: null` (unverified, see the P3-04 table in `docs/live-checks.md`).

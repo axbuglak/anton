@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { messageDto } from "../testing/chat-fixtures.js";
 import { TEST_CONVERSATION_ID } from "../testing/events.js";
 import { createFakeApiClient } from "../testing/fake-api-client.js";
+import { chatReducer, initialChatState } from "./chat-reducer.js";
 import { HISTORY_PAGE_LIMIT, MAX_HISTORY_PAGES, MAX_RENDERED_MESSAGES } from "./limits.js";
 import { loadHistory } from "./history-loader.js";
 
@@ -83,6 +84,87 @@ describe("loadHistory", () => {
     const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
 
     expect(history.messages.map((message) => message.id)).toEqual(["msg_u", "msg_a"]);
+  });
+
+  describe("tool transcripts", () => {
+    const transcript = (): MessageDto[] => [
+      messageDto({ id: "msg_u", role: "user", text: "What is 2+2?" }),
+      messageDto({ id: "msg_a1", role: "assistant", status: "complete", text: "" }),
+      messageDto({ id: "msg_t", role: "tool", status: "complete", text: "4" }),
+      messageDto({ id: "msg_a2", role: "assistant", status: "complete", text: "It is 4." }),
+    ];
+
+    it("drops the tool row and the assistant row that only carried tool calls", async () => {
+      const { api } = clientWithPages([{ items: transcript(), nextCursor: null }]);
+
+      const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+      expect(history.messages.map((message) => [message.id, message.text])).toEqual([
+        ["msg_u", "What is 2+2?"],
+        ["msg_a2", "It is 4."],
+      ]);
+      expect(history.trimmed).toBe(false);
+    });
+
+    it("keeps a tool round that also had text", async () => {
+      const items = [
+        messageDto({ id: "msg_u", role: "user" }),
+        messageDto({ id: "msg_a1", role: "assistant", text: "Let me check." }),
+        messageDto({ id: "msg_t", role: "tool", text: "4" }),
+        messageDto({ id: "msg_a2", role: "assistant", text: "It is 4." }),
+      ];
+      const { api } = clientWithPages([{ items, nextCursor: null }]);
+
+      const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+      expect(history.messages.map((message) => message.id)).toEqual(["msg_u", "msg_a1", "msg_a2"]);
+    });
+
+    it.each(["streaming", "failed", "cancelled"] as const)(
+      "keeps an empty assistant row that is %s, because it shows the state of the run",
+      async (status) => {
+        const items = [
+          messageDto({ id: "msg_u", role: "user" }),
+          messageDto({ id: "msg_a", role: "assistant", status, text: "" }),
+        ];
+        const { api } = clientWithPages([{ items, nextCursor: null }]);
+
+        const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+        expect(history.messages.map((message) => [message.id, message.status])).toEqual([
+          ["msg_u", "complete"],
+          ["msg_a", status],
+        ]);
+      },
+    );
+
+    it("drops the rows across a page boundary and counts only what is shown", async () => {
+      const { api } = clientWithPages([
+        { items: transcript().slice(0, 2), nextCursor: "1" },
+        { items: transcript().slice(2), nextCursor: null },
+      ]);
+
+      const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+      expect(history.messages.map((message) => message.id)).toEqual(["msg_u", "msg_a2"]);
+    });
+
+    it("does not let reattach mark a settled tool round as streaming", async () => {
+      const { api } = clientWithPages([{ items: transcript(), nextCursor: null }]);
+      const history = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+      const state = chatReducer(
+        chatReducer(initialChatState, { type: "historyLoaded", ...history }),
+        { type: "runAccepted", runId: "run_TEST1" },
+      );
+
+      // Only the last answer of the turn is cleared for the replay. The empty tool round is gone,
+      // so no bubble is left stuck on "Answering...".
+      expect(state.messages.map((message) => [message.id, message.status])).toEqual([
+        ["msg_u", "complete"],
+        ["msg_a2", "streaming"],
+      ]);
+    });
   });
 
   it("keeps the newest messages and reports the cut", async () => {

@@ -8,6 +8,9 @@ import {
   runCompleted,
   runFailed,
   runStarted,
+  toolCompleted,
+  toolRequested,
+  toolStarted,
 } from "./events.js";
 
 beforeEach(resetEventSeq);
@@ -23,6 +26,11 @@ describe("event builders", () => {
       runFailed({ messageId: null }),
       runCancelled(),
       runCancelled({ messageId: null }),
+      toolRequested(),
+      toolRequested({ toolId: null }),
+      toolStarted(),
+      toolCompleted(),
+      toolCompleted({ toolId: null, outcome: { status: "rejected", reason: "unknown_tool" } }),
     ];
     for (const event of events) {
       expect(antonEventSchema.safeParse(event).success, event.type).toBe(true);

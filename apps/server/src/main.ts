@@ -1,5 +1,6 @@
 // Entry point: reads the config, creates the real provider and starts the server.
 import { DatabaseError } from "@anton/database";
+import { createToolRegistry } from "@anton/tool-registry";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
@@ -31,6 +32,8 @@ async function main(): Promise<void> {
     modelProvider,
     logger,
     modelId: modelIdOf(config.gateway),
+    // Empty on purpose: the first real tools register here in P3-07. No tool, no `tools` sent.
+    toolRegistry: createToolRegistry(),
   });
   installShutdownHandlers({
     server,

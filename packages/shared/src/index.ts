@@ -17,4 +17,7 @@ export type {
   RunStartedEvent,
   RunUsage,
   TerminalEventType,
+  ToolCompletedEvent,
+  ToolRequestedEvent,
+  ToolStartedEvent,
 } from "@anton/domain";

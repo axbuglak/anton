@@ -1,11 +1,13 @@
 // Composition root: the only place that wires concrete implementations together.
 import { basename } from "node:path";
+import type { AgentLimits } from "@anton/agent-runtime";
 import type { ModelProvider } from "@anton/model-providers";
+import type { ToolCatalog } from "@anton/tool-registry";
 import { createChatServices } from "./application/index.js";
 import type { ChatServices } from "./application/index.js";
 import { createAccessPolicy } from "./app/access-policy.js";
 import { buildApp } from "./app/build-app.js";
-import type { AppConfig } from "./config/app-config.js";
+import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
@@ -27,6 +29,11 @@ export interface StartServerOptions {
    * must not be recorded for a provider that does not use it.
    */
   readonly modelId?: string | null;
+  /**
+   * The tools the model may use. Production passes an empty registry (main.ts) until the first
+   * real tools register (P3-07). Only tests and the dev entry inject tools. Omit it for no tools.
+   */
+  readonly toolRegistry?: ToolCatalog;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -36,6 +43,16 @@ export type RunningServer = Closable;
 export function loggerOptionsFor(config: AppConfig): LoggerOptions {
   const secretValues = config.gateway.provider === undefined ? [] : [config.gateway.apiKey];
   return { level: config.logging.level, secretValues };
+}
+
+/** The loop gets the four run bounds only. The result caps belong to the tool pipeline. */
+function toAgentLimits(agent: AgentConfig): AgentLimits {
+  return {
+    maxToolRounds: agent.maxToolRounds,
+    maxToolExecutions: agent.maxToolExecutions,
+    maxWallClockMs: agent.maxWallClockMs,
+    maxTransientRetries: agent.maxTransientRetries,
+  };
 }
 
 /**
@@ -66,6 +83,15 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       provider: modelProvider,
       logger,
       modelId: options.modelId ?? null,
+      // The run bounds apply with or without tools, so they are never conditional.
+      agentLimits: toAgentLimits(config.agent),
+      ...(options.toolRegistry === undefined
+        ? {}
+        : {
+            toolCatalog: options.toolRegistry,
+            maxToolResultChars: config.agent.maxToolResultChars,
+            runResultBudgetChars: config.agent.runResultBudgetChars,
+          }),
     });
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptionsFor(config)),

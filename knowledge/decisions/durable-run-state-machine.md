@@ -3,7 +3,7 @@ type: Decision
 title: Durable run state machine and startup reconciliation (P3-01)
 description: "Runs are persisted with a pure domain transition table (11 statuses, 33 legal edges), a distinct terminal status interrupted set by startup reconciliation and the orphan self-heal, a runs and run_transitions schema with one active run per conversation, and GET /api/v1/runs/:id."
 tags: [runs, state-machine, p3-01, sqlite, reconciliation, recovery, interrupted, api]
-generated: { by: agent/mcp, at: "2026-12-03T03:09:36Z" }
+generated: { by: agent/mcp, at: "2026-12-03T06:53:27Z" }
 status: stable
 ---
 
@@ -26,6 +26,11 @@ Full record: docs/adr/0020-durable-run-state-machine-and-startup-reconciliation.
 - A running row after a crash means the tool's effects are unknown, so nothing is ever replayed.
 - Rows of runs healed by the `orphaned_active_run` self-heal are not touched by that path and stay `running` until the next startup. Accepted.
 - Retention deletion order is now tool_executions, run_transitions, runs, messages, conversations.
+
+## Extension in P3-04 (ADR-0023)
+- The loop exercises the tool states: per round model_running (or continuing_model) -> tool_policy_check (reason tool_calls_requested) -> tool_running (tools_started) -> continuing_model (tools_finished). No edge was added to the table (still 33). tool_policy_check is a pass-through until P5, where it can branch to awaiting_approval.
+- Closed reason list gains tool_calls_requested, tools_started, tools_finished and limit_reached. A limit stop ends the run completed with reason limit_reached and finish reason stop (answer_complete is the other completed reason). The loop never writes a terminal state: settle does. See decisions/bounded-agent-loop.
+- Crash windows added by the loop (mid-round, between rounds, mid-model-call) are covered by the existing startup reconciliation with no change. Rows of the in-flight round may be partial: a complete assistant row with tool calls can have fewer tool rows than calls.
 
 ## Known risks
 - Single process: a second server process on the same SQLite file runs reconcile at start and marks the first process's live runs interrupted. No lock or pidfile exists. Run one server per database file. A lock is a later hardening item (for example P10-03).

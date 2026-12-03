@@ -25,6 +25,8 @@ The agent runtime coordinates a model request and any tool calls needed to compl
 13. Persist final answer and usage.
 14. Mark the run complete or failed.
 
+Implemented in P3-04 ([ADR-0023](adr/0023-bounded-agent-loop.md)): `runAgent` in `packages/agent-runtime/src/loop/` is a plain function with an explicit `LoopState` that covers steps 8 to 12 and returns an outcome (`completed`, `failed` or `cancelled`). The server (`apps/server/src/application/send-message.ts`) does steps 1 to 7 (the memory and tool discovery of steps 5 and 6 are later PRDs) and settles the outcome in `settle-run.ts`, which is the only writer of a terminal run state. The loop never writes a terminal state. Per round it stores the assistant message with its tool calls, executes the calls one at a time through the pipeline (6.5), stores one tool message per call, moves the run through `tool_policy_check`, `tool_running` and `continuing_model`, and opens a new streaming message for the next model call. Calls of one round run sequentially. Steps 5, 6 and the approval pause of step 10 are not implemented yet (P4, P3-06, P5-03). The loop calls the model with the history of the conversation only. Tool exchanges of earlier runs are not part of that history until the context builder (P3-05).
+
 ## 6.3 Bounded execution
 
 Configure limits:
@@ -36,6 +38,24 @@ Configure limits:
 - Maximum retries for transient errors.
 
 The runtime must stop safely when a limit is reached and explain the limitation to the user.
+
+Implemented in P3-04 ([ADR-0023](adr/0023-bounded-agent-loop.md)). Defaults, ranges and variable names:
+
+| Limit | Variable | Default | Range |
+| --- | --- | --- | --- |
+| Tool rounds per run | `ANTON_AGENT_MAX_TOOL_ROUNDS` | 8 | 1 to 32 |
+| Tool executions per run | `ANTON_AGENT_MAX_TOOL_EXECUTIONS` | 16 | 1 to 128 |
+| Wall-clock time | `ANTON_AGENT_MAX_WALL_CLOCK_MS` | 300000 | 1000 to 600000 |
+| Transient retries of a model call | `ANTON_AGENT_MAX_TRANSIENT_RETRIES` | 0 (opt-in) | 0 to 3 |
+| One tool result sent to the model | `ANTON_TOOL_MAX_RESULT_CHARS` | 20000 | 1 to 400000 |
+| All tool results of one run | `ANTON_RUN_RESULT_BUDGET_CHARS` | 200000 | 1 to 2000000 |
+
+The per-tool timeout is the tool's own `timeoutMs`. The limit defaults are unmeasured guesses.
+
+- A limit stop ends the run as `completed` (finish reason `stop`, transition reason `limit_reached`, message metadata `limitReached`), not `failed`. The final text is the model's last words plus a fixed notice built without a model call, so the notice says which limit was reached and nothing the model or a tool produced reaches it.
+- The wall-clock limit is soft: it is checked between steps (the top of each loop pass and before each tool call) and cannot interrupt a model call or a running tool. The hard bounds are the tool timeouts, the stream caps of the gateway adapter and the 11 minute run deadline.
+- Retry applies only to a retryable failure before any output, and the gateway adapter already retries, which is why the default is 0. Tool calls are never retried.
+- Limits apply whether or not a tool registry is configured. With no tools offered, the model cannot request a tool, so the limits are inert.
 
 ## 6.4 Durable run state
 
@@ -88,7 +108,7 @@ Implemented in P3-03 ([ADR-0022](adr/0022-tool-execution-pipeline.md)), in `pack
 - Step 7 is the final guard (`steps/final-guard.ts`): a re-hash of the parsed input against the step 2 hash (a mismatch is a `rejected` row, reason `invalid_arguments`), abort check (a `cancelled` row), a late re-check of the live enabled flag (a `rejected` row, reason `disabled`), then the intent row, with no `await` between the re-check and `execute`. The idempotency key is `${runId}:${callOrdinal}`, and `callOrdinal` must be a positive safe integer; a second call with the same key gets `duplicate_call` and never runs.
 - Steps 8 to 11 are execution with a timeout and abort (`execute-with-limits.ts`), result normalization and framing as untrusted data (`frame-tool-result.ts`), persistence of status, hash and sizes, and a fixed safe text for the model (`rejection-texts.ts`).
 - A call refused by steps 1 to 5 or by the final guard is recorded as `rejected` and returned to the model as an error tool result. The pipeline throws `ToolPipelineError` only when a row cannot be stored, the key is too long or the call ordinal is not a positive safe integer, before any tool runs.
-- Not wired yet: the server does not compose the executor (no tools until P3-07, no loop until P3-04). Only the repository and startup recovery are wired.
+- Wired since P3-04: the server composes the executor and the loop calls it once per requested tool call (section 6.2). The production registry is empty until P3-07, so no tool exists in a production run. The dev server (`pnpm dev:fake`) registers `dev.echo`.
 
 ## 6.6 Tool discovery
 
@@ -157,6 +177,8 @@ A client may request cancellation. The backend should:
 - Prevent new tool calls after cancellation.
 - Record the final cancellation state.
 - Clearly report when a non-cancellable side effect may already have completed.
+
+Implemented in P3-04 ([ADR-0023](adr/0023-bounded-agent-loop.md)): the abort signal of the run is checked at the top of each loop pass, before a tool round is stored (so no half-written round is left), before each tool call and after each tool call returns. The signal reaches the provider call and the tool (the pipeline records `cancelled`). No tool starts after the signal aborts. A cancel while a tool runs ends with no open assistant message, and the `run.cancelled` event then carries `messageId: null`. A cancel between rounds leaves an empty cancelled placeholder row. The run deadline aborts the same signal and is settled as a `timeout` failure. A tool that ignores the abort is abandoned (ADR-0022), and the pipeline tells the model that its effects are unknown.
 
 
 ---

@@ -169,17 +169,27 @@ describe("buildHistory", () => {
     expect(history).toHaveLength(2);
   });
 
-  it("counts assistant tool calls as zero text", () => {
-    const history = buildHistory(
-      [
-        user(1, "ab"),
-        row(2, assistantMessage("", [{ id: "c", name: "t", arguments: {} }])),
-        user(3, "cd"),
-      ],
-      { maxCharacters: 4 },
-    );
+  it("leaves a whole tool exchange out and keeps the final answer of that run", () => {
+    const toolCall = { id: "c", name: "test.echo", arguments: {} };
+    const history = buildHistory([
+      user(1, "question"),
+      row(2, assistantMessage("let me check", [toolCall])),
+      row(3, toolResultMessage("c", "framed result")),
+      row(4, assistantMessage("the answer")),
+      user(5, "follow-up"),
+    ]);
 
-    expect(history).toHaveLength(3);
+    expect(texts(history)).toEqual(["question", "the answer", "follow-up"]);
+  });
+
+  it("leaves out an assistant row that only requested tools", () => {
+    const history = buildHistory([
+      user(1),
+      row(2, assistantMessage("", [{ id: "c", name: "t", arguments: {} }])),
+      user(3),
+    ]);
+
+    expect(texts(history)).toEqual(["u1", "u3"]);
   });
 
   it("returns the stored message objects and does not mutate the input", () => {

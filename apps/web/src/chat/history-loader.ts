@@ -3,9 +3,12 @@ import type { MessageDto } from "@anton/shared";
 import type { ChatMessage } from "./chat-types.js";
 import { HISTORY_PAGE_LIMIT, MAX_HISTORY_PAGES, MAX_RENDERED_MESSAGES } from "./limits.js";
 
-// System and tool rows are not part of the visible conversation.
+// System and tool rows are not part of the visible conversation. Neither is a finished assistant
+// round that only requested tools: its text is empty, and a bubble for it would show nothing but
+// would look live to a reattach (which marks assistant rows of the turn as streaming).
 function toChatMessage({ id, role, status, text }: MessageDto): ChatMessage | null {
   if (role !== "user" && role !== "assistant") return null;
+  if (role === "assistant" && status === "complete" && text === "") return null;
   return { key: id, id, role, status, text };
 }
 
