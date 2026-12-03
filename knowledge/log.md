@@ -1,4 +1,18 @@
 ## 2026-12-03
+* **Update** [2026-12-03T02:07:17Z]: Updated concept `decisions/tool-definition-and-registry.md`. — Correct schema key limit wording to match final code
+* **Update** [2026-12-03T01:52:04Z]: Updated concept `architecture/tool-execution-pipeline.md`. — Registry stage: parsed input hash, replay, late enabled check, default-deny listing, result caps
+* **Update** [2026-12-03T01:52:04Z]: Updated concept `architecture/package-boundaries.md`. — Correct tool-registry lint claim (bare built-ins, globals)
+* **Update** [2026-12-03T01:52:04Z]: Updated concept `decisions/tool-definition-and-registry.md`. — Review hardening: lint guard result, forbidden characters, limits, clone-then-validate, parsed input, listForModel default deny, new obligations
+* **Update** [2026-12-03T01:18:58Z]: Updated concept `decisions/tool-definition-and-registry.md`. — Remove duplicate related links
+* **Relate** [2026-12-03T01:18:38Z]: Linked `decisions/tool-definition-and-registry.md` to `decisions/gateway-adapter-tool-calling.md` (Tool IDs may not contain __ because the adapter encodes dots as __ and caps the wire name at 64).
+* **Relate** [2026-12-03T01:18:38Z]: Linked `decisions/tool-definition-and-registry.md` to `architecture/package-boundaries.md` (tool-registry dependencies, domain vocabulary and the node:* ban).
+* **Relate** [2026-12-03T01:18:38Z]: Linked `decisions/tool-definition-and-registry.md` to `architecture/tool-execution-pipeline.md` (The registry and catalog implement the resolve, validate and enabled steps).
+* **Update** [2026-12-03T01:18:38Z]: Updated concept `decisions/tool-definition-and-registry.md`. — Align with final code: strictObject required, runtime guard in defineTool, ToolOutputError
+* **Relate** [2026-12-03T01:14:19Z]: Linked `decisions/tool-definition-and-registry.md` to `plan/prd-roadmap.md` (P3-02 status and next PRD are tracked in the roadmap).
+* **Update** [2026-12-03T01:14:19Z]: Updated concept `plan/prd-roadmap.md`. — P3-02 done (tool registry, ADR-0021), P3-03 next
+* **Update** [2026-12-03T01:12:41Z]: Updated concept `architecture/package-boundaries.md`. — P3-02: tool-registry dependencies, domain vocabulary, node:* ban
+* **Update** [2026-12-03T01:12:41Z]: Updated concept `architecture/tool-execution-pipeline.md`. — P3-02: registry and catalog stage, ValidatedInput brand
+* **Creation** [2026-12-03T01:12:26Z]: Documented concept `decisions/tool-definition-and-registry.md` (Tool definition and registry (P3-02)).
 * **Update** [2026-12-03T00:55:40Z]: Updated concept `decisions/durable-run-state-machine.md`. — P3-01 fix: interrupted sources, usage rule, settle window, single-process known risk, retention note, modelId source.
 * **Update** [2026-12-03T00:55:40Z]: Updated concept `decisions/send-message-use-case.md`. — P3-01 fix: code list names reconcile-interrupted-runs and run-tracker (recover-interrupted-messages was deleted).
 

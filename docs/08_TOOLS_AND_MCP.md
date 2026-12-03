@@ -26,6 +26,22 @@ interface ToolDefinition<TInput = unknown, TOutput = unknown> {
 
 Separate metadata from executable implementation if needed for MCP tools and dynamic discovery.
 
+### 8.2.1 Implemented registry (P3-02)
+
+Interim note until the authoring guide (P3-07). Details and reasons are in [ADR-0021](adr/0021-tool-definition-and-registry.md).
+
+- `packages/tool-registry` splits the shape above into serializable `ToolMetadata` and a `ToolImplementation` (`parseInput`, `execute`). `defineTool` builds both from one Zod object schema, and the JSON Schema is derived from it.
+- The provider-facing tool name is the tool `id`. `name` is a display label for clients and is never sent to the model.
+- An ID is one or more lowercase segments joined by dots (`obsidian.search`, `search_tools`). `__` is not allowed in an ID because the gateway adapter encodes `.` as `__` (ADR-0010).
+- `risk` and `permissions` use the vocabulary in `packages/domain` (`tool-policy.ts`). `system.execute` is rejected at registration.
+- The runtime sees a read-only `ToolCatalog`. Only the composition root holds the `ToolRegistry` that can register tools and enable or disable them. A tool receives a `ToolContext` with a run ID, a conversation ID, an abort signal, a logger and a clock, and nothing else.
+- Names, descriptions, keywords, categories and every string and key of an input schema reject invisible and format characters (control, format, surrogate, private-use, default-ignorable, filler), so emoji with joiners are rejected. MCP metadata goes through the same validation. Size limits: schema 8192 bytes, 16 levels deep, string values up to 1024 characters, schema keys up to 128 characters, description 1024 characters, one tool result 1,000,000 characters.
+- `parseInput` returns the deep-cloned, frozen output of the schema (defaults, coercion and transforms applied). The approval hash must cover this value. It can be passed to `execute` more than once, so single use of an approval is enforced by the execution pipeline (P3-03). The pipeline also checks `enabled` again right before `execute`, because a `resolve` result is a snapshot.
+- `listForModel` needs `grantedPermissions` and offers nothing the permission set does not cover. `list` and `search` are unfiltered by default, so the model-facing search tool (P3-06) must pass `enabledOnly` and `grantedPermissions`.
+- `register` trusts its caller, which is only the composition root. MCP tools (P6) get a separate registration entry that forces `source: "mcp"` and `risk: "high"`.
+- Tool authors should not use `.catch()` in a tool schema: it silently accepts invalid model arguments.
+- Lint keeps the package free of Node built-ins (bare and `node:` names) and of `process`, `Buffer`, `fetch` and `require`.
+
 ## 8.3 Tool registry responsibilities
 
 - Register native tools.
