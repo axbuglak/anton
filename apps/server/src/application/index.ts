@@ -14,6 +14,7 @@ export {
   MAX_USER_TEXT_LENGTH,
 } from "./chat-limits.js";
 export { createChatService } from "./send-message.js";
-export { recoverInterruptedMessages } from "./recover-interrupted-messages.js";
+export { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
+export type { ReconciliationResult } from "./reconcile-interrupted-runs.js";
 export { createChatServices } from "./create-chat-services.js";
 export type { ChatServices, ChatServicesDeps } from "./create-chat-services.js";

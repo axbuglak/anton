@@ -74,6 +74,14 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   invalid_status: INTERNAL_ERROR_MAPPING,
   invalid_status_transition: INTERNAL_ERROR_MAPPING,
   role_changed: INTERNAL_ERROR_MAPPING,
+  run_not_found: { status: 404, code: "run_not_found", message: "Run not found." },
+  invalid_run: INTERNAL_ERROR_MAPPING,
+  illegal_run_transition: INTERNAL_ERROR_MAPPING,
+  run_already_active: {
+    status: 409,
+    code: "conversation_busy",
+    message: "The conversation already has a run in progress.",
+  },
   corrupt_row: INTERNAL_ERROR_MAPPING,
 };
 

@@ -56,6 +56,8 @@ cancelled
 
 Transitions must be explicit and validated. Persist state transitions and timestamps.
 
+Implemented in P3-01 ([ADR-0020](adr/0020-durable-run-state-machine-and-startup-reconciliation.md)): a distinct status, `interrupted`, was added to the list above. It is the 11th status and the 4th terminal one. It marks a run that no process is driving: startup reconciliation sets it for runs a crash or kill left in a transient status, and a later send sets it for an orphaned active run it finds. No `failed` error code (a client contract) is needed. The transition table lives in `packages/domain/src/run.ts` and is the single source of truth, and every transition is persisted in `run_transitions` with a reason.
+
 On restart:
 - Reconcile runs left in transient states.
 - Do not blindly repeat side effects.

@@ -6,11 +6,18 @@ import {
   type Conversation,
   type Message,
   type MessageStatus,
+  type Run,
   type StoredMessage,
 } from "@anton/domain";
-import { conversationDtoSchema, messageDtoSchema } from "@anton/shared";
+import {
+  conversationDtoSchema,
+  messageDtoSchema,
+  runDtoSchema,
+  safeRunError,
+  RUN_ERROR_CODES,
+} from "@anton/shared";
 import { describe, expect, it } from "vitest";
-import { toConversationDto, toMessageDto } from "./dto-mappers.js";
+import { toConversationDto, toMessageDto, toRunDto } from "./dto-mappers.js";
 
 const SECRET_MARKER = "SECRET-MARKER-9f3a";
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
@@ -151,5 +158,125 @@ describe("toMessageDto", () => {
   it("maps a message without provider metadata", () => {
     const noMetadata: StoredMessage = { ...stored(userMessage("hi")), providerMetadata: null };
     expect(messageDtoSchema.parse(toMessageDto(noMetadata)).text).toBe("hi");
+  });
+});
+
+const RUN_ID = "run_01HZX3Y0A1B2C3D4E5F6G7H8J9";
+
+const runningRun: Run = {
+  id: RUN_ID,
+  conversationId: conversation.id,
+  status: "model_running",
+  providerId: SECRET_MARKER,
+  modelId: `model-${SECRET_MARKER}`,
+  userMessageId: "msg_01HZX3Y0A1B2C3D4E5F6G7H8J0",
+  assistantMessageId: "msg_01HZX3Y0A1B2C3D4E5F6G7H8J1",
+  startedAt: CREATED_AT,
+  updatedAt: "2026-01-02T00:00:00.000Z",
+  completedAt: null,
+  errorCode: null,
+  errorRetryable: null,
+  finishReason: null,
+  usage: null,
+};
+
+// Parsing with the strict schema makes any leaked extra field a test failure.
+function mapRun(run: Run) {
+  return runDtoSchema.parse(toRunDto(run));
+}
+
+describe("toRunDto", () => {
+  it("maps a transient run with explicit nulls", () => {
+    expect(mapRun(runningRun)).toEqual({
+      id: RUN_ID,
+      conversationId: conversation.id,
+      status: "model_running",
+      startedAt: CREATED_AT,
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      completedAt: null,
+      error: null,
+      finishReason: null,
+      usage: null,
+      userMessageId: "msg_01HZX3Y0A1B2C3D4E5F6G7H8J0",
+      assistantMessageId: "msg_01HZX3Y0A1B2C3D4E5F6G7H8J1",
+    });
+  });
+
+  it("maps a completed run with its finish reason and usage", () => {
+    const dto = mapRun({
+      ...runningRun,
+      status: "completed",
+      completedAt: "2026-01-02T00:00:01.000Z",
+      finishReason: "length",
+      usage: { inputTokens: 5, outputTokens: 7, costUsd: 0.25 },
+    });
+    expect(dto).toMatchObject({
+      status: "completed",
+      completedAt: "2026-01-02T00:00:01.000Z",
+      finishReason: "length",
+      usage: { inputTokens: 5, outputTokens: 7, costUsd: 0.25 },
+      error: null,
+    });
+  });
+
+  it("omits costUsd when the provider reported none", () => {
+    const dto = mapRun({
+      ...runningRun,
+      status: "completed",
+      completedAt: CREATED_AT,
+      finishReason: "stop",
+      usage: { inputTokens: 1, outputTokens: 2 },
+    });
+    expect(dto.usage).toEqual({ inputTokens: 1, outputTokens: 2 });
+  });
+
+  it.each(RUN_ERROR_CODES)("builds the %s error text from the fixed table", (code) => {
+    const dto = mapRun({
+      ...runningRun,
+      status: "failed",
+      completedAt: CREATED_AT,
+      errorCode: code,
+      errorRetryable: true,
+    });
+    expect(dto.error).toEqual(safeRunError(code, true));
+  });
+
+  it("carries the retryable flag, and treats a missing one as not retryable", () => {
+    const failed: Run = {
+      ...runningRun,
+      status: "failed",
+      completedAt: CREATED_AT,
+      errorCode: "timeout",
+      errorRetryable: false,
+    };
+    expect(mapRun(failed).error?.retryable).toBe(false);
+    expect(mapRun({ ...failed, errorRetryable: null }).error?.retryable).toBe(false);
+  });
+
+  it.each(["cancelled", "interrupted"] as const)(
+    "maps a %s run without error or usage",
+    (status) => {
+      const dto = mapRun({ ...runningRun, status, completedAt: CREATED_AT });
+      expect(dto).toMatchObject({ status, error: null, usage: null, finishReason: null });
+    },
+  );
+
+  it("keeps provider id, model id and unknown fields out of the DTO", () => {
+    const withExtra = { ...runningRun, internalNote: SECRET_MARKER } as Run;
+    const serialized = JSON.stringify(toRunDto(withExtra));
+    expect(serialized).not.toContain(SECRET_MARKER);
+    expect(serialized).not.toContain("providerId");
+    expect(serialized).not.toContain("modelId");
+  });
+
+  it("does not copy extra keys of a stored usage object", () => {
+    const hostile = {
+      ...runningRun,
+      status: "completed",
+      completedAt: CREATED_AT,
+      finishReason: "stop",
+      usage: { inputTokens: 1, outputTokens: 2, rawBody: SECRET_MARKER },
+    } as Run;
+    expect(JSON.stringify(toRunDto(hostile))).not.toContain(SECRET_MARKER);
   });
 });

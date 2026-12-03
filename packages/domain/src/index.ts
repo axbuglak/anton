@@ -18,6 +18,36 @@ export type { Page, PageRequest } from "./pagination.js";
 export { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, resolvePageLimit } from "./pagination.js";
 export type { Clock, IdGenerator, IdPrefix } from "./ports.js";
 export type { RepositoryErrorCode } from "./repository-errors.js";
+export type {
+  NewRun,
+  Run,
+  RunChange,
+  RunStatus,
+  RunTransitionReason,
+  RunTransitionRecord,
+  RunTransitionResult,
+} from "./run.js";
+export {
+  IllegalRunTransitionError,
+  RUN_STATUSES,
+  RUN_TRANSITIONS,
+  RUN_TRANSITION_REASONS,
+  TERMINAL_RUN_STATUSES,
+  TRANSIENT_RUN_STATUSES,
+  assertRunTransition,
+  isAllowedRunTransition,
+  isFailureStatus,
+  isRunStatus,
+  isTerminalRunStatus,
+  isTransientRunStatus,
+} from "./run.js";
+export type { RunRepository } from "./run-repository.js";
+export {
+  RUN_ERROR_CODE_VALUES,
+  MAX_RUN_LABEL_LENGTH,
+  assertValidNewRun,
+  assertValidRunChange,
+} from "./run-validation.js";
 export { CorruptRowError, RepositoryError } from "./repository-errors.js";
 export type {
   ChatRepositories,

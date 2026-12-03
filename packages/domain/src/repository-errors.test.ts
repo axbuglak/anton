@@ -12,6 +12,10 @@ const CODES: readonly RepositoryErrorCode[] = [
   "invalid_status",
   "invalid_status_transition",
   "role_changed",
+  "run_not_found",
+  "invalid_run",
+  "illegal_run_transition",
+  "run_already_active",
   "corrupt_row",
 ];
 

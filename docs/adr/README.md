@@ -4,24 +4,25 @@ Significant decisions and deviations from the specification are recorded here (s
 
 The project's searchable memory of decisions is the OKF bundle in `knowledge/`. ADRs are the human-readable record, and each ADR with lasting effect has a matching OKF decision.
 
-| ADR                                                            | Title                                                   | Status   | Date       |
-| -------------------------------------------------------------- | ------------------------------------------------------- | -------- | ---------- |
-| [0001](0001-tooling.md)                                        | Monorepo tooling                                        | Accepted | 2026-11-27 |
-| [0002](0002-docs-split.md)                                     | Split the specification into docs/                      | Accepted | 2026-11-27 |
-| [0003](0003-log-sanitizer.md)                                  | Sanitize the final log line                             | Accepted | 2026-11-27 |
-| [0004](0004-retire-spec-rebuild-check.md)                      | Retire the exact-rebuild check of the specification     | Accepted | 2026-11-30 |
-| [0005](0005-provider-contract.md)                              | Provider contract and workspace package resolution      | Accepted | 2026-11-30 |
-| [0006](0006-conformance-suite-and-fake-provider.md)            | Conformance suite and fake provider                     | Accepted | 2026-11-30 |
-| [0007](0007-ibm-gateway-contract.md)                           | IBM gateway contract                                    | Accepted | 2026-12-01 |
-| [0008](0008-ibm-gateway-adapter-text-and-errors.md)            | IBM gateway adapter, text and errors                    | Accepted | 2026-12-02 |
-| [0009](0009-ibm-gateway-streaming-and-cancellation.md)         | IBM gateway adapter, streaming and cancellation         | Accepted | 2026-12-02 |
-| [0010](0010-ibm-gateway-tool-calling-and-structured-output.md) | IBM gateway adapter, tool calling and structured output | Accepted | 2026-12-02 |
-| [0011](0011-provider-smoke-cli-and-live-tests.md)              | Provider smoke CLI and opt-in live tests                | Accepted | 2026-12-02 |
-| [0012](0012-sqlite-foundation.md)                              | SQLite foundation on node:sqlite                        | Accepted | 2026-12-02 |
-| [0013](0013-chat-repositories.md)                              | Chat repositories                                       | Accepted | 2026-12-02 |
-| [0014](0014-event-contract-and-sse-transport.md)               | Event contract and SSE transport                        | Accepted | 2026-12-02 |
-| [0015](0015-send-message-use-case-and-run-lifecycle.md)        | Send-message use case and run lifecycle                 | Accepted | 2026-12-02 |
-| [0016](0016-conversation-http-api.md)                          | Conversation HTTP API, access policy and dev fake model | Accepted | 2026-12-02 |
-| [0017](0017-web-client-and-api-client.md)                      | Web client scaffold and typed API client                | Accepted | 2026-12-02 |
-| [0018](0018-chat-ui-run-state-and-markdown-rendering.md)       | Chat UI, run state and Markdown rendering               | Accepted | 2026-12-02 |
-| [0019](0019-conversation-navigation-and-history-ui.md)         | Conversation navigation and history UI                  | Accepted | 2026-12-03 |
+| ADR                                                                  | Title                                                   | Status   | Date       |
+| -------------------------------------------------------------------- | ------------------------------------------------------- | -------- | ---------- |
+| [0001](0001-tooling.md)                                              | Monorepo tooling                                        | Accepted | 2026-11-27 |
+| [0002](0002-docs-split.md)                                           | Split the specification into docs/                      | Accepted | 2026-11-27 |
+| [0003](0003-log-sanitizer.md)                                        | Sanitize the final log line                             | Accepted | 2026-11-27 |
+| [0004](0004-retire-spec-rebuild-check.md)                            | Retire the exact-rebuild check of the specification     | Accepted | 2026-11-30 |
+| [0005](0005-provider-contract.md)                                    | Provider contract and workspace package resolution      | Accepted | 2026-11-30 |
+| [0006](0006-conformance-suite-and-fake-provider.md)                  | Conformance suite and fake provider                     | Accepted | 2026-11-30 |
+| [0007](0007-ibm-gateway-contract.md)                                 | IBM gateway contract                                    | Accepted | 2026-12-01 |
+| [0008](0008-ibm-gateway-adapter-text-and-errors.md)                  | IBM gateway adapter, text and errors                    | Accepted | 2026-12-02 |
+| [0009](0009-ibm-gateway-streaming-and-cancellation.md)               | IBM gateway adapter, streaming and cancellation         | Accepted | 2026-12-02 |
+| [0010](0010-ibm-gateway-tool-calling-and-structured-output.md)       | IBM gateway adapter, tool calling and structured output | Accepted | 2026-12-02 |
+| [0011](0011-provider-smoke-cli-and-live-tests.md)                    | Provider smoke CLI and opt-in live tests                | Accepted | 2026-12-02 |
+| [0012](0012-sqlite-foundation.md)                                    | SQLite foundation on node:sqlite                        | Accepted | 2026-12-02 |
+| [0013](0013-chat-repositories.md)                                    | Chat repositories                                       | Accepted | 2026-12-02 |
+| [0014](0014-event-contract-and-sse-transport.md)                     | Event contract and SSE transport                        | Accepted | 2026-12-02 |
+| [0015](0015-send-message-use-case-and-run-lifecycle.md)              | Send-message use case and run lifecycle                 | Accepted | 2026-12-02 |
+| [0016](0016-conversation-http-api.md)                                | Conversation HTTP API, access policy and dev fake model | Accepted | 2026-12-02 |
+| [0017](0017-web-client-and-api-client.md)                            | Web client scaffold and typed API client                | Accepted | 2026-12-02 |
+| [0018](0018-chat-ui-run-state-and-markdown-rendering.md)             | Chat UI, run state and Markdown rendering               | Accepted | 2026-12-02 |
+| [0019](0019-conversation-navigation-and-history-ui.md)               | Conversation navigation and history UI                  | Accepted | 2026-12-03 |
+| [0020](0020-durable-run-state-machine-and-startup-reconciliation.md) | Durable run state machine and startup reconciliation    | Accepted | 2026-12-03 |

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildDevScript, createScriptedFakeProvider } from "./dev/scripted-fake-provider.js";
+import { openDatabase } from "@anton/database";
 import { loadConfig } from "./config/load-config.js";
+import { modelIdOf } from "./providers/create-model-provider.js";
 import { createLogger } from "./logging/create-logger.js";
 import { loggerOptionsFor, startServer } from "./start-server.js";
 import type { RunningServer } from "./start-server.js";
@@ -42,11 +44,21 @@ afterEach(async () => {
   }
 });
 
-async function start(withModel: boolean): Promise<{
+interface StartOptions {
+  readonly withModel: boolean;
+  readonly gatewayEnv?: Record<string, string>;
+  readonly modelId?: string | null;
+}
+
+async function start(withModelOrOptions: boolean | StartOptions): Promise<{
   readonly baseUrl: string;
   readonly databasePath: string;
   readonly server: RunningServer;
 }> {
+  const { withModel, gatewayEnv, modelId }: StartOptions =
+    typeof withModelOrOptions === "boolean"
+      ? { withModel: withModelOrOptions }
+      : withModelOrOptions;
   const directory = mkdtempSync(join(tmpdir(), "anton-start-server-"));
   directories.push(directory);
   const databasePath = join(directory, "anton.sqlite");
@@ -57,6 +69,7 @@ async function start(withModel: boolean): Promise<{
     ANTON_PORT: String(port),
     ANTON_DATABASE_PATH: databasePath,
     ANTON_LOG_LEVEL: "silent",
+    ...gatewayEnv,
   });
   const server = await startServer({
     config,
@@ -64,12 +77,65 @@ async function start(withModel: boolean): Promise<{
       ? createScriptedFakeProvider(buildDevScript(FAST_CHUNK_DELAY_MS))
       : undefined,
     logger: createLogger(loggerOptionsFor(config)),
+    ...(modelId === undefined ? {} : { modelId }),
   });
   servers.push(server);
   return { baseUrl: `http://${LOOPBACK_HOST}:${String(port)}`, databasePath, server };
 }
 
+const GATEWAY_ENV = {
+  MODEL_PROVIDER: "ibm-gateway",
+  IBM_GATEWAY_BASE_URL: "https://gateway.example.test/",
+  IBM_GATEWAY_API_KEY: "sk-fake-gateway-key-do-not-leak",
+  IBM_GATEWAY_MODEL: "configured-model",
+};
+
+/** Sends one message, waits for the run to end, closes the server and reads the stored model id. */
+async function storedModelIdAfterOneRun(options: StartOptions): Promise<string | null> {
+  const { baseUrl, databasePath, server } = await start(options);
+  const created = await fetch(`${baseUrl}/api/v1/conversations`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: "{}",
+  });
+  const { id } = (await created.json()) as { id: string };
+  const sent = await fetch(`${baseUrl}/api/v1/conversations/${id}/messages`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ text: "hello" }),
+  });
+  const { runId } = (await sent.json()) as { runId: string };
+  await (await fetch(`${baseUrl}/api/v1/runs/${runId}/events`)).text();
+  await server.close();
+  servers.pop();
+
+  const database = openDatabase({ path: databasePath });
+  try {
+    const row = database.prepare("SELECT model_id FROM runs WHERE id = ?").get(runId);
+    return (row?.["model_id"] as string | null | undefined) ?? null;
+  } finally {
+    database.close();
+  }
+}
+
 describe("startServer", () => {
+  it("records no model id for an injected provider, even when the env holds gateway settings", async () => {
+    // The dev fake runs with whatever .env the developer has: the real model must not be claimed.
+    expect(await storedModelIdAfterOneRun({ withModel: true, gatewayEnv: GATEWAY_ENV })).toBeNull();
+  });
+
+  it("records the configured model id when the entry passes it for the real gateway path", async () => {
+    const config = loadConfig({ ...GATEWAY_ENV });
+
+    const stored = await storedModelIdAfterOneRun({
+      withModel: true,
+      gatewayEnv: GATEWAY_ENV,
+      modelId: modelIdOf(config.gateway),
+    });
+
+    expect(stored).toBe("configured-model");
+  });
+
   it("serves create, send and stream over HTTP, then closes the database", async () => {
     const { baseUrl, databasePath, server } = await start(true);
 

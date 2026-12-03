@@ -13,7 +13,7 @@ P2-04 is the first end-to-end backend slice: take a user message, call the provi
 
 ### Placement and style
 
-The use case lives in `apps/server/src/application` and is exported through `index.ts` (`createChatService`, `createChatServices`, `SendMessageError`, `recoverInterruptedMessages`, the limits). When P3-04 introduces `agent-runtime`, the model loop (`consumeStream`) moves there. Persistence, publishing and settling stay in the application layer, because `agent-runtime` sees only interfaces.
+The use case lives in `apps/server/src/application` and is exported through `index.ts` (`createChatService`, `createChatServices`, `SendMessageError`, the limits). When P3-04 introduces `agent-runtime`, the model loop (`consumeStream`) moves there. Persistence, publishing and settling stay in the application layer, because `agent-runtime` sees only interfaces.
 
 It is built as closure factories over injected dependencies (`createChatService`, `createRunSettler`, `createActiveRuns`, `createRunPublisher`). There are no Strategy or Command classes: a function covers each case. Non-test files import from `@anton/model-providers` only `ModelProvider`, `ModelRequest`, `ModelStreamEvent`, `ProviderError` and `ProviderErrorKind`, so no vendor type enters the module. The test harness is excluded from the build in `apps/server/tsconfig.build.json`.
 
@@ -118,7 +118,7 @@ A failure becomes a `RunError` only through `safeRunError(code, retryable)`. The
 
 - `cancelRun(runId)` returns `cancel_requested` for an active run (the first call sets `cancelling` and aborts, later calls are no-ops) and `not_active` for anything else. An unknown, finished or never-existing id gives the same answer, so there is no enumeration.
 - **Shutdown order:** the HTTP server closes first (no new send), then `chat.shutdown()` refuses new sends, aborts the active runs and awaits idle (the runs end through the normal cancelled path while the bus is still open), then the bus closes, then the database closes. It is composed in `main.ts` as `createShutdownCloser(createServicesCloser(app, services), database)`. `shutdownChatServices` closes the bus even when the chat shutdown fails and rethrows that failure. A failed start-up after the database opened runs `services.shutdown()` and closes the database.
-- **Startup recovery.** `createChatServices` calls `recoverInterruptedMessages` once, before the server listens. It calls the new `MessageRepository.failInterruptedStreaming()`: one atomic statement that marks every `streaming` row `failed`, changing no content, sequence or `updatedAt`, and returns the count. It must never run while runs exist. P3-01 replaces it with run-aware reconciliation.
+- **Startup recovery.** `createChatServices` called `recoverInterruptedMessages` once, before the server listens, which called the new `MessageRepository.failInterruptedStreaming()`: one atomic statement that marks every `streaming` row `failed`, changing no content, sequence or `updatedAt`, and returns the count. It must never run while runs exist. P3-01 replaced `recoverInterruptedMessages` with `reconcileInterruptedRuns`, which marks unfinished runs `interrupted` and then calls `failInterruptedStreaming` directly as an orphan sweep ([ADR-0020](0020-durable-run-state-machine-and-startup-reconciliation.md)).
 - **What remains:** the user message stays stored when a later step fails (history read or placeholder write), because it was accepted input and the repositories have no delete. A retry then leaves consecutive user messages, which the history does not merge.
 - Without a gateway, `createChatServices` builds no chat service (`chat` is `undefined`).
 
@@ -145,8 +145,8 @@ Only ids, kinds, codes, counts and durations are logged, and the end-of-run line
 ## Consequences
 
 - A failed turn leaves a user message with no assistant reply, and a failed or cancelled assistant row that keeps partial text. The next send then has consecutive user messages in its history.
-- Runs and their events live in memory. A restart loses them: `failInterruptedStreaming` marks the rows `failed`, and the client reloads from SQLite.
-- `ActiveRuns` and the status `running` or `cancelling` are in memory only, and so is the one-run-per-conversation rule. That holds for one process.
+- Runs and their events live in memory. A restart loses them: `failInterruptedStreaming` marks the rows `failed`, and the client reloads from SQLite. (Since P3-01 the run state is durable, see [ADR-0020](0020-durable-run-state-machine-and-startup-reconciliation.md). Events still live in memory.)
+- `ActiveRuns` and the status `running` or `cancelling` are in memory only, and so is the one-run-per-conversation rule. That holds for one process. (Since P3-01 the `runs` table and a partial unique index enforce the rule, and `ActiveRuns` is only the in-process abort handle, slot and cap, ADR-0020.)
 - Usage is zero on every stream until the gateway sends stream usage. Cost tracking is not meaningful yet.
 - Eight concurrent runs and an 11 minute deadline are fixed constants. A measured need can change them.
 
@@ -163,7 +163,7 @@ P2-05 (conversation API): fulfilled in P2-05 ([ADR-0016](0016-conversation-http-
 
 P3-01 (durable runs):
 
-- A runs table replaces `ActiveRuns` and the in-memory status. Reconciliation replaces `failInterruptedStreaming`. The provider and model of each run go into the runs row, not into message metadata (today only `providerId` is stored, in the message metadata).
+- A runs table replaces `ActiveRuns` and the in-memory status. Reconciliation replaces `failInterruptedStreaming`. (Done in P3-01 with one change: `failInterruptedStreaming` is kept as an orphan sweep, see ADR-0020.) The provider and model of each run go into the runs row, not into message metadata (today only `providerId` is stored, in the message metadata).
 
 P3-04 (agent loop):
 

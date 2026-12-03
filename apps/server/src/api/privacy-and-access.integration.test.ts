@@ -6,6 +6,7 @@ import {
 } from "../application/derive-conversation-title.js";
 import { expectApiError, useApiHarness } from "./api-test-harness.js";
 import type { HttpResponse } from "./api-test-harness.js";
+import { seedRun } from "./run-seeding.test-support.js";
 
 const TEST_TIMEOUT_MS = 15_000;
 const CONVERSATIONS = "/api/v1/conversations";
@@ -43,6 +44,7 @@ describe("no leakage", { timeout: TEST_TIMEOUT_MS }, () => {
       await harness.json("POST", `${CONVERSATIONS}/${conversationId}/messages`, { text }),
       await harness.json("POST", `${CONVERSATIONS}/${conversationId}/messages`, { text, bad: 1 }),
       await harness.json("POST", `/api/v1/runs/${runId}/cancel`),
+      await harness.json("GET", `/api/v1/runs/${runId}`),
     );
 
     for (const response of responses) {
@@ -167,5 +169,22 @@ describe("access guard through the real app", { timeout: TEST_TIMEOUT_MS }, () =
     );
     const client = harness.openEventStream("run_01ABC", headers);
     expect((await client.head).status).toBe(403);
+    expectApiError(
+      await harness.request("GET", "/api/v1/runs/run_01ABC", { headers }),
+      403,
+      "forbidden",
+    );
+  });
+
+  it("answers 403 for a foreign Host before it looks up the run, so ids reveal nothing", async () => {
+    const harness = await startHarness();
+    const conversationId = await harness.createConversation();
+    const run = seedRun(harness.repositories.runs, conversationId, "completed");
+    const headers = { host: "evil.example.com" };
+
+    for (const id of [run.id, "run_UNKNOWN"]) {
+      const response = await harness.request("GET", `/api/v1/runs/${id}`, { headers });
+      expectApiError(response, 403, "forbidden");
+    }
   });
 });

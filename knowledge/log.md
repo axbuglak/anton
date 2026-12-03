@@ -1,4 +1,19 @@
+## 2026-12-03
+* **Update** [2026-12-03T00:55:40Z]: Updated concept `decisions/durable-run-state-machine.md`. — P3-01 fix: interrupted sources, usage rule, settle window, single-process known risk, retention note, modelId source.
+* **Update** [2026-12-03T00:55:40Z]: Updated concept `decisions/send-message-use-case.md`. — P3-01 fix: code list names reconcile-interrupted-runs and run-tracker (recover-interrupted-messages was deleted).
+
 ## 2026-12-02
+* **Relate** [2026-12-02T23:57:35Z]: Linked `decisions/durable-run-state-machine.md` to `architecture/tool-execution-pipeline.md` (Defines the tool states (tool_policy_check, awaiting_approval, tool_running, continuing_model) that the pipeline and the loop exercise from P3-04.).
+* **Relate** [2026-12-02T23:57:35Z]: Linked `decisions/durable-run-state-machine.md` to `decisions/event-contract-and-sse.md` (RunErrorCode stays unchanged: interrupted is a status of the run record, and no run.interrupted event exists.).
+* **Relate** [2026-12-02T23:57:35Z]: Linked `decisions/durable-run-state-machine.md` to `decisions/conversation-http-api.md` (Adds GET /api/v1/runs/:id (RunDto) and the run error mappings to the HTTP API.).
+* **Relate** [2026-12-02T23:57:34Z]: Linked `decisions/durable-run-state-machine.md` to `decisions/chat-repositories.md` (Adds RunRepository to ChatRepositories and keeps failInterruptedStreaming as an orphan sweep; withTransaction cannot nest, which shapes the settle order.).
+* **Relate** [2026-12-02T23:57:34Z]: Linked `decisions/durable-run-state-machine.md` to `decisions/send-message-use-case.md` (Makes the runs of this use case durable: run created first, settle order message CAS then run transition, ActiveRuns kept as the in-process handle.).
+* **Relate** [2026-12-02T23:57:34Z]: Linked `plan/prd-roadmap.md` to `decisions/durable-run-state-machine.md` (P3-01 is done except the manual kill-the-server check, and is recorded here; P3-02 is next.).
+* **Update** [2026-12-02T23:57:34Z]: Updated concept `plan/prd-roadmap.md`. — P3-01 done except the manual kill-the-server check (ADR-0020); P3-02 is next.
+* **Update** [2026-12-02T23:57:08Z]: Updated concept `decisions/conversation-http-api.md`. — P3-01: GET /api/v1/runs/:id added (RunDto, run_not_found, 409 conversation_busy for run_already_active).
+* **Update** [2026-12-02T23:57:08Z]: Updated concept `decisions/chat-repositories.md`. — P3-01: runs joins ChatRepositories, failInterruptedStreaming kept as an orphan sweep (ADR-0020).
+* **Update** [2026-12-02T23:56:37Z]: Updated concept `decisions/send-message-use-case.md`. — P3-01: runs are durable, ActiveRuns is only the in-process handle, failInterruptedStreaming is kept as an orphan sweep (ADR-0020).
+* **Creation** [2026-12-02T23:56:17Z]: Documented concept `decisions/durable-run-state-machine.md` (Durable run state machine and startup reconciliation (P3-01)). — P3-01 decision recorded from ADR-0020.
 * **Update** [2026-12-02T23:24:03Z]: Updated concept `plan/prd-roadmap.md`. — P2-08 done except browser check; Phase 2 gate automated green, manual pending; Phase 3 next
 * **Update** [2026-12-02T23:24:03Z]: Updated concept `decisions/conversation-http-api.md`. — P2-08: auto-title amendment
 * **Relate** [2026-12-02T23:23:30Z]: Linked `decisions/conversation-navigation-and-history-ui.md` to `plan/prd-roadmap.md` (P2-08 is done except the browser check; the Phase 2 gate manual walkthrough is pending.).

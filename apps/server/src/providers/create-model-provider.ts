@@ -49,3 +49,8 @@ export function createModelProvider(
   }
   return PROVIDER_BUILDERS[gateway.provider](gateway, dependencies);
 }
+
+/** The model the provider built by `createModelProvider` talks to, or null when there is none. */
+export function modelIdOf(gateway: GatewayConfig): string | null {
+  return gateway.provider === undefined ? null : gateway.model;
+}

@@ -9,6 +9,10 @@ export type RepositoryErrorCode =
   | "invalid_status"
   | "invalid_status_transition"
   | "role_changed"
+  | "run_not_found"
+  | "invalid_run"
+  | "illegal_run_transition"
+  | "run_already_active"
   | "corrupt_row";
 
 // Errors get logged, and titles, message content and cursors are personal data.
@@ -24,6 +28,10 @@ const FIXED_MESSAGES: Record<RepositoryErrorCode, string> = {
   invalid_status: "The message status is not a known status.",
   invalid_status_transition: "The message status change is not allowed.",
   role_changed: "A finalized message must keep its role.",
+  run_not_found: "Run not found.",
+  invalid_run: "The run change is not valid.",
+  illegal_run_transition: "The run status change is not allowed.",
+  run_already_active: "The conversation already has a run in progress.",
   corrupt_row: "A stored row failed validation.",
 };
 

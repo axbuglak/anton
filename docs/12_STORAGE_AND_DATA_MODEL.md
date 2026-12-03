@@ -32,15 +32,28 @@ These are conceptual entities, not a final migration script.
 - status
 
 ### runs
-- id
-- conversation_id
-- status
+Implemented in P3-01 (migration `0002_runs.sql`, [ADR-0020](adr/0020-durable-run-state-machine-and-startup-reconciliation.md)).
+- id (prefix `run_`)
+- conversation_id (RESTRICT)
+- status (11 values, see 6.4)
 - provider_id
-- model_id
-- started_at
-- completed_at
-- error_code nullable
-- usage metadata
+- model_id nullable
+- user_message_id and assistant_message_id nullable, linked once
+- started_at, updated_at
+- completed_at nullable, set exactly when the status is terminal
+- error_code and error_retryable nullable, only with `failed`
+- finish_reason nullable, only with `completed`
+- input_tokens, output_tokens, cost_usd nullable (usage; tokens both present or both NULL, cost only with tokens, allowed on any terminal status)
+
+A partial unique index allows one run per conversation in a transient status (`awaiting_approval` included).
+
+### run_transitions
+Implemented in P3-01. One row per state change, never updated.
+- run_id and sequence (primary key, sequence starts at 1)
+- from_status (NULL only for sequence 1)
+- to_status
+- at
+- reason (1 to 64 characters, the list lives in the domain so a new reason needs no migration)
 
 ### tool_executions
 - id

@@ -1,11 +1,12 @@
 import {
   DEFAULT_CONVERSATION_TITLE,
   EventBusError,
+  RepositoryError,
   assistantMessage,
   systemMessage,
   userMessage,
 } from "@anton/domain";
-import type { ChatRepositories, Conversation, StoredMessage } from "@anton/domain";
+import type { ChatRepositories, Conversation, RunError, StoredMessage } from "@anton/domain";
 import type { ModelRequest } from "@anton/model-providers";
 import { safeRunError } from "@anton/shared";
 import { createActiveRuns } from "./active-runs.js";
@@ -30,6 +31,7 @@ import { createRunPublisher } from "./run-event-publisher.js";
 import type { RunPublisher } from "./run-event-publisher.js";
 import type { RunOutcome } from "./run-outcome.js";
 import { consumeStream } from "./run-stream.js";
+import { createRunTracker } from "./run-tracker.js";
 import { createRunSettler } from "./settle-run.js";
 import type { RunContext } from "./settle-run.js";
 import { SYSTEM_PROMPT } from "./system-prompt.js";
@@ -39,26 +41,32 @@ import { validateUserText } from "./validate-user-text.js";
  * Composes the use case as a closure over its injected dependencies. `whenIdle` resolves when no
  * run is active, for tests and shutdown.
  *
- * Flow of `sendMessage`: validate, claim the conversation slot, persist the user message, build
- * the prompt, persist an empty streaming assistant message, publish `run.started`, then stream in
- * the background. Everything up to the background start is synchronous, so a rejected send has
- * no run and no slot, and the client gets the run id only after `run.started` is on the bus.
+ * Flow of `sendMessage`: validate, claim the conversation slot, store the run (`received`),
+ * persist the user message (`context_building`), build the prompt, persist an empty streaming
+ * assistant message (`model_running`), publish `run.started`, then stream in the background.
+ * Everything up to the background start is synchronous, so a rejected send has no live run and no
+ * slot, and the client gets the run id only after `run.started` is on the bus. The run row is
+ * persisted before each step it describes, and `settle` moves it to its terminal status.
  *
- * If a step after the user message fails (history read, placeholder write), the user message
- * stays stored: it was accepted input and the repositories have no delete.
+ * If a step after the run was stored fails, the run ends `failed` (reason `persist_failed`). The
+ * user message stays stored: it was accepted input and the repositories have no delete.
  */
 export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   const { provider, repositories, bus, clock, ids, logger } = deps;
+  const modelId = deps.modelId ?? null;
   const scheduleTimeout = deps.scheduleTimeout ?? scheduleRealTimeout;
   const activeRuns = createActiveRuns(MAX_CONCURRENT_RUNS);
+  const runTracker = createRunTracker(repositories.runs, logger);
+  let shuttingDown = false;
   const settle = createRunSettler({
     messages: repositories.messages,
+    runTracker,
     activeRuns,
     providerId: provider.id,
     clock,
     logger,
+    isShuttingDown: () => shuttingDown,
   });
-  let shuttingDown = false;
 
   function sendMessage(input: SendMessageInput): { readonly runId: string } {
     if (shuttingDown) {
@@ -91,23 +99,16 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
 
   function startRun(run: ActiveRun, text: string, conversation: Conversation): void {
     const { conversationId, runId } = run;
-    const { messages } = repositories;
+    storeRun(conversationId, runId);
 
-    const storedUserMessage = messages.append({
-      conversationId,
-      message: userMessage(text),
-      status: "complete",
-    });
-    const userMessageId = storedUserMessage.id;
-    titleFromFirstMessage(conversation, storedUserMessage, text);
-    // Read before the placeholder exists, so the history ends with the message just stored.
-    const history = buildHistory(messages.listRecent(conversationId, HISTORY_WINDOW_MESSAGES));
-    const request: ModelRequest = { messages: [systemMessage(SYSTEM_PROMPT), ...history] };
-    const assistantMessageId = messages.append({
-      conversationId,
-      message: assistantMessage(""),
-      status: "streaming",
-    }).id;
+    let prepared: PreparedRun;
+    try {
+      prepared = prepareRun(run, text, conversation);
+    } catch (error) {
+      runTracker.tryFail(runId, "persist_failed", safeRunError("internal", false));
+      throw error;
+    }
+    const { request, userMessageId, assistantMessageId } = prepared;
 
     const stats = { deltaCount: 0 };
     const publisher = countDeltas(
@@ -125,6 +126,76 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     };
     announceStart(context, userMessageId);
     void runInBackground(context, request);
+  }
+
+  /**
+   * Stores the run before anything it describes. The slot is already ours, so a run still active in
+   * the database is an orphan: an earlier terminal write failed and left it transient. It is
+   * interrupted once and the create retried, otherwise one failed write would lock the
+   * conversation until the next restart.
+   */
+  function storeRun(conversationId: string, runId: string): void {
+    const newRun = { id: runId, conversationId, providerId: provider.id, modelId };
+    try {
+      runTracker.begin(newRun);
+      return;
+    } catch (error) {
+      if (!isRunAlreadyActive(error)) {
+        throw error;
+      }
+    }
+    const orphan = repositories.runs.findActiveByConversation(conversationId);
+    const interrupted =
+      orphan !== null &&
+      runTracker.tryAdvance(orphan.id, {
+        expected: orphan.status,
+        next: "interrupted",
+        reason: "orphaned_active_run",
+      });
+    if (!interrupted) {
+      throw new SendMessageError("conversation_busy");
+    }
+    logger.warn({ runId, orphanRunId: orphan.id, conversationId }, "interrupted an orphaned run");
+    runTracker.begin(newRun);
+  }
+
+  function prepareRun(run: ActiveRun, text: string, conversation: Conversation): PreparedRun {
+    const { conversationId, runId } = run;
+    const { messages } = repositories;
+
+    const storedUserMessage = messages.append({
+      conversationId,
+      message: userMessage(text),
+      status: "complete",
+    });
+    const userMessageId = storedUserMessage.id;
+    runTracker.advance(runId, {
+      expected: "received",
+      next: "context_building",
+      reason: "input_stored",
+      userMessageId,
+    });
+    titleFromFirstMessage(conversation, storedUserMessage, text);
+    // Read before the placeholder exists, so the history ends with the message just stored.
+    const history = buildHistory(messages.listRecent(conversationId, HISTORY_WINDOW_MESSAGES));
+    const request: ModelRequest = { messages: [systemMessage(SYSTEM_PROMPT), ...history] };
+    const assistantMessageId = messages.append({
+      conversationId,
+      message: assistantMessage(""),
+      status: "streaming",
+    }).id;
+    try {
+      runTracker.advance(runId, {
+        expected: "context_building",
+        next: "model_running",
+        reason: "request_sent",
+        assistantMessageId,
+      });
+    } catch (error) {
+      failPlaceholder(conversationId, assistantMessageId, runId);
+      throw error;
+    }
+    return { request, userMessageId, assistantMessageId };
   }
 
   /**
@@ -155,37 +226,33 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     }
   }
 
-  // The bus refuses a run before it exists (too many runs, closed). The placeholder is then
-  // failed so no message stays `streaming`, and the send is rejected.
+  // The bus refuses a run before it exists (too many runs, closed). The placeholder and the run are
+  // then failed so nothing stays `streaming` or active, and the send is rejected.
   function announceStart(context: RunContext, userMessageId: string): void {
+    const { conversationId, runId } = context.run;
     try {
       context.publisher.started(userMessageId);
     } catch (error) {
-      failPlaceholder(context);
+      failPlaceholder(conversationId, context.assistantMessageId, runId);
       if (!(error instanceof EventBusError)) {
+        runTracker.tryFail(runId, "internal_error", safeRunError("internal", false));
         throw error;
       }
+      runTracker.tryFail(runId, "bus_refused", BUS_REFUSED_RUN_ERROR);
       throw new SendMessageError(
         error.code === "bus_closed" ? "shutting_down" : "capacity_exceeded",
       );
     }
   }
 
-  function failPlaceholder(context: RunContext): void {
+  function failPlaceholder(conversationId: string, messageId: string, runId: string): void {
     try {
-      repositories.messages.transitionStatus(
-        context.run.conversationId,
-        context.assistantMessageId,
-        {
-          expected: "streaming",
-          next: "failed",
-        },
-      );
+      repositories.messages.transitionStatus(conversationId, messageId, {
+        expected: "streaming",
+        next: "failed",
+      });
     } catch (error) {
-      logger.error(
-        { runId: context.run.runId, ...describeError(error) },
-        "failing placeholder failed",
-      );
+      logger.error({ runId, ...describeError(error) }, "failing placeholder failed");
     }
   }
 
@@ -213,15 +280,17 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       logger.error({ runId: context.run.runId, ...describeError(error) }, "run stream failed");
       outcome = { kind: "failed", text: accumulator.text, error: safeRunError("internal", false) };
     }
-    settle(context, deadline.exceeded ? deadlineExceeded(outcome) : outcome);
+    if (deadline.exceeded && outcome.kind === "cancelled") {
+      settle(context, deadlineFailure(outcome.text), "deadline");
+      return;
+    }
+    settle(context, outcome);
   }
 
   // A deadline abort looks like a user cancel to the stream, so it is told apart here. A run that
   // already finished on its own keeps its outcome.
-  function deadlineExceeded(outcome: RunOutcome): RunOutcome {
-    return outcome.kind === "cancelled"
-      ? { kind: "failed", text: outcome.text, error: safeRunError("timeout", true) }
-      : outcome;
+  function deadlineFailure(text: string): RunOutcome {
+    return { kind: "failed", text, error: safeRunError("timeout", true) };
   }
 
   function cancelRun(runId: string): CancelRunResult {
@@ -248,6 +317,19 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   }
 
   return { sendMessage, cancelRun, activeRunId, shutdown, whenIdle: () => activeRuns.idle() };
+}
+
+interface PreparedRun {
+  readonly request: ModelRequest;
+  readonly userMessageId: string;
+  readonly assistantMessageId: string;
+}
+
+// The bus turned the run away, which is a capacity or shutdown problem and worth a retry.
+const BUS_REFUSED_RUN_ERROR: RunError = safeRunError("unavailable", true);
+
+function isRunAlreadyActive(error: unknown): boolean {
+  return error instanceof RepositoryError && error.code === "run_already_active";
 }
 
 function requireOpenConversation(

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { RUN_ERROR_CODES, SAFE_RUN_ERROR_MESSAGES } from "../events/run-error.js";
+import { RUN_STATUSES } from "../events/run-status.js";
 
 const MAX_ERROR_FIELDS = 10;
 
@@ -27,6 +29,89 @@ export const messageDtoSchema = z.strictObject({
   createdAt: timestampSchema,
 });
 export type MessageDto = z.infer<typeof messageDtoSchema>;
+
+export const runStatusSchema = z.enum(RUN_STATUSES);
+
+const tokenCountSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
+
+/**
+ * No provider or model ids: clients do not need them. `error.message` is the fixed text of its
+ * code. The refinement keeps status and the nullable fields coherent: a terminal status has a
+ * completion time, only `failed` has an error, only `completed` has a finish reason. Usage may
+ * appear on any terminal status.
+ */
+export const runDtoSchema = z
+  .strictObject({
+    id: z.string(),
+    conversationId: z.string(),
+    status: runStatusSchema,
+    startedAt: timestampSchema,
+    updatedAt: timestampSchema,
+    completedAt: timestampSchema.nullable(),
+    error: z
+      .strictObject({
+        code: z.enum(RUN_ERROR_CODES),
+        message: z.string(),
+        retryable: z.boolean(),
+      })
+      .nullable(),
+    finishReason: z.enum(["stop", "length"]).nullable(),
+    usage: z
+      .strictObject({
+        inputTokens: tokenCountSchema,
+        outputTokens: tokenCountSchema,
+        costUsd: z.number().min(0).optional(),
+      })
+      .nullable(),
+    userMessageId: z.string().nullable(),
+    assistantMessageId: z.string().nullable(),
+  })
+  .superRefine((run, context) => {
+    const isTerminal = TERMINAL_RUN_STATUSES.has(run.status);
+    if (isTerminal !== (run.completedAt !== null)) {
+      context.addIssue({
+        code: "custom",
+        path: ["completedAt"],
+        message: "completedAt must be set exactly for terminal statuses",
+      });
+    }
+    if (run.usage !== null && !isTerminal) {
+      context.addIssue({
+        code: "custom",
+        path: ["usage"],
+        message: "usage is only allowed on a terminal status",
+      });
+    }
+    if ((run.error !== null) !== (run.status === "failed")) {
+      context.addIssue({
+        code: "custom",
+        path: ["error"],
+        message: "error must be set exactly for failed runs",
+      });
+    }
+    if (run.finishReason !== null && run.status !== "completed") {
+      context.addIssue({
+        code: "custom",
+        path: ["finishReason"],
+        message: "finishReason is only allowed on completed runs",
+      });
+    }
+    if (run.error !== null && run.error.message !== SAFE_RUN_ERROR_MESSAGES[run.error.code]) {
+      context.addIssue({
+        code: "custom",
+        path: ["error", "message"],
+        message: "error.message must be the fixed text of its code",
+      });
+    }
+  });
+export type RunDto = z.infer<typeof runDtoSchema>;
 
 export function pageSchema<Item extends z.ZodType>(item: Item) {
   return z.strictObject({

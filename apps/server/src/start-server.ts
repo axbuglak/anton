@@ -21,6 +21,12 @@ export interface StartServerOptions {
   /** Undefined runs the server without a model: sends answer 503 `model_unavailable`. */
   readonly modelProvider: ModelProvider | undefined;
   readonly logger: Logger;
+  /**
+   * The model id recorded on every run. Only the entry that builds the real gateway provider sets
+   * it (main.ts). The dev fake and any injected provider leave it out: the configured gateway model
+   * must not be recorded for a provider that does not use it.
+   */
+  readonly modelId?: string | null;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -54,8 +60,13 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
 
   let services: ChatServices | undefined;
   try {
-    // Recovers interrupted messages here, before the server listens.
-    services = createChatServices({ database, provider: modelProvider, logger });
+    // Reconciles interrupted runs here, before the server listens.
+    services = createChatServices({
+      database,
+      provider: modelProvider,
+      logger,
+      modelId: options.modelId ?? null,
+    });
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptionsFor(config)),
       version: readPackageVersion(),

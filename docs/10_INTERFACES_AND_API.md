@@ -44,7 +44,7 @@ GET    /api/v1/conversations/:id             implemented (P2-05)
 PATCH  /api/v1/conversations/:id             implemented (P2-05)
 GET    /api/v1/conversations/:id/messages    implemented (P2-05)
 POST   /api/v1/conversations/:id/messages    implemented (P2-05)
-GET    /api/v1/runs/:id                      planned (P3-01)
+GET    /api/v1/runs/:id                      implemented (P3-01)
 POST   /api/v1/runs/:id/cancel               implemented (P2-05)
 GET    /api/v1/runs/:id/events               implemented (P2-05, SSE)
 GET    /api/v1/approvals                     planned (P5-xx)
@@ -71,6 +71,7 @@ Ids are prefixed: `conv_`, `msg_`, `run_` plus 1 to 64 letters or digits. A malf
 | PATCH  | `/api/v1/conversations/:id`             | 200 conversation                                     | `{ "title"?: string, "archived"?: boolean }`, at least one key, applied atomically.     |
 | GET    | `/api/v1/conversations/:id/messages`    | 200 page of messages, oldest first                   | Same `limit` and `cursor` as the list.                                                  |
 | POST   | `/api/v1/conversations/:id/messages`    | 202 `{ "runId": "run_..." }`                         | Body `{ "text": string }`. The run starts in the background.                            |
+| GET    | `/api/v1/runs/:id`                      | 200 run                                              | Durable state of a run, also after a restart. Unknown id: 404 `run_not_found`. See `RunDto` below. |
 | GET    | `/api/v1/runs/:id/events`               | 200 `text/event-stream`                              | SSE, see 10.4. Optional `Last-Event-ID` header.                                         |
 | POST   | `/api/v1/runs/:id/cancel`               | 200 `{ "outcome": "cancel_requested" \| "not_active" }` | No body. Always 200, also for unknown or finished runs and when no model is configured. |
 
@@ -103,7 +104,27 @@ Message (`MessageDto`):
 }
 ```
 
-`role` is `user`, `assistant`, `system` or `tool` (system and tool rows have `text: ""`). `status` is `streaming`, `complete`, `failed` or `cancelled`: a failed or cancelled message keeps the partial text and no failure reason. Provider ids, metadata and usage are never returned.
+`role` is `user`, `assistant`, `system` or `tool` (system and tool rows have `text: ""`). `status` is `streaming`, `complete`, `failed` or `cancelled`: a message that failed or was cancelled while the server was running keeps its partial text and no failure reason. A message left `streaming` by a crash or `kill -9` becomes `failed` at the next start with EMPTY text, because streamed text lives only in memory until the run settles. Provider ids, metadata and usage are never returned.
+
+Run (`RunDto`, P3-01, [ADR-0020](adr/0020-durable-run-state-machine-and-startup-reconciliation.md)):
+
+```json
+{
+  "id": "run_01K...",
+  "conversationId": "conv_01K...",
+  "status": "completed",
+  "startedAt": "2026-12-03T10:00:00.000Z",
+  "updatedAt": "2026-12-03T10:00:04.000Z",
+  "completedAt": "2026-12-03T10:00:04.000Z",
+  "error": null,
+  "finishReason": "stop",
+  "usage": { "inputTokens": 12, "outputTokens": 40 },
+  "userMessageId": "msg_01K...",
+  "assistantMessageId": "msg_01K..."
+}
+```
+
+`status` is one of `received`, `context_building`, `model_running`, `tool_policy_check`, `awaiting_approval`, `tool_running`, `continuing_model` (transient) or `completed`, `failed`, `cancelled`, `interrupted` (terminal). `interrupted` means the run did not finish and no process is driving it. Startup reconciliation sets it for runs a crash or kill left behind, and a later send sets it for an orphaned active run it finds in the database (reason `orphaned_active_run`). After a crash the assistant message is `failed` with empty text (partial text is not persisted mid-stream). The conversation accepts a new message. `completedAt` is set exactly for terminal statuses. `error` (`code`, fixed `message`, `retryable`) is set only for `failed`. `finishReason` is set only for `completed`. `usage` may appear on any terminal status when the provider reported it (a cancelled or failed run can still have token counts), and `usage.costUsd` only when the provider reported it. The shared schema (`runDtoSchema`) enforces these rules and that `error.message` is the fixed text of its code. The response never contains prompts, message text, provider or model ids, or the transition history. There is no `run.interrupted` event: after a restart the event buffer is gone, so a client learns the outcome from this endpoint.
 
 Page (`{ items, nextCursor }`): `nextCursor` is an opaque string, or `null` on the last page. Send it back unchanged as `?cursor=`.
 
@@ -245,7 +266,7 @@ Every error response has this body and an `x-request-id` header with the same id
 | 403    | `forbidden`              | The access policy refused the Host, Origin or Fetch Metadata.                                |
 | 404    | `conversation_not_found` | Unknown conversation.                                                                        |
 | 404    | `message_not_found`      | Unknown message.                                                                             |
-| 404    | `run_not_found`          | Unknown run on the event stream (cancel never answers this).                                 |
+| 404    | `run_not_found`          | Unknown run on `GET /runs/:id` or the event stream (cancel never answers this).              |
 | 404    | `not_found`              | Unknown route, unsupported method or HEAD.                                                   |
 | 409    | `conversation_archived`  | The conversation is archived: unarchive it first.                                            |
 | 409    | `conversation_busy`      | The conversation already has a run in progress.                                              |

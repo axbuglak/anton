@@ -77,7 +77,10 @@ describe.each([
 
     const result = migrateDatabase(db, { now: () => FIXED_NOW });
 
-    expect(result.applied).toEqual([{ version: 1, name: "conversations_and_messages" }]);
+    expect(result.applied).toEqual([
+      { version: 1, name: "conversations_and_messages" },
+      { version: 2, name: "runs" },
+    ]);
     expect(result.backupPath).toBeUndefined();
     const row = db.prepare("SELECT * FROM schema_migrations").get();
     expect(row).toMatchObject({

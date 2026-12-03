@@ -9,7 +9,7 @@ import { createIdGenerator } from "../ids/create-id-generator.js";
 import type { Logger } from "../logging/logger.js";
 import type { ChatService } from "./chat-service.js";
 import { describeError } from "./log-fields.js";
-import { recoverInterruptedMessages } from "./recover-interrupted-messages.js";
+import { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
 import { createChatService } from "./send-message.js";
 
 export interface ChatServicesDeps {
@@ -17,6 +17,8 @@ export interface ChatServicesDeps {
   /** Undefined when no gateway is configured: the chat service is then not built. */
   readonly provider: ModelProvider | undefined;
   readonly logger: Logger;
+  /** The configured model, recorded on every run. Omit it (null) when there is none, like the dev fake. */
+  readonly modelId?: string | null;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
 }
@@ -33,8 +35,9 @@ export interface ChatServices {
 /**
  * Composes the chat repositories, the event bus and the send-message use case.
  *
- * It recovers messages a previous process left `streaming` ONCE, here at creation. Call it only
- * at startup, before the server listens and before any run exists (ADR-0013).
+ * It reconciles what a previous process left behind ONCE, here at creation: unfinished runs become
+ * `interrupted` and `streaming` messages `failed`. Call it only at startup, before the server
+ * listens and before any run exists (ADR-0013, ADR-0020).
  */
 export function createChatServices(deps: ChatServicesDeps): ChatServices {
   const { database, provider, logger } = deps;
@@ -50,12 +53,20 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
     },
   });
 
-  recoverInterruptedMessages(repositories.messages, logger);
+  reconcileInterruptedRuns(repositories, logger);
 
   const chat =
     provider === undefined
       ? undefined
-      : createChatService({ provider, repositories, bus, clock, ids, logger });
+      : createChatService({
+          provider,
+          repositories,
+          bus,
+          clock,
+          ids,
+          logger,
+          ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
+        });
 
   return {
     chat,

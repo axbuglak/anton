@@ -234,6 +234,19 @@ describe("loadConfig", () => {
       expect(error.message).not.toContain(FAKE_SECRET);
     });
 
+    it("accepts a model id of 200 characters and rejects 201, without echoing it", () => {
+      const accepted = loadConfig({ ...completeGatewayEnv, IBM_GATEWAY_MODEL: "m".repeat(200) });
+      expect(accepted.gateway.provider).toBe("ibm-gateway");
+
+      const error = captureConfigError({
+        ...completeGatewayEnv,
+        IBM_GATEWAY_MODEL: "m".repeat(201),
+      });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["IBM_GATEWAY_MODEL"]);
+      expect(error.message).not.toContain("m".repeat(201));
+    });
+
     it("does not require gateway settings when no provider is selected", () => {
       expect(() => loadConfig({ IBM_GATEWAY_MODEL: "some-model" })).not.toThrow();
     });

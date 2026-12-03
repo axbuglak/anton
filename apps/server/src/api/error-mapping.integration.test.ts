@@ -22,19 +22,29 @@ const SEND_EXPECTATIONS: readonly [SendMessageErrorCode, number, string][] = [
   ["shutting_down", 503, "The server is shutting down."],
 ];
 
-const REPOSITORY_EXPECTATIONS: readonly [RepositoryErrorCode, number, ApiErrorCode][] = [
-  ["conversation_not_found", 404, "conversation_not_found"],
-  ["message_not_found", 404, "message_not_found"],
-  ["invalid_cursor", 400, "invalid_cursor"],
-  ["invalid_page_limit", 400, "invalid_page_limit"],
-  ["invalid_title", 400, "invalid_title"],
-  ["message_too_large", 500, "internal_error"],
-  ["invalid_message", 500, "internal_error"],
-  ["invalid_status", 500, "internal_error"],
-  ["invalid_status_transition", 500, "internal_error"],
-  ["role_changed", 500, "internal_error"],
-  ["corrupt_row", 500, "internal_error"],
-];
+// Keyed by code, so adding a repository error code without an expectation fails to compile.
+const REPOSITORY_EXPECTATIONS: Record<RepositoryErrorCode, readonly [number, ApiErrorCode]> = {
+  conversation_not_found: [404, "conversation_not_found"],
+  message_not_found: [404, "message_not_found"],
+  invalid_cursor: [400, "invalid_cursor"],
+  invalid_page_limit: [400, "invalid_page_limit"],
+  invalid_title: [400, "invalid_title"],
+  message_too_large: [500, "internal_error"],
+  invalid_message: [500, "internal_error"],
+  invalid_status: [500, "internal_error"],
+  invalid_status_transition: [500, "internal_error"],
+  role_changed: [500, "internal_error"],
+  run_not_found: [404, "run_not_found"],
+  invalid_run: [500, "internal_error"],
+  illegal_run_transition: [500, "internal_error"],
+  run_already_active: [409, "conversation_busy"],
+  corrupt_row: [500, "internal_error"],
+};
+
+const REPOSITORY_CASES = Object.entries(REPOSITORY_EXPECTATIONS) as [
+  RepositoryErrorCode,
+  readonly [number, ApiErrorCode],
+][];
 
 const startHarness = useApiHarness({
   registerExtraRoutes: (app) => {
@@ -59,9 +69,9 @@ describe("error mapping through the real handler", { timeout: TEST_TIMEOUT_MS },
     expect((response.body as { error: { message: string } }).error.message).toBe(message);
   });
 
-  it.each(REPOSITORY_EXPECTATIONS)(
-    "maps RepositoryError %s to %i %s without the thrown id",
-    async (code, status, apiCode) => {
+  it.each(REPOSITORY_CASES)(
+    "maps RepositoryError %s to its API status and code without the thrown id",
+    async (code, [status, apiCode]) => {
       const harness = await startHarness();
       const response = await harness.json("GET", `/test/throw-repository/${code}`);
 
@@ -69,6 +79,24 @@ describe("error mapping through the real handler", { timeout: TEST_TIMEOUT_MS },
       expect(response.text).not.toContain("conv_01ABC");
     },
   );
+
+  it("answers run_already_active as a busy conversation with its fixed text", async () => {
+    const harness = await startHarness();
+    const response = await harness.json("GET", "/test/throw-repository/run_already_active");
+
+    expectApiError(response, 409, "conversation_busy");
+    expect((response.body as { error: { message: string } }).error.message).toBe(
+      "The conversation already has a run in progress.",
+    );
+  });
+
+  it("answers invalid_run as a generic 500 that does not name the run problem", async () => {
+    const harness = await startHarness();
+    const response = await harness.json("GET", "/test/throw-repository/invalid_run");
+
+    expectApiError(response, 500, "internal_error");
+    expect(response.text).not.toContain("The run change is not valid.");
+  });
 
   it("answers an unknown error with a fixed 500 and keeps its text out of the response", async () => {
     const harness = await startHarness();

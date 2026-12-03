@@ -125,6 +125,50 @@ describe("createChatServices", () => {
     expect(recoveredCounts(second.lines)).toEqual([0]);
   });
 
+  it("records the configured model on every run", () => {
+    const provider = new FakeProvider();
+    provider.enqueue(textScript("x"));
+    const database = createMigratedDatabase();
+    const { logger } = createCapturingLogger();
+    const created = createChatServices({ database, provider, logger, modelId: "model-x" });
+    services.push(created);
+    const conversation = created.repositories.conversations.create({});
+    const chat = created.chat;
+    if (chat === undefined) throw new Error("expected a chat service");
+
+    const { runId } = chat.sendMessage({ conversationId: conversation.id, text: "go" });
+
+    expect(created.repositories.runs.get(runId)).toMatchObject({
+      modelId: "model-x",
+      providerId: provider.id,
+    });
+  });
+
+  it("interrupts runs left unfinished at creation, once", () => {
+    const database = createMigratedDatabase();
+    const seed = createSqliteChatRepositories(database, {
+      clock: createSystemClock(),
+      ids: createIdGenerator(),
+    });
+    const conversation = seed.conversations.create({});
+    const run = seed.runs.create({
+      id: "run_01ABC",
+      conversationId: conversation.id,
+      providerId: "fake",
+      modelId: null,
+    });
+
+    const first = setup(undefined, database);
+    expect(first.created.repositories.runs.get(run.id)?.status).toBe("interrupted");
+    expect(
+      first.created.repositories.runs.listTransitions(run.id).map((row) => row.reason),
+    ).toEqual(["accepted", "server_restart"]);
+    expect(interruptedRunCounts(first.lines)).toEqual([1]);
+
+    const second = setup(undefined, database);
+    expect(interruptedRunCounts(second.lines)).toEqual([0]);
+  });
+
   it("cancels an active stalled run on shutdown, then closes the bus", async () => {
     const provider = new FakeProvider();
     provider.enqueue(stallingScript("a"));
@@ -196,8 +240,14 @@ describe("shutdownChatServices", () => {
 
 function recoveredCounts(lines: readonly string[]): number[] {
   return lines
-    .map((line) => JSON.parse(line) as { recovered?: number })
-    .flatMap((fields) => (fields.recovered === undefined ? [] : [fields.recovered]));
+    .map((line) => JSON.parse(line) as { failedMessages?: number })
+    .flatMap((fields) => (fields.failedMessages === undefined ? [] : [fields.failedMessages]));
+}
+
+function interruptedRunCounts(lines: readonly string[]): number[] {
+  return lines
+    .map((line) => JSON.parse(line) as { interruptedRuns?: number })
+    .flatMap((fields) => (fields.interruptedRuns === undefined ? [] : [fields.interruptedRuns]));
 }
 
 function busErrorCode(action: () => unknown): string | undefined {
