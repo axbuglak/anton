@@ -2,6 +2,7 @@
 // the chat API can be tried with curl and no gateway credentials. Excluded from the build and,
 // like other entry points, not unit tested: the logic lives in prepare-dev-env and startServer.
 import { createToolRegistry } from "@anton/tool-registry";
+import { loadSystemPrompt } from "../application/index.js";
 import { loadConfig } from "../config/load-config.js";
 import { installShutdownHandlers } from "../lifecycle/graceful-shutdown.js";
 import { createLogger } from "../logging/create-logger.js";
@@ -25,6 +26,8 @@ async function main(): Promise<void> {
     config,
     modelProvider: createScriptedFakeProvider(),
     logger,
+    // The real prompt file, so the dev flow sends what production sends.
+    systemPrompt: loadSystemPrompt(),
     toolRegistry,
   });
   installShutdownHandlers({

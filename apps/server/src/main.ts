@@ -1,6 +1,7 @@
 // Entry point: reads the config, creates the real provider and starts the server.
 import { DatabaseError } from "@anton/database";
 import { createToolRegistry } from "@anton/tool-registry";
+import { SystemPromptError, loadSystemPrompt } from "./application/index.js";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
@@ -15,6 +16,9 @@ const EXIT_CODE_STARTUP_FAILURE = 1;
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const logger = createLogger(loggerOptionsFor(config));
+  // Fails fast, before the database opens: a server without its behavior text must not start.
+  const systemPrompt = loadSystemPrompt();
+  logger.info({ promptVersion: systemPrompt.versionId }, "system prompt loaded");
 
   // Only the chat services consume the provider. Without a gateway they build no chat service.
   const modelProvider = createModelProvider(config.gateway, {
@@ -31,6 +35,7 @@ async function main(): Promise<void> {
     config,
     modelProvider,
     logger,
+    systemPrompt,
     modelId: modelIdOf(config.gateway),
     // Empty on purpose: the first real tools register here in P3-07. No tool, no `tools` sent.
     toolRegistry: createToolRegistry(),
@@ -48,6 +53,11 @@ main().catch((error: unknown) => {
     // The message lists variable names and problems only, never values.
     console.error(error.message);
     process.exit(EXIT_CODE_INVALID_CONFIG);
+  }
+  if (error instanceof SystemPromptError) {
+    // Fixed text, never the path or the content.
+    console.error(`System prompt failed to load (${error.code}): ${error.message}`);
+    process.exit(EXIT_CODE_STARTUP_FAILURE);
   }
   if (error instanceof DatabaseError) {
     // Database error messages are fixed text plus a migration version or name, never SQL or rows.

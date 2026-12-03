@@ -11,6 +11,7 @@ import type {
 } from "@anton/domain";
 import type { ModelRequest } from "@anton/model-providers";
 import type { ToolCatalog, ToolLogger } from "@anton/tool-registry";
+import type { Redactor } from "../context/types.js";
 import type { Scheduler, ToolExecutor } from "../tool-execution/contracts.js";
 import type { AgentLimits } from "./limits.js";
 
@@ -120,6 +121,8 @@ export interface AgentLoopDeps {
   /** The set that feeds `listForModel` and every `ToolCallScope`. */
   readonly grantedPermissions: ReadonlySet<Permission>;
   readonly logger: ToolLogger;
+  /** Applied to every outgoing model request, every round (P3-05). The one redaction choke point. */
+  readonly redactor: Redactor;
   /** Defaults to `DEFAULT_RUN_RESULT_BUDGET_CHARS`. */
   readonly resultBudgetChars?: number;
   /**

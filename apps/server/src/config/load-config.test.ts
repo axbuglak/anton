@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { AGENT_LIMIT_RANGES } from "@anton/agent-runtime";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_AGENT_CONFIG, MAX_CONFIGURED_TOOL_RESULT_CHARS } from "./app-config.js";
+import {
+  DEFAULT_AGENT_CONFIG,
+  DEFAULT_CONTEXT_CONFIG,
+  MAX_CONFIGURED_TOOL_RESULT_CHARS,
+  MIN_CONTEXT_BUDGET_TOKENS,
+} from "./app-config.js";
 import { ConfigError } from "./config-error.js";
 import { loadConfig } from "./load-config.js";
 import { REPO_ROOT } from "./repo-root.js";
@@ -473,6 +478,130 @@ describe("loadConfig agent limits", () => {
     it("treats an empty value as the default", () => {
       expect(loadConfig({ [variable]: "" }).agent[key]).toBe(fallback);
       expect(loadConfig({ [variable]: "   " }).agent[key]).toBe(fallback);
+    });
+  });
+});
+
+describe("loadConfig context settings", () => {
+  const BUDGET = "ANTON_CONTEXT_BUDGET_TOKENS";
+  const LITERALS = "ANTON_REDACTION_LITERALS";
+  const SECRET_ONE = "literal-secret-0001";
+  const SECRET_TWO = "literal-secret-0002";
+
+  it("uses the documented defaults for an empty environment", () => {
+    expect(loadConfig({}).context).toEqual({ budgetTokens: 60_000, redactionLiterals: [] });
+    expect(DEFAULT_CONTEXT_CONFIG).toEqual({ budgetTokens: 60_000, redactionLiterals: [] });
+  });
+
+  it("freezes the section and the literal list", () => {
+    const { context } = loadConfig({ [LITERALS]: SECRET_ONE });
+
+    expect(Object.isFrozen(context)).toBe(true);
+    expect(Object.isFrozen(context.redactionLiterals)).toBe(true);
+  });
+
+  describe(BUDGET, () => {
+    it("accepts both ends of the range", () => {
+      expect(loadConfig({ [BUDGET]: String(MIN_CONTEXT_BUDGET_TOKENS) }).context.budgetTokens).toBe(
+        MIN_CONTEXT_BUDGET_TOKENS,
+      );
+      expect(loadConfig({ [BUDGET]: "500000" }).context.budgetTokens).toBe(500_000);
+    });
+
+    it("rejects values just outside the range", () => {
+      const justBelowMinimum = String(MIN_CONTEXT_BUDGET_TOKENS - 1);
+      for (const value of [justBelowMinimum, "20000", "500001", "0"]) {
+        expect(captureConfigError({ [BUDGET]: value }).issues[0]?.variable).toBe(BUDGET);
+      }
+    });
+
+    it("rejects non-numeric values and decimals without echoing them", () => {
+      const error = captureConfigError({ [BUDGET]: "lots-of-secret" });
+
+      expect(error.issues.map((issue) => issue.variable)).toEqual([BUDGET]);
+      expect(`${error.message}${JSON.stringify(error.issues)}`).not.toContain("lots-of-secret");
+      expect(captureConfigError({ [BUDGET]: "30000.5" }).issues[0]?.variable).toBe(BUDGET);
+    });
+
+    it("treats a blank value as the default", () => {
+      expect(loadConfig({ [BUDGET]: "" }).context.budgetTokens).toBe(60_000);
+      expect(loadConfig({ [BUDGET]: "  " }).context.budgetTokens).toBe(60_000);
+    });
+  });
+
+  describe(LITERALS, () => {
+    it("is none when blank or unset", () => {
+      expect(loadConfig({ [LITERALS]: "" }).context.redactionLiterals).toEqual([]);
+      expect(loadConfig({ [LITERALS]: "  " }).context.redactionLiterals).toEqual([]);
+    });
+
+    it("splits on commas, trims, ignores empty entries and removes duplicates", () => {
+      const config = loadConfig({
+        [LITERALS]: ` ${SECRET_ONE} ,, ${SECRET_TWO},${SECRET_ONE}, `,
+      });
+
+      expect(config.context.redactionLiterals).toEqual([SECRET_ONE, SECRET_TWO]);
+    });
+
+    it("accepts entries of exactly 10 and 200 characters", () => {
+      const shortest = "a".repeat(10);
+      const longest = "b".repeat(200);
+
+      expect(
+        loadConfig({ [LITERALS]: `${shortest},${longest}` }).context.redactionLiterals,
+      ).toEqual([shortest, longest]);
+    });
+
+    it("refuses an entry of 9 or 201 characters without echoing any entry", () => {
+      for (const entry of ["s".repeat(9), "s".repeat(201)]) {
+        const error = captureConfigError({ [LITERALS]: `${SECRET_ONE},${entry}` });
+
+        expect(error.issues.map((issue) => issue.variable)).toEqual([LITERALS]);
+        const text = `${error.message}${JSON.stringify(error.issues)}`;
+        expect(text).not.toContain(entry);
+        expect(text).not.toContain(SECRET_ONE);
+      }
+    });
+
+    it("refuses an entry that sits inside a redaction marker, with a fixed message", () => {
+      // Padded to the minimum length: only the marker overlap can be the reason.
+      const insideMarkers = [
+        "[REDACTED: content too large to scan]",
+        "REDACTED: content",
+        "content too large to scan]",
+        "[REDACTED]",
+        "nt too large to",
+      ];
+      for (const entry of insideMarkers) {
+        const error = captureConfigError({ [LITERALS]: `${SECRET_ONE},${entry}` });
+
+        expect(error.issues.map((issue) => issue.variable)).toEqual([LITERALS]);
+        expect(error.issues[0]?.problem).toBe("no value may be part of a redaction marker");
+        const text = `${error.message}${JSON.stringify(error.issues)}`;
+        expect(text).not.toContain(entry);
+        expect(text).not.toContain(SECRET_ONE);
+      }
+    });
+
+    it("accepts an entry that only resembles a marker", () => {
+      const resembling = "[REDACTED: by me]";
+
+      expect(loadConfig({ [LITERALS]: resembling }).context.redactionLiterals).toEqual([
+        resembling,
+      ]);
+    });
+
+    it("accepts 50 entries and refuses 51", () => {
+      const entries = (count: number): string =>
+        Array.from(
+          { length: count },
+          (_, index) => `literal-secret-${String(index).padStart(4, "0")}`,
+        ).join(",");
+
+      expect(loadConfig({ [LITERALS]: entries(50) }).context.redactionLiterals).toHaveLength(50);
+      const error = captureConfigError({ [LITERALS]: entries(51) });
+      expect(error.issues.map((issue) => issue.variable)).toEqual([LITERALS]);
+      expect(error.message).not.toContain("literal-secret-0000");
     });
   });
 });

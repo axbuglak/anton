@@ -17,7 +17,7 @@ export function createRunContext(input: AgentRunInput, deps: AgentLoopDeps): Run
     round: 0,
     executionsUsed: 0,
     ordinal: 0,
-    seenCallIds: new Set(),
+    seenCallIds: collectHistoricCallIds(messages),
     usage: null,
     retriesUsed: 0,
     // Exactly one budget per run: every tool call of the run draws from it.
@@ -26,6 +26,19 @@ export function createRunContext(input: AgentRunInput, deps: AgentLoopDeps): Run
     openMessageId: input.initialMessageId,
   };
   return { input, deps, state };
+}
+
+/**
+ * Call ids of earlier turns count as seen, so a model that reuses one in a new response is a
+ * malformed response (the loop's rule) and not an adapter error in the middle of the run.
+ */
+function collectHistoricCallIds(messages: readonly Message[]): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls) ids.add(call.id);
+  }
+  return ids;
 }
 
 /** The streaming message of the current model call. Null here is a bug in the loop itself. */

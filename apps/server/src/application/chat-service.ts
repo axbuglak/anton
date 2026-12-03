@@ -1,4 +1,4 @@
-import type { AgentLimits, ToolExecutor } from "@anton/agent-runtime";
+import type { AgentLimits, Redactor, ToolExecutor } from "@anton/agent-runtime";
 import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from "@anton/domain";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolCatalog } from "@anton/tool-registry";
@@ -7,8 +7,15 @@ import type { Logger } from "../logging/logger.js";
 /** Runs `callback` once after `delayMs`. The returned function cancels it and is safe to call twice. */
 export type ScheduleTimeout = (callback: () => void, delayMs: number) => () => void;
 
+/** The assistant behavior text and the id of its version, which goes into logs and metadata. */
+export interface SystemPrompt {
+  readonly text: string;
+  readonly versionId: string;
+}
+
 export interface ChatServiceDeps {
   readonly provider: ModelProvider;
+  readonly systemPrompt: SystemPrompt;
   readonly repositories: ChatRepositories;
   readonly bus: EventBus;
   readonly clock: Clock;
@@ -28,6 +35,13 @@ export interface ChatServiceDeps {
   readonly runResultBudgetChars?: number;
   /** Permissions granted to every run. Defaults to none (empty until P5). */
   readonly grantedPermissions?: ReadonlySet<Permission>;
+  /** Estimated input tokens the context builder aims for (P3-05). */
+  readonly contextBudgetTokens: number;
+  /**
+   * Masks secrets in every outgoing request. Required, with no default: a forgotten redactor
+   * would send raw text, so the composition root must choose one.
+   */
+  readonly redactor: Redactor;
 }
 
 export interface SendMessageInput {

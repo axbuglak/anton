@@ -8,6 +8,7 @@ import type { ApiClient } from "@anton/api-client";
 import type { AntonEvent } from "@anton/shared";
 import { FakeProvider } from "@anton/model-providers";
 import { afterEach, describe, expect, it } from "vitest";
+import { TEST_SYSTEM_PROMPT } from "../application/chat-defaults.test-support.js";
 import { textScript } from "../application/chat-test-harness.js";
 import { loadConfig } from "../config/load-config.js";
 import { createLogger } from "../logging/create-logger.js";
@@ -63,6 +64,7 @@ async function startSession(databasePath: string, provider: FakeProvider): Promi
     ANTON_LOG_LEVEL: "silent",
   });
   const server = await startServer({
+    systemPrompt: TEST_SYSTEM_PROMPT,
     config,
     modelProvider: provider,
     logger: createLogger(loggerOptionsFor(config)),

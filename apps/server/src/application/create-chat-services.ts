@@ -3,7 +3,7 @@ import {
   createRealScheduler,
   createToolExecutor,
 } from "@anton/agent-runtime";
-import type { AgentLimits, ToolExecutor } from "@anton/agent-runtime";
+import type { AgentLimits, Redactor, ToolExecutor } from "@anton/agent-runtime";
 import { createSqliteChatRepositories } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
 import type { ChatRepositories, Clock, EventBus, IdGenerator } from "@anton/domain";
@@ -14,7 +14,7 @@ import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import type { InMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import type { Logger } from "../logging/logger.js";
-import type { ChatService, ChatServiceDeps } from "./chat-service.js";
+import type { ChatService, ChatServiceDeps, SystemPrompt } from "./chat-service.js";
 import { describeError } from "./log-fields.js";
 import { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
 import { createChatService } from "./send-message.js";
@@ -24,6 +24,7 @@ export interface ChatServicesDeps {
   /** Undefined when no gateway is configured: the chat service is then not built. */
   readonly provider: ModelProvider | undefined;
   readonly logger: Logger;
+  readonly systemPrompt: SystemPrompt;
   /** The configured model, recorded on every run. Omit it (null) when there is none, like the dev fake. */
   readonly modelId?: string | null;
   readonly clock?: Clock;
@@ -36,6 +37,10 @@ export interface ChatServicesDeps {
   readonly maxToolResultChars?: number;
   /** Total characters of tool results one run may send to the model. Defaults to the loop's own. */
   readonly runResultBudgetChars?: number;
+  /** Estimated input tokens one request aims for. */
+  readonly contextBudgetTokens: number;
+  /** Masks secrets in every outgoing request. Built once by the composition root. */
+  readonly redactor: Redactor;
 }
 
 export interface ChatServices {
@@ -81,6 +86,9 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
           clock,
           ids,
           logger,
+          systemPrompt: deps.systemPrompt,
+          contextBudgetTokens: deps.contextBudgetTokens,
+          redactor: deps.redactor,
           ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
           ...(deps.agentLimits === undefined ? {} : { agentLimits: deps.agentLimits }),
           ...toolDeps(deps, toolExecutor),

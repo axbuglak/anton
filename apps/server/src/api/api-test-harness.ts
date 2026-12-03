@@ -14,6 +14,11 @@ import { apiErrorBodySchema } from "@anton/shared";
 import type { ApiErrorCode } from "@anton/shared";
 import type { FastifyInstance } from "fastify";
 import { afterEach, expect } from "vitest";
+import {
+  TEST_CONTEXT_BUDGET_TOKENS,
+  TEST_SYSTEM_PROMPT,
+  testRedactor,
+} from "../application/chat-defaults.test-support.js";
 import { createAccessPolicy } from "../app/access-policy.js";
 import type { AccessPolicy } from "../app/access-policy.js";
 import { buildApp } from "../app/build-app.js";
@@ -358,6 +363,9 @@ export class ApiHarness {
       migrateDatabase(database);
       prepare?.(database);
       services = createChatServices({
+        systemPrompt: TEST_SYSTEM_PROMPT,
+        contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+        redactor: testRedactor,
         database,
         provider: this.options.withModel === false ? undefined : this.provider,
         ...(this.options.clock === undefined ? {} : { clock: this.options.clock }),

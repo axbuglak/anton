@@ -16,9 +16,11 @@ import {
   throwingReturnProvider,
   useChatHarness,
 } from "./chat-test-harness.js";
-import { SYSTEM_PROMPT } from "./system-prompt.js";
+import { TEST_CONTEXT_BUDGET_TOKENS, TEST_SYSTEM_PROMPT } from "./chat-defaults.test-support.js";
 
 const SECRET = "SECRET-marker-must-not-leak";
+// A typed matcher: `expect.any` returns `any`, which the lint rules reject in an object literal.
+const ANY_NUMBER: number = expect.any(Number) as number;
 // Same shape the validator uses: a surrogate unit without its partner.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -59,6 +61,14 @@ describe("sendMessage happy path", () => {
       providerId: "fake",
       finishReason: "stop",
       usage: { inputTokens: 3, outputTokens: 2 },
+      context: {
+        promptVersion: TEST_SYSTEM_PROMPT.versionId,
+        estimatedInputTokens: ANY_NUMBER,
+        budgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+        turnsKept: 1,
+        turnsDropped: 0,
+        toolExchangesKept: 0,
+      },
     });
 
     const events = expectSingleTerminal(harness.events, runId);
@@ -90,7 +100,7 @@ describe("sendMessage happy path", () => {
     await harness.waitForRun(runId);
 
     const request = harness.provider.requests[0];
-    expect(request?.messages[0]).toEqual(systemMessage(SYSTEM_PROMPT));
+    expect(request?.messages[0]).toEqual(systemMessage(TEST_SYSTEM_PROMPT.text));
     expect(request?.messages).toHaveLength(2);
     expect(request?.messages[1]).toMatchObject({ role: "user" });
   });

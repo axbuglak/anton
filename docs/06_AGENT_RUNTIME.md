@@ -142,6 +142,20 @@ Context should not include:
 
 Track approximate context size and apply truncation/summarization policies.
 
+### Implemented policy (P3-05, [ADR-0024](adr/0024-context-builder.md))
+
+`buildContext` (`packages/agent-runtime/src/context/`) is a pure function. The server calls it once per run and passes the messages to the loop as round 1. It returns messages and counts-only stats, not a request: the loop's catalog still chooses the tools of each round.
+
+- System: one `system` message first, from the versioned file `apps/server/prompts/assistant-behavior.md` (id `assistant-behavior@<12 hex digits of sha256>`). The file must ship with the deploy image.
+- History: counted in estimated tokens (`ANTON_CONTEXT_BUDGET_TOKENS`, default 60,000, range 30,000 to 500,000), after filtering, in whole turns (a user row and everything up to the next user row). The newest turn is always sent, even over budget (`overBudget` is then logged, nothing is truncated). Older turns are taken newest first in their FULL form (user, valid tool exchanges, plain answers), else SLIM (user and plain answers), else the walk stops, so the window is a contiguous newest suffix. The database read is bounded by `HISTORY_READ_ROWS` (200).
+- Tool exchanges are re-sent as atomic units, only when tools are offered, and only when every call has exactly one `complete` result row, the names are sendable and no call id repeats. A dangling or incomplete exchange is dropped, and one invalid exchange turns its whole turn SLIM. Tool row content is the stored frame, byte for byte.
+- Retrieved items (empty until P4-08) are framed as labelled untrusted data and placed before the user's text in the current user message, within a quarter of the budget.
+- Redaction: every outgoing request of every round is masked at one place in the loop (built-in key shapes plus exact configured secrets). Stored rows and events are never altered.
+- The budget is applied once, to round 1. In-run growth is bounded by the run result budget and the round and execution limits, not by the context budget. The server warns at start-up when the two together may exceed an assumed 200,000-token window.
+- Size is reported as one counts-only log line per run and as `context` metadata on the final message of a completed run and on the first tool-round row.
+
+Not implemented: summarization of old history, per-round re-budgeting, and retrieval.
+
 ## 6.8 Model output handling
 
 Treat model output as untrusted input:

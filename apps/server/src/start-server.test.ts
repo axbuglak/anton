@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
+import { TEST_SYSTEM_PROMPT } from "./application/chat-defaults.test-support.js";
 import { buildDevScript, createScriptedFakeProvider } from "./dev/scripted-fake-provider.js";
 import { openDatabase } from "@anton/database";
 import { FakeProvider, UnavailableError } from "@anton/model-providers";
@@ -16,7 +17,8 @@ import { textScript } from "./application/chat-test-harness.js";
 import { loadConfig } from "./config/load-config.js";
 import { modelIdOf } from "./providers/create-model-provider.js";
 import { createLogger } from "./logging/create-logger.js";
-import { loggerOptionsFor, startServer } from "./start-server.js";
+import type { Logger } from "./logging/logger.js";
+import { createConfiguredRedactor, loggerOptionsFor, startServer } from "./start-server.js";
 import type { RunningServer } from "./start-server.js";
 import { parseWireEvents } from "./sse/sse-test-client.test-support.js";
 
@@ -58,6 +60,8 @@ interface StartOptions {
   readonly toolRegistry?: ToolCatalog;
   /** Extra environment for the config, such as the agent limits. */
   readonly env?: Record<string, string>;
+  /** Replaces the silent logger, to read what the server logs. */
+  readonly logger?: Logger;
 }
 
 async function start(withModelOrOptions: boolean | StartOptions): Promise<{
@@ -65,7 +69,7 @@ async function start(withModelOrOptions: boolean | StartOptions): Promise<{
   readonly databasePath: string;
   readonly server: RunningServer;
 }> {
-  const { withModel, gatewayEnv, modelId, provider, toolRegistry, env }: StartOptions =
+  const { withModel, gatewayEnv, modelId, provider, toolRegistry, env, logger }: StartOptions =
     typeof withModelOrOptions === "boolean"
       ? { withModel: withModelOrOptions }
       : withModelOrOptions;
@@ -83,11 +87,12 @@ async function start(withModelOrOptions: boolean | StartOptions): Promise<{
     ...env,
   });
   const server = await startServer({
+    systemPrompt: TEST_SYSTEM_PROMPT,
     config,
     modelProvider:
       provider ??
       (withModel ? createScriptedFakeProvider(buildDevScript(FAST_CHUNK_DELAY_MS)) : undefined),
-    logger: createLogger(loggerOptionsFor(config)),
+    logger: logger ?? createLogger(loggerOptionsFor(config)),
     ...(modelId === undefined ? {} : { modelId }),
     ...(toolRegistry === undefined ? {} : { toolRegistry }),
   });
@@ -309,5 +314,77 @@ describe("startServer", () => {
     });
 
     expect(status).toBe(403);
+  });
+});
+
+describe("createConfiguredRedactor", () => {
+  const GATEWAY_KEY = "gateway-key-" + "k".repeat(20);
+  const EXTRA_LITERAL = "extra-literal-" + "e".repeat(12);
+
+  it("masks the gateway key and the configured literals", () => {
+    const config = loadConfig({
+      MODEL_PROVIDER: "ibm-gateway",
+      IBM_GATEWAY_BASE_URL: "https://gateway.example.test/",
+      IBM_GATEWAY_API_KEY: GATEWAY_KEY,
+      IBM_GATEWAY_MODEL: "m",
+      ANTON_REDACTION_LITERALS: EXTRA_LITERAL,
+    });
+
+    const redact = createConfiguredRedactor(config);
+
+    expect(redact(`a ${GATEWAY_KEY} b ${EXTRA_LITERAL} c`)).toBe("a [REDACTED] b [REDACTED] c");
+  });
+
+  it("masks only the configured literals when no gateway is configured", () => {
+    const redact = createConfiguredRedactor(
+      loadConfig({ ANTON_REDACTION_LITERALS: EXTRA_LITERAL }),
+    );
+
+    expect(redact(`x ${EXTRA_LITERAL} ${GATEWAY_KEY}`)).toBe(`x [REDACTED] ${GATEWAY_KEY}`);
+  });
+
+  it("masks the key in a request that reaches the provider, end to end", async () => {
+    const provider = new FakeProvider().enqueue(textScript("ok"));
+    const { baseUrl } = await start({
+      withModel: true,
+      provider,
+      gatewayEnv: { ...GATEWAY_ENV, IBM_GATEWAY_API_KEY: GATEWAY_KEY },
+    });
+
+    await sendAndWait(baseUrl, `please keep ${GATEWAY_KEY} safe`);
+
+    const sent = JSON.stringify(provider.requests[0]);
+    expect(sent).not.toContain(GATEWAY_KEY);
+    expect(sent).toContain("[REDACTED]");
+  });
+});
+
+describe("startServer context warning", () => {
+  it("warns with counts when the budgets may exceed the model window, and not by default", async () => {
+    const lines: string[] = [];
+    const config = (extra: Record<string, string>) =>
+      loadConfig({ NODE_ENV: "test", ANTON_LOG_LEVEL: "warn", ...extra });
+    const logger = createLogger(loggerOptionsFor(config({})), {
+      write: (line) => lines.push(line),
+    });
+
+    const first = await start({ withModel: false, env: {}, logger });
+    await first.server.close();
+    servers.pop();
+    expect(lines.join("\n")).not.toContain("may exceed the model window");
+
+    const second = await start({
+      withModel: false,
+      logger,
+      env: { ANTON_CONTEXT_BUDGET_TOKENS: "500000", ANTON_RUN_RESULT_BUDGET_CHARS: "2000000" },
+    });
+    await second.server.close();
+    servers.pop();
+    const warning = lines.find((line) => line.includes("may exceed the model window"));
+    expect(JSON.parse(warning ?? "{}")).toMatchObject({
+      budgetTokens: 500_000,
+      runResultBudgetChars: 2_000_000,
+      assumedWindowTokens: 200_000,
+    });
   });
 });

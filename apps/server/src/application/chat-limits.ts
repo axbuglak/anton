@@ -1,11 +1,12 @@
 /** Longest user message accepted, in UTF-16 code units: bounds the row size and the prompt. */
 export const MAX_USER_TEXT_LENGTH = 32_000;
 
-/** Newest stored messages read for the prompt: bounds prompt size and cost per run. */
-export const HISTORY_WINDOW_MESSAGES = 40;
-
-/** Cap on the summed text length of the prompt history, so a few huge messages cannot flood it. */
-export const HISTORY_MAX_CHARACTERS = 200_000;
+/**
+ * Newest stored rows read for the prompt. It only bounds the database read: the context builder
+ * decides what is sent, by token budget and after filtering (P3-05). Tool rows count here, so a
+ * run with many tool calls uses up the read before it uses up the budget.
+ */
+export const HISTORY_READ_ROWS = 200;
 
 /**
  * Longest a run may take in total. Just above the 10 minute stream cap of the IBM gateway adapter,

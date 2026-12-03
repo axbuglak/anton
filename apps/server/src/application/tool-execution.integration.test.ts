@@ -21,6 +21,11 @@ import { createToolRegistry, defineTool } from "@anton/tool-registry";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import {
+  TEST_CONTEXT_BUDGET_TOKENS,
+  TEST_SYSTEM_PROMPT,
+  testRedactor,
+} from "./chat-defaults.test-support.js";
 import { ManualClock } from "../events/event-bus.test-support.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createLogger } from "../logging/create-logger.js";
@@ -659,6 +664,9 @@ describe("tool execution: crash recovery", () => {
     const lines: string[] = [];
     const logger = createLogger({ level: "info" }, { write: (line) => lines.push(line) });
     const first = createChatServices({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
       database: restarted,
       provider: undefined,
       logger,
@@ -668,6 +676,9 @@ describe("tool execution: crash recovery", () => {
     const afterFirst = first.repositories.toolExecutions.get(running.id);
     await first.shutdown();
     const second = createChatServices({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
       database: restarted,
       provider: undefined,
       logger,

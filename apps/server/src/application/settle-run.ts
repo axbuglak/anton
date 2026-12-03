@@ -23,8 +23,22 @@ import type { RunTracker } from "./run-tracker.js";
 /** One retry covers a transient lock (SQLITE_BUSY) without delaying the terminal event for long. */
 const TERMINAL_ADVANCE_ATTEMPTS = 2;
 
+/**
+ * Counts and a version id, never text: stored in the metadata of the final answer (and of the
+ * first tool round) so a stored answer says how much context it was given (P3-05, ADR-0024).
+ */
+export interface ContextMetadata {
+  readonly promptVersion: string;
+  readonly estimatedInputTokens: number;
+  readonly budgetTokens: number;
+  readonly turnsKept: number;
+  readonly turnsDropped: number;
+  readonly toolExchangesKept: number;
+}
+
 export interface RunContext {
   readonly run: ActiveRun;
+  readonly contextMetadata: ContextMetadata;
   readonly publisher: RunPublisher;
   readonly startedAtMs: number;
   /** Text chunks published to clients, for the end-of-run log line. */
@@ -147,7 +161,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
         outcome.finalMessageId,
         "complete",
         outcome.text,
-        completionMetadata(outcome),
+        completionMetadata(outcome, context.contextMetadata),
       );
     } catch (error) {
       logger.error({ runId, ...describeError(error) }, "persisting answer failed");
@@ -252,12 +266,16 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
     }
   }
 
-  function completionMetadata(outcome: Extract<LoopOutcome, { kind: "completed" }>): JsonObject {
+  function completionMetadata(
+    outcome: Extract<LoopOutcome, { kind: "completed" }>,
+    contextMetadata: ContextMetadata,
+  ): JsonObject {
     const { inputTokens, outputTokens, costUsd } = storableUsage(outcome.usage);
     return {
       providerId,
       finishReason: outcome.finishReason,
       usage: { inputTokens, outputTokens, ...(costUsd === undefined ? {} : { costUsd }) },
+      context: { ...contextMetadata },
       // Only a limit stop sets it, so a normal answer stores the same metadata as before.
       ...(outcome.limit === null ? {} : { limitReached: outcome.limit }),
     };
