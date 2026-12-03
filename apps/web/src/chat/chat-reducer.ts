@@ -73,8 +73,22 @@ function applyDelta(state: ChatState, messageId: string, text: string): ChatStat
   return { ...state, messages, run: { ...state.run, assistantKey: messageId } };
 }
 
-/** The final text is authoritative: it replaces whatever was streamed, shorter or longer. */
+function withoutMessage(state: ChatState, messageId: string): ChatState {
+  const { assistantKey } = state.run;
+  return {
+    ...state,
+    messages: state.messages.filter((message) => message.key !== messageId),
+    run: assistantKey === messageId ? { ...state.run, assistantKey: null } : state.run,
+  };
+}
+
+/**
+ * The final text is authoritative: it replaces whatever was streamed, shorter or longer. A round
+ * that only asked for tools settles with an empty text: there is nothing to show, so it leaves no
+ * bubble (the same rows are dropped from a loaded history).
+ */
 function applyAssistantMessage(state: ChatState, messageId: string, text: string): ChatState {
+  if (text === "") return withoutMessage(state, messageId);
   const assistant: ChatMessage = {
     key: messageId,
     id: messageId,
@@ -132,6 +146,11 @@ function applyEvent(state: ChatState, event: AntonEvent): ChatState {
         messages: settleMessage(state.messages, event.payload.messageId, "cancelled"),
         run: { ...state.run, ...SETTLED_RUN, status: "cancelled", error: null },
       };
+    // Not rendered yet: the tool UI arrives with P3-08. The event still advances `lastSeq`.
+    case "tool.requested":
+    case "tool.started":
+    case "tool.completed":
+      return state;
   }
 }
 

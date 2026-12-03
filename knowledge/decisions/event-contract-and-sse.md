@@ -3,7 +3,7 @@ type: Decision
 title: Event contract and SSE transport (P2-03)
 description: "Typed run events with per-run gap-free seq, an in-memory bus with bounded replay and lazy eviction, and an SSE transport with Last-Event-ID resume, backpressure and capacity limits; types in domain, schemas in shared, bus and transport in apps/server."
 tags: [events, sse, event-bus, streaming, p2-03, security, limits]
-generated: { by: agent/mcp, at: "2026-12-02T17:45:54Z" }
+generated: { by: agent/mcp, at: "2026-12-03T06:53:27Z" }
 status: stable
 ---
 
@@ -18,6 +18,11 @@ Full record: docs/adr/0014-event-contract-and-sse-transport.md. Code: packages/d
 - Limits: 8,192 events and 1,048,576 UTF-8 bytes per run, 300,000 ms retention after terminal, MAX_RETAINED_RUNS = 50 (worst case about 50 MiB). Oldest events dropped first, newest always kept. Eviction is lazy against the injected clock, no timers. Live runs have no TTL. Earliest terminalAt finished run is evicted first. All 50 live: run_limit.
 - SSE: id=seq, event=type, single-line JSON data with U+2028 and U+2029 escaped, retry 3000, heartbeat comment every 15,000 ms from an injected scheduler. Last-Event-ID strict (1 to 15 digits) else 400. 404 run_not_found, 410 replay_gap, 503 sse_capacity (MAX_SSE_CONNECTIONS = 32). Hijack with manual headers incl. reply.getHeaders() and x-request-id. Bounded write queue (262,144 bytes) for live frames only, replay exempt. Seq jump aborts the connection. 4 blocked heartbeat ticks drop the client. Slot released on socket close, cleanup idempotent. preClose hook ends streams on shutdown. No payload logging.
 - Consequences: a client that falls behind the buffer gets 410 and reloads from SQLite. Events are in memory, so a restart loses them; P2-04 marks the orphaned streaming rows failed at startup (failInterruptedStreaming), P3-01 reconciles runs properly.
+
+## Extension in P3-04 (ADR-0023)
+- Three tool events join the contract (nine event types, version 1 unchanged): `tool.requested` (messageId, callOrdinal, toolId), `tool.started` (callOrdinal, toolId), `tool.completed` (callOrdinal, toolId, executionId, durationMs, outcome). Facts only: never arguments, results or the provider call id. `toolId` is the registry id (dot-separated lowercase, at most 64 characters) only for an offered tool, else null. `executionId` is an `exec_` id. The outcome mirrors the domain ToolExecutionOutcome (succeeded with resultChars and truncated, rejected with a reason, failed with a code, timed_out, cancelled), pinned by compile-time assertions in packages/shared/src/events/tool-outcome.ts.
+- `run.failed` and `run.cancelled` carry `messageId` of the assistant message still open at the end of the run, or null when none is open (for example a cancel during a tool call). The web reducer ignores tool events until P3-08 but still advances lastSeq, and drops an empty completed assistant row (a tool-only round).
+- A limit stop is a normal `run.completed` (finish reason stop) after an `assistant.message` holding the fixed notice. No new error code was added, so RunErrorCode is unchanged.
 
 ## Obligations for later PRDs
 - P2-04: FULFILLED (ADR-0015). run.started is published before the runId is returned, every run path ends with exactly one terminal event, errors go only through safeRunError (tests check that only SAFE_RUN_ERROR_MESSAGES values reach run.failed), `run` is in IdPrefix and createTestIds, one active run per conversation and at most 8 runs overall, no prompts or secrets in events.

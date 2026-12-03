@@ -7,7 +7,15 @@ import { describe, expect, it } from "vitest";
 
 const SOURCE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TEST_FILE = /\.test\.ts$|\.test-support\.ts$|-test-harness\.ts$/;
-const FORBIDDEN_IMPORTS = [/from\s+["'][^"']*\/dev\//, /\bFakeProvider\b/];
+// The dev tool is named too, so it cannot be registered in production by copy and paste.
+const FORBIDDEN_IMPORTS = [
+  /from\s+["'][^"']*\/dev\//,
+  // A dynamic `import("./dev/x.js")` and a side-effect `import "./dev/x.js"` skip the `from` form.
+  /\bimport\s*\(\s*["'][^"']*\/dev\//,
+  /\bimport\s+["'][^"']*\/dev\//,
+  /\bFakeProvider\b/,
+  /\bdev\.echo\b|createDevEchoTool|DEV_ECHO/,
+];
 
 function listSourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -34,5 +42,30 @@ describe("dev-only code isolation", () => {
       .map((path) => relative(SOURCE_ROOT, path));
 
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("forbidden import patterns", () => {
+  const matchesAny = (text: string): boolean =>
+    FORBIDDEN_IMPORTS.some((pattern) => pattern.test(text));
+
+  it.each([
+    'import { x } from "./dev/fake-model-server.js";',
+    'const mod = await import("./dev/fake-model-server.js");',
+    "const mod = import( './dev/fake-model-server.js' );",
+    'import "./dev/register-fake.js";',
+    "import '../dev/register-fake.js';",
+  ])("flags %s", (text) => {
+    expect(matchesAny(text)).toBe(true);
+  });
+
+  it.each([
+    'import { x } from "./device/status.js";',
+    'const mod = await import("./config/load-config.js");',
+    'import "./logging/setup.js";',
+    "// the dev server is started separately",
+    'const label = "development";',
+  ])("does not flag %s", (text) => {
+    expect(matchesAny(text)).toBe(false);
   });
 });

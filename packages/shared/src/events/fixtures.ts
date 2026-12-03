@@ -15,6 +15,23 @@ export const VALID_EVENTS: readonly AntonEvent[] = [
   { ...ENVELOPE, type: "assistant.message", payload: { messageId: "msg_01DEF", text: "Hello" } },
   {
     ...ENVELOPE,
+    type: "tool.requested",
+    payload: { messageId: "msg_01DEF", callOrdinal: 1, toolId: "echo" },
+  },
+  { ...ENVELOPE, type: "tool.started", payload: { callOrdinal: 1, toolId: "echo" } },
+  {
+    ...ENVELOPE,
+    type: "tool.completed",
+    payload: {
+      callOrdinal: 1,
+      toolId: "echo",
+      executionId: "exec_01ABC",
+      durationMs: 12,
+      outcome: { status: "succeeded", resultChars: 5, truncated: false },
+    },
+  },
+  {
+    ...ENVELOPE,
     type: "run.completed",
     payload: {
       messageId: "msg_01DEF",

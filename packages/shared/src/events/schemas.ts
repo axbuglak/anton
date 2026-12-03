@@ -1,12 +1,14 @@
 import type { AntonEvent, AntonEventInput } from "@anton/domain";
 import { z } from "zod";
-import { conversationIdSchema, messageIdSchema, runIdSchema } from "../api/ids.js";
+import { conversationIdSchema, execIdSchema, messageIdSchema, runIdSchema } from "../api/ids.js";
 import {
   MAX_ASSISTANT_TEXT_LENGTH,
   MAX_DELTA_TEXT_LENGTH,
   MAX_RUN_ERROR_MESSAGE_LENGTH,
+  MAX_TOOL_ID_LENGTH,
 } from "./limits.js";
 import { RUN_ERROR_CODES } from "./run-error.js";
+import { TOOL_FAILURE_CODES, TOOL_REJECTION_REASONS } from "./tool-outcome.js";
 import type { Assert, MutuallyAssignable } from "./type-assertions.js";
 
 // C0 and C1 controls, the Unicode line and paragraph separators, and zero-width and bidi
@@ -33,6 +35,28 @@ const usage = z.strictObject({
   outputTokens: tokenCount,
   costUsd: z.number().min(0).optional(),
 });
+
+// The registry's rule (dot-separated segments of lowercase words joined by single underscores),
+// so an ID that cannot exist in the catalog never passes as an event.
+const TOOL_ID_SEGMENT = "[a-z][a-z0-9]*(?:_[a-z0-9]+)*";
+const TOOL_ID_PATTERN = new RegExp(`^${TOOL_ID_SEGMENT}(?:\\.${TOOL_ID_SEGMENT})*$`);
+const callOrdinal = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+// Null when the model named a tool that does not exist: the name is never echoed.
+const toolId = z.string().max(MAX_TOOL_ID_LENGTH).regex(TOOL_ID_PATTERN).nullable();
+const durationMs = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+// Mirrors the domain `ToolExecutionOutcome`; the compile-time assertions below catch drift.
+const toolOutcome = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("succeeded"),
+    resultChars: tokenCount,
+    truncated: z.boolean(),
+  }),
+  z.strictObject({ status: z.literal("rejected"), reason: z.enum(TOOL_REJECTION_REASONS) }),
+  z.strictObject({ status: z.literal("failed"), code: z.enum(TOOL_FAILURE_CODES) }),
+  z.strictObject({ status: z.literal("timed_out") }),
+  z.strictObject({ status: z.literal("cancelled") }),
+]);
 
 const runError = z.strictObject({
   code: z.enum(RUN_ERROR_CODES),
@@ -68,6 +92,21 @@ const assistantMessage = inputVariant(
   "assistant.message",
   z.strictObject({ messageId, text: z.string().max(MAX_ASSISTANT_TEXT_LENGTH) }),
 );
+const toolRequested = inputVariant(
+  "tool.requested",
+  z.strictObject({ messageId, callOrdinal, toolId }),
+);
+const toolStarted = inputVariant("tool.started", z.strictObject({ callOrdinal, toolId }));
+const toolCompleted = inputVariant(
+  "tool.completed",
+  z.strictObject({
+    callOrdinal,
+    toolId,
+    executionId: execIdSchema,
+    durationMs,
+    outcome: toolOutcome,
+  }),
+);
 const runCompleted = inputVariant(
   "run.completed",
   z.strictObject({ messageId, finishReason: z.enum(["stop", "length"]), usage }),
@@ -85,6 +124,9 @@ export const antonEventInputSchema = z.discriminatedUnion("type", [
   runStarted,
   assistantDelta,
   assistantMessage,
+  toolRequested,
+  toolStarted,
+  toolCompleted,
   runCompleted,
   runFailed,
   runCancelled,
@@ -96,6 +138,9 @@ export const antonEventSchema = z.discriminatedUnion("type", [
   runStarted.extend(assigned),
   assistantDelta.extend(assigned),
   assistantMessage.extend(assigned),
+  toolRequested.extend(assigned),
+  toolStarted.extend(assigned),
+  toolCompleted.extend(assigned),
   runCompleted.extend(assigned),
   runFailed.extend(assigned),
   runCancelled.extend(assigned),

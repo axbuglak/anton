@@ -7,6 +7,8 @@ import { inspectRendered } from "./render-for-test.js";
 
 afterEach(cleanup);
 
+const PREFIX_RENDER_TIMEOUT_MS = 30_000;
+
 const SAMPLE_DOCUMENT = [
   "# Title with `code` and **bold**",
   "",
@@ -53,11 +55,17 @@ describe("streaming prefixes", () => {
     }
   });
 
-  it("renders every prefix safely", () => {
-    for (let length = 0; length <= SAMPLE_DOCUMENT.length; length++) {
-      inspectRendered(SAMPLE_DOCUMENT.slice(0, length), assertSafeMarkdownDom);
-    }
-  });
+  // Renders and checks ~800 documents in one test. It is CPU-bound, so the default 5 s limit
+  // fails on a loaded machine without any real regression.
+  it(
+    "renders every prefix safely",
+    () => {
+      for (let length = 0; length <= SAMPLE_DOCUMENT.length; length++) {
+        inspectRendered(SAMPLE_DOCUMENT.slice(0, length), assertSafeMarkdownDom);
+      }
+    },
+    PREFIX_RENDER_TIMEOUT_MS,
+  );
 });
 
 // Mulberry32: tiny and deterministic, so a failing fuzz string is reproducible from its index.

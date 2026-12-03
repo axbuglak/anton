@@ -144,7 +144,8 @@ function toWireAssistantMessage(
   }
   return {
     role: "assistant",
-    content,
+    // OpenAI allows null next to tool_calls, and an empty text block is rejected by some gateways.
+    content: content === "" ? null : content,
     tool_calls: message.toolCalls.map((call) => toWireToolCall(call, table)),
   };
 }

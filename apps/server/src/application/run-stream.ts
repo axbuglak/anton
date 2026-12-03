@@ -1,12 +1,12 @@
+import type { ModelTurnResult } from "@anton/agent-runtime";
 import { EventBusError } from "@anton/domain";
-import type { Usage } from "@anton/domain";
+import type { ToolCall, Usage } from "@anton/domain";
 import type { ModelProvider, ModelRequest, ModelStreamEvent } from "@anton/model-providers";
 import { MAX_ASSISTANT_TEXT_LENGTH, safeRunError } from "@anton/shared";
 import type { Logger } from "../logging/logger.js";
 import { describeError } from "./log-fields.js";
 import { toRunError } from "./map-provider-error.js";
 import type { RunPublisher } from "./run-event-publisher.js";
-import type { RunOutcome } from "./run-outcome.js";
 
 export interface ConsumeStreamArgs {
   readonly provider: ModelProvider;
@@ -14,10 +14,15 @@ export interface ConsumeStreamArgs {
   readonly signal: AbortSignal;
   readonly requestId: string;
   readonly publisher: RunPublisher;
+  /** The streaming assistant message this call writes into. */
+  readonly messageId: string;
   readonly logger: Logger;
   /** Written as text arrives, so the caller still has the partial answer if this rejects. */
   readonly accumulator: { text: string };
 }
+
+/** One response asking for more calls than this is treated as malformed, not executed. */
+export const MAX_TOOL_CALLS_PER_TURN = 32;
 
 const HIGH_SURROGATE_MIN = 0xd800;
 const HIGH_SURROGATE_MAX = 0xdbff;
@@ -28,24 +33,35 @@ const LONE_SURROGATES = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])
 const ABORTED = Symbol("aborted");
 
 /**
- * Reads the provider stream, publishes a delta per text chunk and accumulates the text. Resolves
- * with how it ended (completed, failed, cancelled) and never throws for provider failures. An
+ * One streamed model call (the `ModelTurn` of the agent loop). Publishes a delta per text chunk,
+ * accumulates the text and collects tool calls. Resolves with how it ended (answer, tool_calls,
+ * failed, cancelled) and never throws for provider failures. Tool calls are acted on only when the
+ * stream finishes with `tool_calls` (ADR-0010); with `stop` or `length` they are ignored. An
  * `EventBusError` from the publisher is not a provider failure: it rejects, and the caller decides.
  *
  * Each read races the abort signal, so a provider that ignores the signal or never yields cannot
  * hold the run: the iterator is then closed in the background and the run ends as cancelled.
  */
-export async function consumeStream(args: ConsumeStreamArgs): Promise<RunOutcome> {
-  const { provider, request, signal, requestId, publisher, logger, accumulator } = args;
+export async function consumeStream(args: ConsumeStreamArgs): Promise<ModelTurnResult> {
+  const { provider, request, signal, requestId, publisher, messageId, logger, accumulator } = args;
   let usage: Usage | null = null;
+  const toolCalls: ToolCall[] = [];
+  // True once anything reached the client or the model started a call: a retry would repeat it.
+  let producedOutput = false;
   // A high surrogate at the end of a chunk waits here for its low surrogate in the next chunk.
   let carriedHighSurrogate = "";
 
-  const cancelled = (): RunOutcome => ({ kind: "cancelled", text: accumulator.text });
-  const failed = (error: unknown): RunOutcome =>
+  const cancelled = (): ModelTurnResult => ({ kind: "cancelled", text: accumulator.text });
+  const failed = (error: unknown): ModelTurnResult =>
     signal.aborted
       ? cancelled()
-      : { kind: "failed", text: accumulator.text, error: toRunError(error) };
+      : {
+          kind: "failed",
+          text: accumulator.text,
+          error: toRunError(error),
+          producedOutput,
+          usage,
+        };
 
   const abort = whenAborted(signal);
   let iterator: AsyncIterator<ModelStreamEvent> | undefined;
@@ -81,7 +97,7 @@ export async function consumeStream(args: ConsumeStreamArgs): Promise<RunOutcome
   }
   return signal.aborted ? cancelled() : malformed();
 
-  function handleEvent(event: ModelStreamEvent): RunOutcome | undefined {
+  function handleEvent(event: ModelStreamEvent): ModelTurnResult | undefined {
     switch (event.type) {
       case "text-delta":
         return handleTextDelta(event.text);
@@ -89,20 +105,31 @@ export async function consumeStream(args: ConsumeStreamArgs): Promise<RunOutcome
         usage = event.usage;
         return undefined;
       case "done":
-        // Not `=== "tool_calls"`: a gateway can send a reason the typed contract does not list.
-        return event.finishReason === "stop" || event.finishReason === "length"
-          ? completed(event.finishReason)
-          : malformed();
+        return handleDone(event.finishReason);
       case "error":
         return failed(event.error);
       case "tool-call-delta":
-      case "tool-call-complete":
-        // Tools arrive in Phase 3. Until then a tool call is not acted on.
+        producedOutput = true;
         return undefined;
+      case "tool-call-complete":
+        producedOutput = true;
+        toolCalls.push(event.toolCall);
+        return toolCalls.length > MAX_TOOL_CALLS_PER_TURN ? malformed() : undefined;
     }
   }
 
-  function handleTextDelta(chunk: string): RunOutcome | undefined {
+  // Not a `switch` on the typed union: a gateway can send a reason the contract does not list.
+  function handleDone(finishReason: string): ModelTurnResult {
+    if (finishReason === "stop" || finishReason === "length") {
+      return completed(finishReason);
+    }
+    if (finishReason === "tool_calls" && toolCalls.length > 0) {
+      return { kind: "tool_calls", text: accumulator.text, toolCalls, usage };
+    }
+    return malformed();
+  }
+
+  function handleTextDelta(chunk: string): ModelTurnResult | undefined {
     // SQLite would store a lone surrogate as U+FFFD, so none is published or kept.
     const text = withoutTrailingHighSurrogate(carriedHighSurrogate + chunk).replace(
       LONE_SURROGATES,
@@ -136,23 +163,26 @@ export async function consumeStream(args: ConsumeStreamArgs): Promise<RunOutcome
     if (text === "") {
       return;
     }
-    publisher.delta(text, (piece) => {
+    publisher.delta(messageId, text, (piece) => {
       accumulator.text += piece;
+      producedOutput = true;
     });
   }
 
   // An empty answer is useless, and some gateways reject empty assistant content in the history.
-  function completed(finishReason: "stop" | "length"): RunOutcome {
+  function completed(finishReason: "stop" | "length"): ModelTurnResult {
     return accumulator.text === ""
       ? malformed()
-      : { kind: "completed", text: accumulator.text, finishReason, usage };
+      : { kind: "answer", text: accumulator.text, finishReason, usage };
   }
 
-  function malformed(): RunOutcome {
+  function malformed(): ModelTurnResult {
     return {
       kind: "failed",
       text: accumulator.text,
       error: safeRunError("malformed-response", false),
+      producedOutput,
+      usage,
     };
   }
 

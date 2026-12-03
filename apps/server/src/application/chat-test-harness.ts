@@ -9,6 +9,7 @@ import type {
   AntonEventInput,
   ChatRepositories,
   EventBus,
+  IdGenerator,
   NewMessage,
   NewRun,
   Run,
@@ -16,6 +17,8 @@ import type {
   StatusChange,
   StoredMessage,
 } from "@anton/domain";
+import type { AgentLimits, ToolExecutor } from "@anton/agent-runtime";
+import { DEFAULT_AGENT_LIMITS } from "@anton/agent-runtime";
 import { FakeProvider } from "@anton/model-providers";
 import type {
   FakeProviderOptions,
@@ -25,6 +28,7 @@ import type {
   ModelStreamEvent,
 } from "@anton/model-providers";
 import { isTerminalEvent } from "@anton/shared";
+import type { ToolCatalog } from "@anton/tool-registry";
 import { afterEach, expect } from "vitest";
 import { ManualClock } from "../events/event-bus.test-support.js";
 import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
@@ -63,9 +67,39 @@ export interface ChatHarnessOptions {
   readonly scheduleTimeout?: ScheduleTimeout;
   /** Stored on every run. Absent means null, like the dev fake. */
   readonly modelId?: string;
+  /** Tools and their executor. Both absent means no tools, like a server without a catalog. */
+  readonly toolCatalog?: ToolCatalog;
+  readonly toolExecutor?: ToolExecutor;
+  /**
+   * Builds the catalog and a real executor over the harness's own storage, clock and ids (an
+   * executor needs the repositories that only exist inside the harness). Wins over the two above.
+   */
+  readonly toolStack?: (parts: ToolStackParts) => ToolStack;
+  /** Overrides on top of the harness defaults (no transient retry, so scripted errors fail once). */
+  readonly agentLimits?: Partial<AgentLimits>;
+  /** Replaces the retry delay timer, so a test fires it by hand. */
+  readonly scheduleRetry?: ScheduleTimeout;
+  readonly runResultBudgetChars?: number;
 }
 
+export interface ToolStackParts {
+  readonly repositories: ChatRepositories;
+  readonly clock: ManualClock;
+  readonly ids: IdGenerator;
+  readonly logger: Logger;
+}
+
+export interface ToolStack {
+  readonly catalog: ToolCatalog;
+  readonly executor: ToolExecutor;
+}
+
+/** A scripted retryable error must fail the run once, unless a test asks for the retry. */
+const HARNESS_AGENT_LIMITS: AgentLimits = { ...DEFAULT_AGENT_LIMITS, maxTransientRetries: 0 };
+
 export interface ChatHarness {
+  /** The clock every part of the run reads, so a test can move time. */
+  readonly clock: ManualClock;
   readonly provider: FakeProvider;
   /** The options the service passed to `provider.stream`, in call order. */
   readonly streamOptions: readonly GenerateOptions[];
@@ -110,6 +144,11 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
   const streamOptions: GenerateOptions[] = [];
   const logs: string[] = [];
 
+  const logger = createCapturingLogger(logs);
+  const toolStack = options.toolStack?.({ repositories: storage, clock, ids, logger });
+  const toolCatalog = toolStack?.catalog ?? options.toolCatalog;
+  const toolExecutor = toolStack?.executor ?? options.toolExecutor;
+
   const unhandledRejections: unknown[] = [];
   const onUnhandled = (reason: unknown): void => {
     unhandledRejections.push(reason);
@@ -122,12 +161,20 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
     bus: recordingBus,
     clock,
     ids,
-    logger: createCapturingLogger(logs),
+    logger,
     ...(options.modelId === undefined ? {} : { modelId: options.modelId }),
     ...(options.scheduleTimeout === undefined ? {} : { scheduleTimeout: options.scheduleTimeout }),
+    ...(options.scheduleRetry === undefined ? {} : { scheduleRetry: options.scheduleRetry }),
+    ...(toolCatalog === undefined ? {} : { toolCatalog }),
+    ...(toolExecutor === undefined ? {} : { toolExecutor }),
+    ...(options.runResultBudgetChars === undefined
+      ? {}
+      : { runResultBudgetChars: options.runResultBudgetChars }),
+    agentLimits: { ...HARNESS_AGENT_LIMITS, ...options.agentLimits },
   });
 
   return {
+    clock,
     provider,
     streamOptions,
     service,

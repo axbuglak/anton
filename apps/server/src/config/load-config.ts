@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
+import { AGENT_LIMIT_RANGES } from "@anton/agent-runtime";
 import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -6,6 +7,9 @@ import {
   ENVIRONMENTS,
   LOG_LEVELS,
   MODEL_PROVIDER_NAMES,
+  DEFAULT_AGENT_CONFIG,
+  MAX_CONFIGURED_TOOL_RESULT_CHARS,
+  type AgentConfig,
   type AppConfig,
   type GatewayConfig,
 } from "./app-config.js";
@@ -34,15 +38,23 @@ const DEFAULT_GATEWAY_TIMEOUT_MS = 60_000;
 const MAX_GATEWAY_TIMEOUT_MS = 600_000;
 const DEFAULT_GATEWAY_MAX_RETRIES = 2;
 const MAX_GATEWAY_MAX_RETRIES = 5;
+// All tool results of one run together: generous, but bounded so a typo cannot disable the cap.
+const MAX_RUN_RESULT_BUDGET_CHARS = 2_000_000;
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
-const wholeNumber = (min: number, max: number) =>
+// `tooBig` is a fixed text: like every config message it names the rule and never the value.
+const wholeNumber = (min: number, max: number, messages: { readonly tooBig?: string } = {}) =>
   z
     .string()
     .regex(/^\d+$/, "must be a whole number")
     .transform(Number)
-    .pipe(z.number().min(min).max(max));
+    .pipe(
+      z
+        .number()
+        .min(min)
+        .max(max, messages.tooBig === undefined ? {} : messages.tooBig),
+    );
 
 // There is no authentication until P5-06 (ADR-0014), so the server must not listen beyond loopback.
 const loopbackHost = z.string().refine((value) => LOOPBACK_HOSTS.includes(value), {
@@ -108,6 +120,29 @@ const envObjectSchema = z.object({
   IBM_GATEWAY_MAX_RETRIES: wholeNumber(0, MAX_GATEWAY_MAX_RETRIES).default(
     DEFAULT_GATEWAY_MAX_RETRIES,
   ),
+  ANTON_AGENT_MAX_TOOL_ROUNDS: wholeNumber(
+    AGENT_LIMIT_RANGES.maxToolRounds.min,
+    AGENT_LIMIT_RANGES.maxToolRounds.max,
+  ).default(DEFAULT_AGENT_CONFIG.maxToolRounds),
+  ANTON_AGENT_MAX_TOOL_EXECUTIONS: wholeNumber(
+    AGENT_LIMIT_RANGES.maxToolExecutions.min,
+    AGENT_LIMIT_RANGES.maxToolExecutions.max,
+  ).default(DEFAULT_AGENT_CONFIG.maxToolExecutions),
+  ANTON_AGENT_MAX_WALL_CLOCK_MS: wholeNumber(
+    AGENT_LIMIT_RANGES.maxWallClockMs.min,
+    AGENT_LIMIT_RANGES.maxWallClockMs.max,
+  ).default(DEFAULT_AGENT_CONFIG.maxWallClockMs),
+  ANTON_AGENT_MAX_TRANSIENT_RETRIES: wholeNumber(
+    AGENT_LIMIT_RANGES.maxTransientRetries.min,
+    AGENT_LIMIT_RANGES.maxTransientRetries.max,
+  ).default(DEFAULT_AGENT_CONFIG.maxTransientRetries),
+  // Below the tool-registry cap on purpose: the framed result must still fit a stored message row.
+  ANTON_TOOL_MAX_RESULT_CHARS: wholeNumber(1, MAX_CONFIGURED_TOOL_RESULT_CHARS, {
+    tooBig: `must be at most ${String(MAX_CONFIGURED_TOOL_RESULT_CHARS)} so a result fits a stored message`,
+  }).default(DEFAULT_AGENT_CONFIG.maxToolResultChars),
+  ANTON_RUN_RESULT_BUDGET_CHARS: wholeNumber(1, MAX_RUN_RESULT_BUDGET_CHARS).default(
+    DEFAULT_AGENT_CONFIG.runResultBudgetChars,
+  ),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -145,6 +180,17 @@ function buildGatewayConfig(values: EnvValues): GatewayConfig {
     throw new Error("Gateway settings missing after validation");
   }
   return { provider: values.MODEL_PROVIDER, baseUrl, apiKey, model, ...tuning };
+}
+
+function buildAgentConfig(values: EnvValues): AgentConfig {
+  return {
+    maxToolRounds: values.ANTON_AGENT_MAX_TOOL_ROUNDS,
+    maxToolExecutions: values.ANTON_AGENT_MAX_TOOL_EXECUTIONS,
+    maxWallClockMs: values.ANTON_AGENT_MAX_WALL_CLOCK_MS,
+    maxTransientRetries: values.ANTON_AGENT_MAX_TRANSIENT_RETRIES,
+    maxToolResultChars: values.ANTON_TOOL_MAX_RESULT_CHARS,
+    runResultBudgetChars: values.ANTON_RUN_RESULT_BUDGET_CHARS,
+  };
 }
 
 function resolveAllowedOrigins(values: EnvValues): readonly string[] {
@@ -193,5 +239,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     logging: Object.freeze({ level: values.ANTON_LOG_LEVEL }),
     database: Object.freeze({ path: resolveDatabasePath(values.ANTON_DATABASE_PATH) }),
     gateway: Object.freeze(buildGatewayConfig(values)),
+    agent: Object.freeze(buildAgentConfig(values)),
   });
 }

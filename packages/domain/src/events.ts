@@ -1,3 +1,5 @@
+import type { ToolExecutionOutcome } from "./tool-execution.js";
+
 /** Why a run failed, as a closed set clients can branch on. The runtime list lives in `@anton/shared`. */
 export type RunErrorCode =
   | "auth"
@@ -68,10 +70,45 @@ export type RunCancelledEvent = EventEnvelope<
   { readonly messageId: string | null }
 >;
 
+/**
+ * Tool events carry facts only: never arguments, results or the provider's call id (CLAUDE.md,
+ * audit rule). `callOrdinal` is the per-run call number the pipeline already uses for idempotency.
+ * `toolId` is null when the model named a tool that does not exist (the name is never echoed).
+ */
+export type ToolRequestedEvent = EventEnvelope<
+  "tool.requested",
+  {
+    /** The assistant message whose round asked for the call. */
+    readonly messageId: string;
+    readonly callOrdinal: number;
+    readonly toolId: string | null;
+  }
+>;
+
+export type ToolStartedEvent = EventEnvelope<
+  "tool.started",
+  { readonly callOrdinal: number; readonly toolId: string | null }
+>;
+
+export type ToolCompletedEvent = EventEnvelope<
+  "tool.completed",
+  {
+    readonly callOrdinal: number;
+    readonly toolId: string | null;
+    /** The persisted `tool_executions` record of this call. */
+    readonly executionId: string;
+    readonly durationMs: number;
+    readonly outcome: ToolExecutionOutcome;
+  }
+>;
+
 export type AntonEvent =
   | RunStartedEvent
   | AssistantDeltaEvent
   | AssistantMessageEvent
+  | ToolRequestedEvent
+  | ToolStartedEvent
+  | ToolCompletedEvent
   | RunCompletedEvent
   | RunFailedEvent
   | RunCancelledEvent;

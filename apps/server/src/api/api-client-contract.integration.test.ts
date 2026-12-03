@@ -1,3 +1,5 @@
+import { assistantMessage, toolResultMessage, userMessage } from "@anton/domain";
+import type { Message } from "@anton/domain";
 import { ApiError, InvalidArgumentError, ReplayGapError, createApiClient } from "@anton/api-client";
 import type { ApiClient, FetchLike } from "@anton/api-client";
 import { healthResponseSchema } from "@anton/shared";
@@ -382,6 +384,38 @@ describe("api-client against the real server", { timeout: TEST_TIMEOUT_MS }, () 
       expect(assistant?.text).toBe("Hello");
       expect(assistant?.text).toBe(deltaText(events));
       expect((await client.getConversation(conversationId)).activeRunId).toBeNull();
+    });
+
+    it("returns tool-call transcripts through the strict message DTO without leaking calls or results", async () => {
+      const SECRET_ARGUMENT = "SECRET_TOOL_ARGUMENT";
+      const SECRET_RESULT = "SECRET_TOOL_RESULT";
+      const harness = await startHarness();
+      const { client } = createClient(harness);
+      const { id: conversationId } = await client.createConversation();
+      const { messages } = harness.repositories;
+      const append = (message: Message): void => {
+        messages.append({ conversationId, message, status: "complete" });
+      };
+      append(userMessage("What is 2+2?"));
+      append(
+        assistantMessage("", [
+          { id: "call_1", name: "math.add", arguments: { a: SECRET_ARGUMENT } },
+        ]),
+      );
+      append(toolResultMessage("call_1", SECRET_RESULT));
+      append(assistantMessage("It is 4."));
+
+      const page = await client.listMessages(conversationId);
+
+      expect(page.items.map((message) => [message.role, message.text])).toEqual([
+        ["user", "What is 2+2?"],
+        ["assistant", ""],
+        ["tool", ""],
+        ["assistant", "It is 4."],
+      ]);
+      expect(JSON.stringify(page)).not.toContain(SECRET_ARGUMENT);
+      expect(JSON.stringify(page)).not.toContain(SECRET_RESULT);
+      expect(page.items.map((message) => message.sequence)).toEqual([1, 2, 3, 4]);
     });
 
     it("pages messages with limit and cursor", async () => {

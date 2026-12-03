@@ -1,4 +1,24 @@
 ## 2026-12-03
+* **Update** [2026-12-03T06:54:18Z]: Updated concept `decisions/bounded-agent-loop.md`. — ceiling value
+* **Update** [2026-12-03T06:53:50Z]: Updated concept `plan/prd-roadmap.md`. — P3-04 done
+* **Update** [2026-12-03T06:53:50Z]: Updated concept `architecture/tool-execution-pipeline.md`. — P3-04: stale not-composed statement
+* **Update** [2026-12-03T06:53:50Z]: Updated concept `decisions/tool-execution-pipeline.md`. — P3-04: tool events landed
+* **Update** [2026-12-03T06:53:50Z]: Updated concept `decisions/tool-execution-pipeline.md`. — P3-04: stale not-composed statement
+* **Update** [2026-12-03T06:53:27Z]: Updated concept `architecture/tool-execution-pipeline.md`. — P3-04: caller stage
+* **Update** [2026-12-03T06:53:27Z]: Updated concept `decisions/tool-execution-pipeline.md`. — P3-04: executor wired by the loop
+* **Update** [2026-12-03T06:53:27Z]: Updated concept `decisions/durable-run-state-machine.md`. — P3-04: loop exercises tool states, new transition reasons
+* **Update** [2026-12-03T06:53:27Z]: Updated concept `decisions/event-contract-and-sse.md`. — P3-04: tool events added to the event contract
+* **Update** [2026-12-03T06:52:38Z]: Updated concept `decisions/send-message-use-case.md`. — P3-04: runInBackground now runs runAgent; tool_calls handled by the loop; publisher takes explicit message ids
+* **Relate** [2026-12-03T06:52:11Z]: Linked `decisions/bounded-agent-loop.md` to `plan/prd-roadmap.md` (P3-04 is done (mock and fake only); P3-05 and P3-08 inherit the obligations listed here.).
+* **Relate** [2026-12-03T06:52:11Z]: Linked `decisions/bounded-agent-loop.md` to `requirements/untrusted-content-handling.md` (Tool results stay framed untrusted data in the transcript; the limit notice is fixed words only; events carry no arguments or results.).
+* **Relate** [2026-12-03T06:52:11Z]: Linked `decisions/bounded-agent-loop.md` to `decisions/send-message-use-case.md` (Replaces the single model call of sendMessage with runAgent; settle stays the only terminal writer.).
+* **Relate** [2026-12-03T06:52:10Z]: Linked `decisions/bounded-agent-loop.md` to `decisions/event-contract-and-sse.md` (Adds tool.requested, tool.started and tool.completed (facts only) to the event contract.).
+* **Relate** [2026-12-03T06:52:10Z]: Linked `decisions/bounded-agent-loop.md` to `decisions/durable-run-state-machine.md` (Exercises the tool states and adds the reasons tool_calls_requested, tools_started, tools_finished and limit_reached.).
+* **Relate** [2026-12-03T06:52:10Z]: Linked `decisions/bounded-agent-loop.md` to `decisions/tool-execution-pipeline.md` (The loop calls the pipeline once per tool call, builds the scope and one ResultBudget per run, and maps ToolPipelineError to an internal failure.).
+* **Relate** [2026-12-03T06:52:10Z]: Linked `decisions/bounded-agent-loop.md` to `architecture/agent-loop.md` (The architecture view of the loop this decision implements.).
+* **Relate** [2026-12-03T06:52:10Z]: Linked `architecture/agent-loop.md` to `decisions/bounded-agent-loop.md` (The decision record of the implemented loop, limits and limit stop (P3-04, ADR-0023).).
+* **Update** [2026-12-03T06:52:09Z]: Updated concept `architecture/agent-loop.md`. — P3-04: loop implemented (ADR-0023); limits, limit stop, cancel, restart facts updated
+* **Creation** [2026-12-03T06:51:39Z]: Documented concept `decisions/bounded-agent-loop.md` (Bounded agent loop (P3-04)). — P3-04 bounded agent loop decision (ADR-0023)
 * **Update** [2026-12-03T04:04:22Z]: Updated concept `architecture/tool-execution-pipeline.md`. — P3-03 review hardening: policy junk denies, final guard re-hash, ordinal validation, escaped-payload caps.
 * **Update** [2026-12-03T04:04:02Z]: Updated concept `requirements/untrusted-content-handling.md`. — P3-03 review hardening: cap counts the escaped payload, issue lines sanitized.
 * **Update** [2026-12-03T04:04:02Z]: Updated concept `decisions/tool-execution-pipeline.md`. — P3-03 review hardening: cap and budget count the escaped payload, junk policy decisions deny, callOrdinal validated, re-hash at the final guard, frozen copy for the gate, sanitized issue lines and error classes.

@@ -3,7 +3,7 @@ type: Architecture
 title: Tool execution pipeline
 description: "Every tool call, native or MCP, passes one ordered pipeline; the model proposes and the application decides."
 tags: [tools, pipeline, policy]
-generated: { by: agent/mcp, at: "2026-12-03T04:04:22Z" }
+generated: { by: agent/mcp, at: "2026-12-03T06:53:50Z" }
 status: stable
 ---
 
@@ -31,7 +31,7 @@ Rejections (unknown tool, bad arguments, disabled, denied) go back to the model 
 - Step 9: a result over 1,000,000 characters throws `ToolOutputError` with reason `output_too_large`, and any `ToolOutputError` is a tool failure, not bad arguments. That cap is per result; the pipeline also caps the total kept per run.
 
 ## Pipeline stage (from ADR-0022, P3-03)
-Code: `packages/agent-runtime/src/tool-execution/` (not tool-registry, which bans Node built-ins; the pipeline needs `node:crypto` in `argument-hash.ts`). Tested with scripted tools only (unit tests and one integration test on real SQLite). The executor is not composed in the server: no tools until P3-07, no loop until P3-04. Wired: the `toolExecutions` repository and the startup reconcile.
+Code: `packages/agent-runtime/src/tool-execution/` (not tool-registry, which bans Node built-ins; the pipeline needs `node:crypto` in `argument-hash.ts`). Tested with scripted tools only (unit tests and one integration test on real SQLite). Since P3-04 the loop calls the executor and the server composes it when a registry is passed (empty in production until P3-07). Wired at P3-03: the `toolExecutions` repository and the startup reconcile.
 - Chain of Responsibility via `createToolExecutor(deps, options?)`, in this order: resolve (the name must be in `scope.offeredToolIds` and the catalog) -> parse (object check, then `parseInput`; a throwing parser is `invalid_arguments`) -> enabled (snapshot) -> permissions -> policy (a throwing gate, or one that returns anything but a known decision, is `policy_denied`; the gate gets a deep-frozen copy of the parsed input) -> P5 approval slot (empty) -> final guard (`steps/final-guard.ts`: re-hash of the parsed input gives a `rejected`/`invalid_arguments` row on mismatch, abort check gives a `cancelled` row, live enabled re-check gives a `rejected`/`disabled` row, intent row insert, single-use wrap; no await before execute) -> execute with limits (`execute-with-limits.ts`) -> normalize and frame (`frame-tool-result.ts`) -> persist (`complete`).
 - `createDefaultPolicyGate` allows risk low and denies the rest. `require_approval` is not in `PolicyDecision` yet; a Record keyed by the decision union and a local `assertNever` in `steps/evaluate-policy.ts` make P5-01 add it at the right line. `grantedPermissions` come from the caller; the composition root passes an empty set now and the same set feeds `listForModel`.
 - The loop (P3-04) builds a `ToolCallScope` per call (runId, conversationId, callOrdinal, signal, offeredToolIds, grantedPermissions, resultBudget) and creates one `ResultBudget` per run. `callOrdinal` must be a positive safe integer or `execute` throws `ToolPipelineError`.
@@ -42,6 +42,9 @@ Code: `packages/agent-runtime/src/tool-execution/` (not tool-registry, which ban
 - Results are framed as untrusted data (see requirements/untrusted-content-handling): 20,000 characters per result and 200,000 per run, both counted on the escaped payload, through one `ResultBudget` per run. Fixed model-visible failure texts are in `rejection-texts.ts`; argument issue lines are sanitized because the parser may be hand-built or MCP.
 - `execute` never rejects for model- or tool-caused problems. `ToolPipelineError("intent_not_recorded")` is thrown when an intent or terminal row cannot be stored, when the key is over 100 characters, or when the call ordinal is invalid; no tool runs. A persist failure after execution is logged and the outcome is still returned.
 - Known residual risks: an abandoned tool keeps running with invisible late side effects; no per-identity limits until P5-06; model compliance with the frame label is unobserved.
+
+## Caller stage (from ADR-0023, P3-04)
+The bounded loop (architecture/agent-loop, decisions/bounded-agent-loop) now calls the pipeline: one call at a time per round, a fresh callOrdinal per call, one ResultBudget per run, no retry of a tool call, no new tool after a cancel. The server composes the executor when a registry is passed (empty in production until P3-07). Tool events carry facts only (callOrdinal, toolId or null, executionId, durationMs, outcome).
 
 ## Adapter obligations (from ADR-0010, P1-06)
 The gateway adapter delivers bounded, faithfully represented tool calls and authorizes nothing. The P3 runtime and the P5 policy and approval layers must still:

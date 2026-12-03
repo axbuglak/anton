@@ -1,7 +1,12 @@
-import { userMessage } from "@anton/domain";
+import { assistantMessage, toolResultMessage, userMessage } from "@anton/domain";
 import type { ModelRequest, ModelStreamEvent } from "@anton/model-providers";
 import { describe, expect, it } from "vitest";
-import { buildDevScript, createScriptedFakeProvider } from "./scripted-fake-provider.js";
+import { DEV_ECHO_TOOL_ID } from "./dev-echo-tool.js";
+import {
+  AFTER_TOOL_ANSWER,
+  buildDevScript,
+  createScriptedFakeProvider,
+} from "./scripted-fake-provider.js";
 
 const REQUEST: ModelRequest = { messages: [userMessage("hi")] };
 const FAST_SCRIPT = buildDevScript(1);
@@ -42,5 +47,82 @@ describe("createScriptedFakeProvider", () => {
     const response = await createScriptedFakeProvider(FAST_SCRIPT).generate(REQUEST);
 
     expect(response.finishReason).toBe("stop");
+  });
+});
+
+describe("createScriptedFakeProvider tool scripts", () => {
+  const ECHO_TOOL = {
+    name: DEV_ECHO_TOOL_ID,
+    description: "Returns the text.",
+    inputSchema: { type: "object" },
+  };
+
+  function withTools(...messages: ModelRequest["messages"]): ModelRequest {
+    return { messages, tools: [ECHO_TOOL] };
+  }
+
+  const provider = createScriptedFakeProvider(FAST_SCRIPT);
+
+  it("asks for one dev.echo call after /echo", async () => {
+    const events = await collect(provider.stream(withTools(userMessage("/echo hello there"))));
+
+    expect(events.filter((event) => event.type === "tool-call-complete")).toEqual([
+      {
+        type: "tool-call-complete",
+        toolCall: {
+          id: expect.stringMatching(/^dev_call_/) as string,
+          name: DEV_ECHO_TOOL_ID,
+          arguments: { text: "hello there" },
+        },
+      },
+    ]);
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "tool_calls" });
+  });
+
+  it("answers with fixed text after a tool result and quotes nothing from it", async () => {
+    const call = { id: "dev_call_9", name: DEV_ECHO_TOOL_ID, arguments: { text: "secret" } };
+    const events = await collect(
+      provider.stream(
+        withTools(
+          userMessage("/echo secret"),
+          assistantMessage("", [call]),
+          toolResultMessage("dev_call_9", "secret-result"),
+        ),
+      ),
+    );
+
+    const text = events.flatMap((event) => (event.type === "text-delta" ? [event.text] : []));
+    expect(text.join("")).toBe(AFTER_TOOL_ANSWER);
+    expect(events.at(-1)).toEqual({ type: "done", finishReason: "stop" });
+  });
+
+  it("asks for another dev.echo call in every round of /loop, with a fresh call id", async () => {
+    const call = { id: "dev_call_1", name: DEV_ECHO_TOOL_ID, arguments: { text: "loop" } };
+    const first = await collect(provider.stream(withTools(userMessage("/loop"))));
+    const second = await collect(
+      provider.stream(
+        withTools(
+          userMessage("/loop"),
+          assistantMessage("", [call]),
+          toolResultMessage("dev_call_1", "{}"),
+        ),
+      ),
+    );
+
+    const ids = [first, second].flatMap((events) =>
+      events.flatMap((event) => (event.type === "tool-call-complete" ? [event.toolCall.id] : [])),
+    );
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    expect(second.at(-1)).toEqual({ type: "done", finishReason: "tool_calls" });
+  });
+
+  it("keeps the plain answer for an ordinary message, with or without the tool", async () => {
+    const plain = await collect(provider.stream(withTools(userMessage("hello"))));
+    const withoutTools = await collect(provider.stream({ messages: [userMessage("/echo hi")] }));
+
+    expect(plain.some((event) => event.type === "tool-call-complete")).toBe(false);
+    expect(withoutTools.some((event) => event.type === "tool-call-complete")).toBe(false);
+    expect(plain.at(-1)).toEqual({ type: "done", finishReason: "stop" });
   });
 });

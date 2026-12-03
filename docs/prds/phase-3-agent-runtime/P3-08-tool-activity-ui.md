@@ -34,3 +34,9 @@ Approval cards (P5-04).
 Manual: ask for the time, watch the activity row, reload and confirm it persists.
 
 Spec refs: §10.5, FR-003, §15 Phase 3.
+
+## Inherited from P3-04 ([ADR-0023](../../adr/0023-bounded-agent-loop.md))
+- The events `tool.requested`, `tool.started` and `tool.completed` exist and carry facts only (`callOrdinal`, `toolId` or null, `executionId`, `durationMs`, `outcome`). The web reducer ignores them today (they only advance `lastSeq`). `callOrdinal` pairs the three events of one call.
+- Arguments and a result preview (see Scope) are in neither the events nor `tool_executions`, which hold hashes and sizes only (ADR-0022). Decide the source before building the expandable details, for example the stored assistant row (`toolCalls`) and the stored tool row (the framed result), and apply the log redaction rules.
+- Persisted activity after a reload comes from stored rows: an assistant row with tool calls, tool rows with `toolExecutionId`, `callOrdinal` and `outcome` in their metadata, and `tool_executions`. The history loader drops empty completed assistant rows and `tool` rows today.
+- `limitReached` is stored in the final message metadata and is not in the message DTOs. A limit badge needs a DTO field, or a run column and a migration.

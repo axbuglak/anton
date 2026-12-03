@@ -6,7 +6,8 @@ import { ManualClock } from "../events/event-bus.test-support.js";
 import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { createRunPublisher } from "./run-event-publisher.js";
 
-const IDS = { runId: "run_A", conversationId: "conv_A", assistantMessageId: "msg_B" };
+const IDS = { runId: "run_A", conversationId: "conv_A" };
+const MESSAGE_ID = "msg_B";
 
 function setup() {
   const bus = createInMemoryEventBus({
@@ -30,9 +31,9 @@ describe("createRunPublisher", () => {
     const usage = { inputTokens: 4, outputTokens: 5 };
 
     publisher.started("msg_U");
-    publisher.delta("Hi");
-    publisher.assistantMessage("Hi");
-    publisher.completed("stop", usage);
+    publisher.delta(MESSAGE_ID, "Hi");
+    publisher.assistantMessage(MESSAGE_ID, "Hi");
+    publisher.completed(MESSAGE_ID, "stop", usage);
 
     expect(
       replay(bus).map(({ type, runId, conversationId, version, payload }) => ({
@@ -77,10 +78,10 @@ describe("createRunPublisher", () => {
   it("builds failed and cancelled events", () => {
     const failedRun = setup();
     failedRun.publisher.started("msg_U");
-    failedRun.publisher.failed(safeRunError("timeout", true));
+    failedRun.publisher.failed(MESSAGE_ID, safeRunError("timeout", true));
     const cancelledRun = setup();
     cancelledRun.publisher.started("msg_U");
-    cancelledRun.publisher.cancelled();
+    cancelledRun.publisher.cancelled(MESSAGE_ID);
 
     expect(failedRun.events().at(-1)?.payload).toEqual({
       messageId: "msg_B",
@@ -94,7 +95,7 @@ describe("createRunPublisher", () => {
     const text = "a".repeat(MAX_DELTA_TEXT_LENGTH * 2 + 10);
     publisher.started("msg_U");
 
-    publisher.delta(text);
+    publisher.delta(MESSAGE_ID, text);
 
     const pieces = events().flatMap((event) =>
       event.type === "assistant.delta" ? [event.payload.text] : [],
@@ -123,7 +124,9 @@ describe("createRunPublisher", () => {
     const published: string[] = [];
 
     expect(() => {
-      refusing.delta("a".repeat(MAX_DELTA_TEXT_LENGTH * 3), (piece) => published.push(piece));
+      refusing.delta(MESSAGE_ID, "a".repeat(MAX_DELTA_TEXT_LENGTH * 3), (piece) =>
+        published.push(piece),
+      );
     }).toThrow(EventBusError);
 
     expect(published).toEqual([
@@ -136,18 +139,56 @@ describe("createRunPublisher", () => {
     const { events, publisher } = setup();
     publisher.started("msg_U");
 
-    publisher.delta("");
+    publisher.delta(MESSAGE_ID, "");
 
     expect(events().map((event) => event.type)).toEqual(["run.started"]);
+  });
+
+  it("builds the tool events with facts only", () => {
+    const { events, publisher } = setup();
+    publisher.started("msg_U");
+
+    publisher.toolRequested({ messageId: MESSAGE_ID, callOrdinal: 1, toolId: "test.echo" });
+    publisher.toolStarted({ callOrdinal: 1, toolId: "test.echo" });
+    publisher.toolCompleted({
+      callOrdinal: 1,
+      toolId: "test.echo",
+      executionId: "exec_01ABC",
+      durationMs: 3,
+      outcome: { status: "succeeded", resultChars: 5, truncated: false },
+    });
+    publisher.toolRequested({ messageId: MESSAGE_ID, callOrdinal: 2, toolId: null });
+
+    expect(events().map((event) => event.type)).toEqual([
+      "run.started",
+      "tool.requested",
+      "tool.started",
+      "tool.completed",
+      "tool.requested",
+    ]);
+    expect(events().at(-1)?.payload).toEqual({
+      messageId: MESSAGE_ID,
+      callOrdinal: 2,
+      toolId: null,
+    });
+  });
+
+  it("refuses a tool event with a malformed id", () => {
+    const { publisher } = setup();
+    publisher.started("msg_U");
+
+    expect(() => {
+      publisher.toolStarted({ callOrdinal: 1, toolId: "Not A Tool Id" });
+    }).toThrow(EventBusError);
   });
 
   it("throws EventBusError when the bus refuses, for example after the terminal event", () => {
     const { publisher } = setup();
     publisher.started("msg_U");
-    publisher.cancelled();
+    publisher.cancelled(MESSAGE_ID);
 
     expect(() => {
-      publisher.delta("late");
+      publisher.delta(MESSAGE_ID, "late");
     }).toThrow(EventBusError);
   });
 });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   TEST_ASSISTANT_MESSAGE_ID,
   TEST_RUN_ID,
+  TEST_SECOND_ASSISTANT_MESSAGE_ID,
   TEST_USER_MESSAGE_ID,
   assistantMessage,
   delta,
@@ -12,6 +13,9 @@ import {
   runCompleted,
   runFailed,
   runStarted,
+  toolCompleted,
+  toolRequested,
+  toolStarted,
 } from "../testing/events.js";
 import { chatReducer, initialChatState } from "./chat-reducer.js";
 import type { ChatAction, ChatError, ChatMessage, ChatState } from "./chat-types.js";
@@ -510,5 +514,337 @@ describe("connection state", () => {
 
   it("reset returns to the initial state", () => {
     expect(reduce([{ type: "reset" }], acceptedState())).toEqual(initialChatState);
+  });
+});
+
+describe("tool events", () => {
+  const SECOND = TEST_SECOND_ASSISTANT_MESSAGE_ID;
+
+  /** Round 1 streams text and asks for a tool, the tool runs, round 2 streams the answer. */
+  function toolRunEvents(): AntonEvent[] {
+    return [
+      runStarted(),
+      delta("Let me "),
+      delta("check."),
+      assistantMessage("Let me check."),
+      toolRequested(),
+      toolStarted(),
+      toolCompleted(),
+      delta("Done", { messageId: SECOND }),
+      delta(".", { messageId: SECOND }),
+      assistantMessage("Done.", { messageId: SECOND }),
+      runCompleted({ messageId: SECOND }),
+    ];
+  }
+
+  it.each([
+    ["tool.requested", () => toolRequested()],
+    ["tool.started", () => toolStarted()],
+    ["tool.completed", () => toolCompleted()],
+  ] as const)("%s changes no message and no status but advances lastSeq", (_type, build) => {
+    const before = reduce([event(runStarted()), event(delta("Hi"))], acceptedState());
+    const state = reduce([event(build())], before);
+
+    expect(state.messages).toBe(before.messages);
+    expect(state.run).toEqual({ ...before.run, lastSeq: before.run.lastSeq + 1 });
+  });
+
+  it("dedupes a replayed tool event by seq", () => {
+    const requested = toolRequested({ seq: 5 });
+    const once = reduce([event(requested)], acceptedState());
+    const twice = reduce([event(requested)], once);
+
+    expect(twice).toBe(once);
+    expect(twice.run.lastSeq).toBe(5);
+  });
+
+  it("ignores a tool event of another run", () => {
+    const state = reduce([event(toolRequested({ runId: "run_OTHER" }))], acceptedState());
+
+    expect(state.run.lastSeq).toBe(0);
+  });
+
+  it("does not end the run on a tool event, even a failed or cancelled outcome", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(toolRequested({ toolId: null })),
+        event(toolStarted({ toolId: null })),
+        event(toolCompleted({ toolId: null, outcome: { status: "failed", code: "tool_threw" } })),
+        event(toolCompleted({ callOrdinal: 2, outcome: { status: "cancelled" } })),
+      ],
+      acceptedState(),
+    );
+
+    expect(state.run).toMatchObject({ status: "streaming", error: null });
+  });
+
+  it("builds a separate assistant message per round, in order", () => {
+    const state = reduce(toolRunEvents().map(event), acceptedState());
+
+    const assistants = state.messages.filter((message) => message.role === "assistant");
+    expect(assistants).toEqual([
+      {
+        key: TEST_ASSISTANT_MESSAGE_ID,
+        id: TEST_ASSISTANT_MESSAGE_ID,
+        role: "assistant",
+        status: "complete",
+        text: "Let me check.",
+      },
+      { key: SECOND, id: SECOND, role: "assistant", status: "complete", text: "Done." },
+    ]);
+    expect(state.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "assistant",
+    ]);
+    expect(state.run.status).toBe("completed");
+  });
+
+  it("finalizes round 1 on its own assistant.message before round 2 starts", () => {
+    const midRun = reduce(
+      [...toolRunEvents().slice(0, 7).map(event), event(delta("Do", { messageId: SECOND }))],
+      acceptedState(),
+    );
+
+    expect(messageByKey(midRun, TEST_ASSISTANT_MESSAGE_ID)?.status).toBe("complete");
+    expect(messageByKey(midRun, SECOND)).toMatchObject({ status: "streaming", text: "Do" });
+    expect(midRun.run.assistantKey).toBe(SECOND);
+  });
+
+  it("applies batched text to the message of the current round only", () => {
+    const state = reduce(
+      [
+        ...toolRunEvents().slice(0, 7).map(event),
+        event(delta("Do", { messageId: SECOND })),
+        { type: "deltaFlushed", text: "ne" },
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, SECOND)?.text).toBe("Done");
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("Let me check.");
+  });
+
+  it("lets the authoritative text win for each round separately", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(delta("partial one")),
+        event(assistantMessage("One")),
+        event(toolRequested()),
+        event(delta("partial two", { messageId: SECOND })),
+        event(assistantMessage("Two", { messageId: SECOND })),
+        event(runCompleted({ messageId: SECOND })),
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.text).toBe("One");
+    expect(messageByKey(state, SECOND)?.text).toBe("Two");
+  });
+
+  it("shows no bubble for a round that only asked for a tool", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(assistantMessage("")),
+        event(toolRequested()),
+        event(toolStarted()),
+        event(toolCompleted()),
+        event(delta("Answer", { messageId: SECOND })),
+        event(assistantMessage("Answer", { messageId: SECOND })),
+        event(runCompleted({ messageId: SECOND })),
+      ],
+      acceptedState(),
+    );
+
+    expect(state.messages.map((message) => message.key)).toEqual([LOCAL_KEY, SECOND]);
+    expect(state.run.assistantKey).toBe(SECOND);
+  });
+
+  it("drops a streamed bubble when its authoritative text is empty", () => {
+    const state = reduce(
+      [event(runStarted()), event(delta("x")), event(assistantMessage(""))],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toBeUndefined();
+    expect(state.run.assistantKey).toBeNull();
+  });
+
+  it("keeps the finished round and the partial text of the open one when the run fails", () => {
+    const state = reduce(
+      [
+        ...toolRunEvents().slice(0, 7).map(event),
+        event(delta("Par", { messageId: SECOND })),
+        event(runFailed({ messageId: SECOND })),
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+      status: "complete",
+      text: "Let me check.",
+    });
+    expect(messageByKey(state, SECOND)).toMatchObject({ status: "failed", text: "Par" });
+    expect(state.run.status).toBe("failed");
+  });
+
+  it("keeps the finished round and the partial text of the open one when the run is cancelled", () => {
+    const state = reduce(
+      [
+        ...toolRunEvents().slice(0, 7).map(event),
+        event(delta("Par", { messageId: SECOND })),
+        event(runCancelled({ messageId: SECOND })),
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.status).toBe("complete");
+    expect(messageByKey(state, SECOND)).toMatchObject({ status: "cancelled", text: "Par" });
+    expect(state.run.status).toBe("cancelled");
+  });
+
+  it("fails the run when a tool round ends it with no open message", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(assistantMessage("")),
+        event(toolRequested()),
+        event(runFailed({ messageId: null })),
+      ],
+      acceptedState(),
+    );
+
+    expect(state.run.status).toBe("failed");
+    expect(state.messages.map((message) => message.role)).toEqual(["user"]);
+  });
+
+  it("keeps a finished round complete when a terminal event names no message", () => {
+    for (const terminal of [runCancelled({ messageId: null }), runFailed({ messageId: null })]) {
+      const state = reduce(
+        [
+          event(runStarted()),
+          event(delta("Let me check.")),
+          event(assistantMessage("Let me check.")),
+          event(toolRequested()),
+          event(terminal),
+        ],
+        acceptedState(),
+      );
+
+      expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+        status: "complete",
+        text: "Let me check.",
+      });
+    }
+  });
+
+  it("leaves a streaming round-1 bubble streaming when the stream is lost mid-tool", () => {
+    const error: ChatError = { code: "connection_lost", message: "Lost", retryable: true };
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(delta("Let me")),
+        event(toolRequested()),
+        { type: "streamLost", error },
+      ],
+      acceptedState(),
+    );
+
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.status).toBe("failed");
+  });
+});
+
+describe("reattach over a run with several rounds", () => {
+  const SECOND = TEST_SECOND_ASSISTANT_MESSAGE_ID;
+  const userRow: ChatMessage = {
+    key: TEST_USER_MESSAGE_ID,
+    id: TEST_USER_MESSAGE_ID,
+    role: "user",
+    status: "complete",
+    text: "Q",
+  };
+  const row = (id: string, status: ChatMessage["status"], text: string): ChatMessage => ({
+    key: id,
+    id,
+    role: "assistant",
+    status,
+    text,
+  });
+
+  function replayOfTwoRounds(): ChatAction[] {
+    return [
+      { type: "runAccepted", runId: TEST_RUN_ID },
+      event(runStarted()),
+      event(delta("Let me check.")),
+      event(assistantMessage("Let me check.")),
+      event(toolRequested()),
+      event(toolStarted()),
+      event(toolCompleted()),
+      event(delta("Done", { messageId: SECOND })),
+      event(delta(".", { messageId: SECOND })),
+    ];
+  }
+
+  it("does not duplicate the text of earlier rounds when the replay starts at seq 0", () => {
+    const loaded = reduce([
+      {
+        type: "historyLoaded",
+        messages: [
+          userRow,
+          row(TEST_ASSISTANT_MESSAGE_ID, "complete", "Let me check."),
+          row(SECOND, "streaming", "Do"),
+        ],
+        trimmed: false,
+      },
+    ]);
+
+    const state = reduce(replayOfTwoRounds(), loaded);
+
+    expect(state.messages.map((message) => [message.key, message.status, message.text])).toEqual([
+      [TEST_USER_MESSAGE_ID, "complete", "Q"],
+      [TEST_ASSISTANT_MESSAGE_ID, "complete", "Let me check."],
+      [SECOND, "streaming", "Done."],
+    ]);
+  });
+
+  it("rebuilds rounds that the loaded history did not have yet, in order", () => {
+    const loaded = reduce([{ type: "historyLoaded", messages: [userRow], trimmed: false }]);
+
+    const state = reduce(replayOfTwoRounds(), loaded);
+
+    expect(state.messages.map((message) => message.key)).toEqual([
+      TEST_USER_MESSAGE_ID,
+      TEST_ASSISTANT_MESSAGE_ID,
+      SECOND,
+    ]);
+  });
+
+  it("finishes cleanly after the replay catches up with the live run", () => {
+    const loaded = reduce([
+      {
+        type: "historyLoaded",
+        messages: [
+          userRow,
+          row(TEST_ASSISTANT_MESSAGE_ID, "complete", "Let me check."),
+          row(SECOND, "complete", "Done."),
+        ],
+        trimmed: false,
+      },
+    ]);
+
+    const state = reduce(
+      [
+        ...replayOfTwoRounds(),
+        event(assistantMessage("Done.", { messageId: SECOND })),
+        event(runCompleted({ messageId: SECOND })),
+      ],
+      loaded,
+    );
+
+    expect(state.messages.map((message) => message.text)).toEqual(["Q", "Let me check.", "Done."]);
+    expect(state.run.status).toBe("completed");
   });
 });

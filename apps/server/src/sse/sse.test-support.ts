@@ -46,6 +46,22 @@ export function makeEvent(seq: number, type: AntonEvent["type"] = "assistant.del
       return { ...envelope, type, payload: { messageId: null } };
     case "assistant.delta":
       return { ...envelope, type, payload: { messageId: "msg_1", text: `delta ${String(seq)}` } };
+    case "tool.requested":
+      return { ...envelope, type, payload: { messageId: "msg_1", callOrdinal: 1, toolId: "echo" } };
+    case "tool.started":
+      return { ...envelope, type, payload: { callOrdinal: 1, toolId: "echo" } };
+    case "tool.completed":
+      return {
+        ...envelope,
+        type,
+        payload: {
+          callOrdinal: 1,
+          toolId: "echo",
+          executionId: "exec_1",
+          durationMs: 1,
+          outcome: { status: "succeeded", resultChars: 1, truncated: false },
+        },
+      };
   }
 }
 
