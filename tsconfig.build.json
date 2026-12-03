@@ -11,6 +11,9 @@
       "path": "packages/model-providers/tsconfig.build.json"
     },
     {
+      "path": "packages/tool-registry/tsconfig.build.json"
+    },
+    {
       "path": "packages/database/tsconfig.build.json"
     },
     {

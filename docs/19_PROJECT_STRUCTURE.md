@@ -63,7 +63,7 @@ Anton/
 - `domain`: shared domain types and invariants.
 - `agent-runtime`: provider-neutral orchestration.
 - `model-providers`: vendor-specific adapters.
-- `tool-registry`: discovery and tool metadata.
+- `tool-registry`: tool metadata, `defineTool` authoring helper, the registry and the read-only `ToolCatalog` (no execution, no policy).
 - `policy`: authorization and approvals.
 - `memory`: retrieval and memory workflows.
 - `database`: schema, migrations and repositories.

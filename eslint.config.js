@@ -1,3 +1,4 @@
+import { builtinModules } from "node:module";
 import js from "@eslint/js";
 import boundaries from "eslint-plugin-boundaries";
 import importX from "eslint-plugin-import-x";
@@ -46,10 +47,23 @@ const VENDOR_SDK_PATTERNS = [
   "@ai-sdk/*",
 ];
 
+const NODE_BUILTIN_MESSAGE =
+  "tool-registry must not import Node built-ins. Tools get capabilities through ToolContext.";
+
+// Bare names go in `paths` (exact match). As `patterns` they would match by last path segment, and
+// "domain" is a deprecated Node built-in, so it would also ban "@anton/domain".
+const NODE_BUILTIN_PATHS = [
+  ...new Set(builtinModules.map((name) => name.replace(/^node:/, ""))),
+].map((name) => ({ name, message: NODE_BUILTIN_MESSAGE }));
+
+// Ambient capabilities that skip the import ban. Timers are not listed because nothing needs them yet.
+const NODE_AMBIENT_GLOBALS = ["process", "Buffer", "fetch", "require"];
+
 const VENDOR_SDK_FREE_FILES = [
   "packages/domain/**/*.ts",
   "packages/agent-runtime/**/*.ts",
   "packages/model-providers/src/contracts/**/*.ts",
+  "packages/tool-registry/**/*.ts",
 ];
 
 const UNTRUSTED_HTML_MESSAGE =
@@ -207,6 +221,36 @@ export default tseslint.config(
             },
           ],
         },
+      ],
+    },
+  },
+
+  {
+    // Tools receive a ToolContext and nothing else, so the registry stays free of Node built-ins
+    // (filesystem, network, process). This block repeats the vendor patterns because a later
+    // no-restricted-imports entry replaces the earlier one instead of merging with it.
+    files: ["packages/tool-registry/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: NODE_BUILTIN_PATHS,
+          patterns: [
+            {
+              group: VENDOR_SDK_PATTERNS,
+              message:
+                "Vendor SDKs belong in a provider adapter. Use the canonical types and ModelProvider contract.",
+            },
+            { group: ["node:*"], message: NODE_BUILTIN_MESSAGE },
+          ],
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        ...NODE_AMBIENT_GLOBALS.map((name) => ({
+          name,
+          message: "tool-registry must not reach ambient Node or network capabilities.",
+        })),
       ],
     },
   },
