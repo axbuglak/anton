@@ -102,6 +102,8 @@ client ──HTTP/SSE──► apps/server (API: auth, validate, stream)
 
 Every tool call, native or MCP, passes through one pipeline: resolve, validate, policy, approval if needed, execute with timeout, persist, audit (P3-03 and P5). The pipeline lives in `agent-runtime` (`src/tool-execution/`), not in `tool-registry`: it needs `node:crypto` for the argument hash, and `tool-registry` bans Node built-ins because tool authors import it ([ADR-0022](../adr/0022-tool-execution-pipeline.md)).
 
+The context builder (P3-05) also lives in `agent-runtime` (`src/context/`): a pure function that turns stored history, the system prompt, retrieved items and the offered tool definitions into the messages of round 1, within a token budget. The loop redacts every outgoing request at one place. Reading rows, loading the prompt file (`apps/server/prompts/`), config and logging stay in `apps/server` ([ADR-0024](../adr/0024-context-builder.md)).
+
 ## Where each piece is built
 
 | Package or app | First created by |

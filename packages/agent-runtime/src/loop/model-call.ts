@@ -1,27 +1,41 @@
 import type { Message, Usage } from "@anton/domain";
-import type { ModelRequest } from "@anton/model-providers";
+import type { ModelRequest, ToolDefinition } from "@anton/model-providers";
 import type { ModelFacingTool } from "@anton/tool-registry";
+import { redactMessages } from "../context/redaction.js";
+import type { Redactor } from "../context/types.js";
 import { RETRY_DELAY_MS } from "./limits.js";
 import type { ModelTurnResult } from "./ports.js";
 import { requireOpenMessage } from "./run-context.js";
 import type { RunContext } from "./run-context.js";
 
 /**
+ * The provider's view of the tools the catalog offers. The loop uses it every round, and the
+ * server uses it to price the same tools when it builds the first request (P3-05), so the two
+ * cannot drift.
+ */
+export function toToolDefinitions(offered: readonly ModelFacingTool[]): ToolDefinition[] {
+  return offered.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+}
+
+/**
+ * The one place a provider request is made, so the one place secrets are masked: every round
+ * sends a redacted copy of the transcript, while the loop's own messages (and so the stored rows
+ * and events) stay as they were. A throwing redactor propagates: the run fails, raw text is
+ * never sent.
+ *
  * With no tools the request has no `tools` key at all, so it is the same request the single-shot
- * P2 flow sent. The message list is copied: the loop keeps appending to its own.
+ * P2 flow sent.
  */
 export function buildRequest(
   messages: readonly Message[],
   offered: readonly ModelFacingTool[],
+  redactor: Redactor,
 ): ModelRequest {
-  if (offered.length === 0) return { messages: [...messages] };
+  const outgoing = redactMessages(messages, redactor);
+  if (offered.length === 0) return { messages: outgoing };
   return {
-    messages: [...messages],
-    tools: offered.map(({ name, description, inputSchema }) => ({
-      name,
-      description,
-      inputSchema,
-    })),
+    messages: outgoing,
+    tools: toToolDefinitions(offered),
   };
 }
 

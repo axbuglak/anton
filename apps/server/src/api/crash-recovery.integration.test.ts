@@ -11,6 +11,7 @@ import { runDtoSchema } from "@anton/shared";
 import type { RunDto } from "@anton/shared";
 import type { RunStatus } from "@anton/domain";
 import { afterEach, describe, expect, it } from "vitest";
+import { TEST_SYSTEM_PROMPT } from "../application/chat-defaults.test-support.js";
 import { textScript } from "../application/chat-test-harness.js";
 import { createSystemClock } from "../clock/system-clock.js";
 import { loadConfig } from "../config/load-config.js";
@@ -75,6 +76,7 @@ async function startSession(databasePath: string, provider: FakeProvider): Promi
     });
     try {
       const server = await startServer({
+        systemPrompt: TEST_SYSTEM_PROMPT,
         config,
         modelProvider: provider,
         logger: createLogger(loggerOptionsFor(config)),

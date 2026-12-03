@@ -20,6 +20,7 @@ export type {
 } from "./ports.js";
 export type { AgentRunInput, LoopOutcome, LoopState } from "./types.js";
 export { DEFAULT_MAX_TEXT_CHARS, buildLimitNotice } from "./limit-notice.js";
+export { toToolDefinitions } from "./model-call.js";
 export { addUsage } from "./usage.js";
 export { runAgent } from "./run-agent.js";
 export type { RunAgent } from "./run-agent.js";

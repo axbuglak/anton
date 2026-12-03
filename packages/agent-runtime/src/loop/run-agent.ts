@@ -46,7 +46,7 @@ async function driveLoop(run: RunContext): Promise<LoopOutcome> {
     if (wallClockExceeded(run)) return limitOutcome(run, "max_wall_clock", "");
 
     const offered = deps.catalog.listForModel({ grantedPermissions: deps.grantedPermissions });
-    const request = buildRequest(state.messages, offered);
+    const request = buildRequest(state.messages, offered, deps.redactor);
     const result = await callModel(run, request, (attempt) => {
       state.usage = addUsage(state.usage, usageOf(attempt));
     });

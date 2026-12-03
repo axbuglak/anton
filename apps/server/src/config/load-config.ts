@@ -1,5 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
-import { AGENT_LIMIT_RANGES } from "@anton/agent-runtime";
+import { AGENT_LIMIT_RANGES, REDACTION_MARKER, TOO_LARGE_MARKER } from "@anton/agent-runtime";
 import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -8,9 +8,13 @@ import {
   LOG_LEVELS,
   MODEL_PROVIDER_NAMES,
   DEFAULT_AGENT_CONFIG,
+  DEFAULT_CONTEXT_CONFIG,
   MAX_CONFIGURED_TOOL_RESULT_CHARS,
+  MAX_CONTEXT_BUDGET_TOKENS,
+  MIN_CONTEXT_BUDGET_TOKENS,
   type AgentConfig,
   type AppConfig,
+  type ContextConfig,
   type GatewayConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
@@ -40,6 +44,11 @@ const DEFAULT_GATEWAY_MAX_RETRIES = 2;
 const MAX_GATEWAY_MAX_RETRIES = 5;
 // All tool results of one run together: generous, but bounded so a typo cannot disable the cap.
 const MAX_RUN_RESULT_BUDGET_CHARS = 2_000_000;
+
+// Exact secret values to mask. Short ones would mask ordinary words and could match the mask itself.
+const MIN_REDACTION_LITERAL_CHARS = 10;
+const MAX_REDACTION_LITERAL_CHARS = 200;
+const MAX_REDACTION_LITERALS = 50;
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
@@ -76,6 +85,40 @@ const allowedOrigins = z
   })
   .refine((origins) => origins.length <= MAX_ALLOWED_ORIGINS, {
     error: `must list at most ${String(MAX_ALLOWED_ORIGINS)} different origins`,
+  });
+
+function isPartOfRedactionMarker(entry: string): boolean {
+  return REDACTION_MARKER.includes(entry) || TOO_LARGE_MARKER.includes(entry);
+}
+
+// The messages are fixed: a rejected literal is a secret and is never echoed.
+const redactionLiterals = z
+  .string()
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    ),
+  ])
+  .refine((entries) => entries.length <= MAX_REDACTION_LITERALS, {
+    error: `must list at most ${String(MAX_REDACTION_LITERALS)} values`,
+  })
+  .refine(
+    (entries) =>
+      entries.every(
+        (entry) =>
+          entry.length >= MIN_REDACTION_LITERAL_CHARS &&
+          entry.length <= MAX_REDACTION_LITERAL_CHARS,
+      ),
+    {
+      error: `each value must be ${String(MIN_REDACTION_LITERAL_CHARS)} to ${String(MAX_REDACTION_LITERAL_CHARS)} characters`,
+    },
+  )
+  // A value inside a marker would match the mask it leaves behind, so redaction would not be idempotent.
+  .refine((entries) => !entries.some(isPartOfRedactionMarker), {
+    error: "no value may be part of a redaction marker",
   });
 
 const gatewayBaseUrl = z.string().superRefine((value, context) => {
@@ -143,6 +186,11 @@ const envObjectSchema = z.object({
   ANTON_RUN_RESULT_BUDGET_CHARS: wholeNumber(1, MAX_RUN_RESULT_BUDGET_CHARS).default(
     DEFAULT_AGENT_CONFIG.runResultBudgetChars,
   ),
+  ANTON_CONTEXT_BUDGET_TOKENS: wholeNumber(
+    MIN_CONTEXT_BUDGET_TOKENS,
+    MAX_CONTEXT_BUDGET_TOKENS,
+  ).default(DEFAULT_CONTEXT_CONFIG.budgetTokens),
+  ANTON_REDACTION_LITERALS: redactionLiterals.optional(),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -193,6 +241,13 @@ function buildAgentConfig(values: EnvValues): AgentConfig {
   };
 }
 
+function buildContextConfig(values: EnvValues): ContextConfig {
+  return {
+    budgetTokens: values.ANTON_CONTEXT_BUDGET_TOKENS,
+    redactionLiterals: Object.freeze(values.ANTON_REDACTION_LITERALS ?? []),
+  };
+}
+
 function resolveAllowedOrigins(values: EnvValues): readonly string[] {
   if (values.ANTON_ALLOWED_ORIGINS !== undefined) {
     return Object.freeze(values.ANTON_ALLOWED_ORIGINS);
@@ -240,5 +295,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     database: Object.freeze({ path: resolveDatabasePath(values.ANTON_DATABASE_PATH) }),
     gateway: Object.freeze(buildGatewayConfig(values)),
     agent: Object.freeze(buildAgentConfig(values)),
+    context: Object.freeze(buildContextConfig(values)),
   });
 }

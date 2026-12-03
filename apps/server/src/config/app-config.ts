@@ -39,6 +39,25 @@ export interface AgentConfig {
   readonly runResultBudgetChars: number;
 }
 
+/** Prompt context (P3-05): how much history is sent, and which exact secrets are masked. */
+export interface ContextConfig {
+  /** Estimated input tokens the context builder aims for. */
+  readonly budgetTokens: number;
+  /** Exact secret values to mask in every outgoing request. Secrets: never log them. */
+  readonly redactionLiterals: readonly string[];
+}
+
+// The minimum must hold the system prompt plus one maximum-length user message of the worst
+// character class (Cyrillic, about 24.5k estimated tokens), or a valid message could never fit.
+// A test proves it against the real prompt and estimator.
+export const MIN_CONTEXT_BUDGET_TOKENS = 30_000;
+export const MAX_CONTEXT_BUDGET_TOKENS = 500_000;
+
+export const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
+  budgetTokens: 60_000,
+  redactionLiterals: [],
+};
+
 /**
  * Highest configurable cap on one tool result. A framed result is stored as the content of a tool
  * message, and its quotes and backslashes are escaped a second time by the message JSON (up to
@@ -62,7 +81,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
  * Validated, immutable configuration. Built once at startup by `loadConfig` and passed down
  * by the composition root. Modules never read `process.env` themselves.
  *
- * Contains secrets (`gateway.apiKey`): never log this object as a whole.
+ * Contains secrets (`gateway.apiKey`, `context.redactionLiterals`): never log this object as a whole.
  */
 export interface AppConfig {
   readonly environment: Environment;
@@ -81,4 +100,5 @@ export interface AppConfig {
   };
   readonly gateway: GatewayConfig;
   readonly agent: AgentConfig;
+  readonly context: ContextConfig;
 }

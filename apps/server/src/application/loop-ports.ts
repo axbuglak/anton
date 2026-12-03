@@ -88,6 +88,8 @@ export function createLoopPorts(deps: LoopPortsDeps): LoopPorts {
         finishReason: "tool_calls",
         round: meta.round,
         usage: usageMetadata(meta.usage),
+        // Only the first round: later rounds add no new context, they extend the same run.
+        ...(meta.round === 1 ? { context: { ...context.contextMetadata } } : {}),
       },
     });
     if (result.outcome === "stale") {

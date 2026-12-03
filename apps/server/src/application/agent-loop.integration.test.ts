@@ -335,25 +335,25 @@ describe("a run with one tool call", { timeout: TEST_TIMEOUT_MS }, () => {
     );
   });
 
-  it("leaves tool exchanges out of the next turn's prompt history", async () => {
+  it("re-sends the exchange of an earlier turn whole, in stored order, when tools are offered", async () => {
     const { harness, conversationId } = await runOneToolCall();
     harness.provider.enqueue(textScript("Second."));
 
     await sendAndWait(harness, "Next question", conversationId);
 
     const nextRequest = defined(harness.provider.requests.at(-1));
-    expect(nextRequest.messages.some((message) => message.role === "tool")).toBe(false);
-    expect(
-      nextRequest.messages.some(
-        (message) => message.role === "assistant" && message.toolCalls.length > 0,
-      ),
-    ).toBe(false);
-    const texts = nextRequest.messages.map((message) =>
-      message.role === "system" || message.role === "tool"
-        ? message.content
-        : message.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
-    );
-    expect(texts).toContain("The answer.");
+    expect(nextRequest.messages.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+      "user",
+    ]);
+    const callMessage = nextRequest.messages[2];
+    const resultMessage = nextRequest.messages[3];
+    expect(callMessage?.role === "assistant" && callMessage.toolCalls.length).toBe(1);
+    expect(resultMessage?.role === "tool" && resultMessage.toolCallId).toBe("call_1");
   });
 });
 

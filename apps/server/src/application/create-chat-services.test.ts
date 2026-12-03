@@ -6,6 +6,11 @@ import { FakeProvider } from "@anton/model-providers";
 import type * as AgentRuntime from "@anton/agent-runtime";
 import { createToolRegistry } from "@anton/tool-registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  TEST_CONTEXT_BUDGET_TOKENS,
+  TEST_SYSTEM_PROMPT,
+  testRedactor,
+} from "./chat-defaults.test-support.js";
 import { createSystemClock } from "../clock/system-clock.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createLogger } from "../logging/create-logger.js";
@@ -78,7 +83,14 @@ function createCapturingLogger() {
 
 function setup(provider: FakeProvider | undefined, database = createMigratedDatabase()) {
   const { logger, lines } = createCapturingLogger();
-  const created = createChatServices({ database, provider, logger });
+  const created = createChatServices({
+    database,
+    provider,
+    logger,
+    systemPrompt: TEST_SYSTEM_PROMPT,
+    contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+    redactor: testRedactor,
+  });
   services.push(created);
   return { created, database, lines };
 }
@@ -167,7 +179,15 @@ describe("createChatServices", () => {
     provider.enqueue(textScript("x"));
     const database = createMigratedDatabase();
     const { logger } = createCapturingLogger();
-    const created = createChatServices({ database, provider, logger, modelId: "model-x" });
+    const created = createChatServices({
+      database,
+      provider,
+      logger,
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
+      modelId: "model-x",
+    });
     services.push(created);
     const conversation = created.repositories.conversations.create({});
     const chat = created.chat;
@@ -296,6 +316,17 @@ function busErrorCode(action: () => unknown): string | undefined {
   return undefined;
 }
 
+describe("createChatServices context composition", () => {
+  it("hands the chat service the system prompt, the budget and the redactor it was given", () => {
+    setup(new FakeProvider());
+
+    const chatDeps = spies.chatDeps[0];
+    expect(chatDeps?.systemPrompt).toBe(TEST_SYSTEM_PROMPT);
+    expect(chatDeps?.contextBudgetTokens).toBe(TEST_CONTEXT_BUDGET_TOKENS);
+    expect(chatDeps?.redactor).toBe(testRedactor);
+  });
+});
+
 describe("createChatServices tool composition", () => {
   const LIMITS = {
     maxToolRounds: 3,
@@ -308,6 +339,9 @@ describe("createChatServices tool composition", () => {
     const toolCatalog = createToolRegistry();
     const { logger } = createCapturingLogger();
     const created = createChatServices({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
       database: createMigratedDatabase(),
       provider: new FakeProvider(),
       logger,
@@ -335,6 +369,9 @@ describe("createChatServices tool composition", () => {
   it("hands the loop limits to the chat service even without a catalog", () => {
     const { logger } = createCapturingLogger();
     const created = createChatServices({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
       database: createMigratedDatabase(),
       provider: new FakeProvider(),
       logger,
@@ -386,6 +423,9 @@ describe("createChatServices tool composition", () => {
   it("builds no chat service, and so no tool wiring, without a provider", () => {
     const { logger } = createCapturingLogger();
     const created = createChatServices({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
       database: createMigratedDatabase(),
       provider: undefined,
       logger,

@@ -1,6 +1,7 @@
 import { isAllowedRunTransition } from "@anton/domain";
 import type { Permission, RunStatus, ToolCall, Usage } from "@anton/domain";
 import type { ModelFacingTool, ToolCatalog } from "@anton/tool-registry";
+import type { Redactor } from "../context/types.js";
 import { DEFAULT_AGENT_LIMITS } from "../loop/limits.js";
 import type { AgentLimits } from "../loop/limits.js";
 import type { AgentLoopDeps, ModelTurnResult } from "../loop/ports.js";
@@ -33,6 +34,9 @@ import { createManualScheduler } from "./manual-scheduler.js";
 import type { ManualScheduler } from "./manual-scheduler.js";
 
 export const INITIAL_MESSAGE_ID = "msg_initial";
+
+/** Tests that do not exercise redaction send text unchanged. */
+export const identityRedactor: Redactor = (text) => text;
 
 /** A catalog of enabled tools with the given IDs, for tests that script the executor. */
 export function createFakeCatalog(
@@ -113,6 +117,7 @@ export function createLoopHarness(options: LoopHarnessOptions): LoopHarness {
     limits: { ...DEFAULT_AGENT_LIMITS, ...options.limits },
     grantedPermissions: options.grantedPermissions ?? new Set<Permission>(),
     logger,
+    redactor: identityRedactor,
     ...options.deps,
   };
   const input: AgentRunInput = {

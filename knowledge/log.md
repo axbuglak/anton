@@ -1,4 +1,16 @@
 ## 2026-12-03
+* **Update** [2026-12-03T17:49:16Z]: Updated concept `decisions/context-builder.md`. — Redaction boundary detail aligned with the final code.
+* **Relate** [2026-12-03T17:48:42Z]: Linked `decisions/context-builder.md` to `architecture/package-boundaries.md` (The context builder lives in agent-runtime as a pure module with no new package imports; the server reads rows and loads the prompt file.).
+* **Relate** [2026-12-03T17:48:42Z]: Linked `decisions/context-builder.md` to `plan/prd-roadmap.md` (P3-05 is done (mock and fake only); P3-06 is next; live checks and two open questions are pending for the user.).
+* **Relate** [2026-12-03T17:48:41Z]: Linked `decisions/context-builder.md` to `decisions/tool-execution-pipeline.md` (Shares the frame escaping code and re-sends stored tool frames byte for byte.).
+* **Relate** [2026-12-03T17:48:41Z]: Linked `decisions/context-builder.md` to `requirements/untrusted-content-handling.md` (Adds the retrieved-item frame and request redaction to the untrusted-content rules.).
+* **Relate** [2026-12-03T17:48:41Z]: Linked `decisions/context-builder.md` to `decisions/send-message-use-case.md` (prepareRun calls buildContext once per run; history-window and system-prompt were removed from the application layer.).
+* **Relate** [2026-12-03T17:48:41Z]: Linked `decisions/context-builder.md` to `decisions/bounded-agent-loop.md` (Replaces the P3-04 history that left tool exchanges out; adds the redactor to the loop and seeds seen call ids from history.).
+* **Update** [2026-12-03T17:48:41Z]: Updated concept `plan/prd-roadmap.md`. — P3-05 done (mock and fake only); P3-06 next.
+* **Update** [2026-12-03T17:48:03Z]: Updated concept `decisions/send-message-use-case.md`. — P3-05: prepareRun uses buildContext; history-window and system-prompt removed.
+* **Update** [2026-12-03T17:48:03Z]: Updated concept `requirements/untrusted-content-handling.md`. — P3-05: retrieved-item frame and request redaction added.
+* **Update** [2026-12-03T17:47:28Z]: Updated concept `decisions/bounded-agent-loop.md`. — P3-05: tool exchanges are re-included in history, loop redacts every request, seen call ids seeded from history.
+* **Creation** [2026-12-03T17:47:03Z]: Documented concept `decisions/context-builder.md` (Context builder, system prompt and request redaction (P3-05)). — P3-05 context builder decision recorded (ADR-0024).
 * **Update** [2026-12-03T06:54:18Z]: Updated concept `decisions/bounded-agent-loop.md`. — ceiling value
 * **Update** [2026-12-03T06:53:50Z]: Updated concept `plan/prd-roadmap.md`. — P3-04 done
 * **Update** [2026-12-03T06:53:50Z]: Updated concept `architecture/tool-execution-pipeline.md`. — P3-04: stale not-composed statement

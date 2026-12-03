@@ -18,7 +18,7 @@ import type {
   StoredMessage,
 } from "@anton/domain";
 import type { AgentLimits, ToolExecutor } from "@anton/agent-runtime";
-import { DEFAULT_AGENT_LIMITS } from "@anton/agent-runtime";
+import { DEFAULT_AGENT_LIMITS, createRedactor } from "@anton/agent-runtime";
 import { FakeProvider } from "@anton/model-providers";
 import type {
   FakeProviderOptions,
@@ -37,6 +37,11 @@ import { createIdGenerator } from "../ids/create-id-generator.js";
 import type { Logger } from "../logging/logger.js";
 import type { ChatServiceWithIdle, ScheduleTimeout } from "./chat-service.js";
 import { createChatService } from "./send-message.js";
+import {
+  TEST_CONTEXT_BUDGET_TOKENS,
+  TEST_SYSTEM_PROMPT,
+  testRedactor,
+} from "./chat-defaults.test-support.js";
 
 // Test-only wiring shared by the send-message tests. It imports a test runner, so the build
 // excludes it (see tsconfig.build.json).
@@ -80,6 +85,10 @@ export interface ChatHarnessOptions {
   /** Replaces the retry delay timer, so a test fires it by hand. */
   readonly scheduleRetry?: ScheduleTimeout;
   readonly runResultBudgetChars?: number;
+  /** Replaces the test budget, such as a tiny one to reach the over-budget path. */
+  readonly contextBudgetTokens?: number;
+  /** Exact secrets the redactor masks, like the composition root's configured literals. */
+  readonly redactionLiterals?: readonly string[];
 }
 
 export interface ToolStackParts {
@@ -157,6 +166,12 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
 
   const service = createChatService({
     provider: recordStreamOptions(options.customProvider ?? provider, streamOptions),
+    systemPrompt: TEST_SYSTEM_PROMPT,
+    contextBudgetTokens: options.contextBudgetTokens ?? TEST_CONTEXT_BUDGET_TOKENS,
+    redactor:
+      options.redactionLiterals === undefined
+        ? testRedactor
+        : createRedactor({ literals: options.redactionLiterals }),
     repositories,
     bus: recordingBus,
     clock,

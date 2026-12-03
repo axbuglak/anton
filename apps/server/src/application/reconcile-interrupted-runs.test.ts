@@ -8,6 +8,11 @@ import { TRANSIENT_RUN_STATUSES, createInMemoryChatRepositories, userMessage } f
 import type { ChatRepositories, ChatRepositoryDeps, IdGenerator, RunStatus } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  TEST_CONTEXT_BUDGET_TOKENS,
+  TEST_SYSTEM_PROMPT,
+  testRedactor,
+} from "./chat-defaults.test-support.js";
 import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { ManualClock } from "../events/event-bus.test-support.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
@@ -267,6 +272,9 @@ describe.each([
     expect(provider.requests).toHaveLength(0);
 
     const service = createChatService({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
       provider,
       repositories,
       bus: createInMemoryEventBus({ clock, onListenerError: () => undefined }),

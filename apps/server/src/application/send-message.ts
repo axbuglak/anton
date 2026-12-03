@@ -1,16 +1,24 @@
-import { DEFAULT_AGENT_LIMITS, createRealScheduler, runAgent } from "@anton/agent-runtime";
-import type { AgentLoopDeps, LoopOutcome } from "@anton/agent-runtime";
+import {
+  ContextBuildError,
+  DEFAULT_AGENT_LIMITS,
+  buildContext,
+  createHeuristicEstimator,
+  createRealScheduler,
+  runAgent,
+  toToolDefinitions,
+} from "@anton/agent-runtime";
+import type { AgentLoopDeps, BuiltContext, ContextStats, LoopOutcome } from "@anton/agent-runtime";
 import {
   DEFAULT_CONVERSATION_TITLE,
   EventBusError,
   RepositoryError,
   assistantMessage,
-  systemMessage,
   userMessage,
 } from "@anton/domain";
 import type {
   ChatRepositories,
   Conversation,
+  Message,
   Permission,
   RunError,
   StoredMessage,
@@ -20,11 +28,7 @@ import { MAX_ASSISTANT_TEXT_LENGTH, safeRunError } from "@anton/shared";
 import { createActiveRuns } from "./active-runs.js";
 import type { ActiveRun } from "./active-runs.js";
 import { SendMessageError } from "./chat-errors.js";
-import {
-  HISTORY_WINDOW_MESSAGES,
-  MAX_CONCURRENT_RUNS,
-  MAX_RUN_DURATION_MS,
-} from "./chat-limits.js";
+import { HISTORY_READ_ROWS, MAX_CONCURRENT_RUNS, MAX_RUN_DURATION_MS } from "./chat-limits.js";
 import type {
   CancelRunResult,
   ChatServiceDeps,
@@ -32,7 +36,6 @@ import type {
   SendMessageInput,
 } from "./chat-service.js";
 import { deriveConversationTitle } from "./derive-conversation-title.js";
-import { buildHistory } from "./history-window.js";
 import { describeError } from "./log-fields.js";
 import { NO_TOOLS_CATALOG, NO_TOOLS_EXECUTOR, createLoopPorts } from "./loop-ports.js";
 import { createModelTurn } from "./model-turn.js";
@@ -41,8 +44,7 @@ import { createRunPublisher } from "./run-event-publisher.js";
 import type { RunPublisher } from "./run-event-publisher.js";
 import { createRunTracker } from "./run-tracker.js";
 import { createRunSettler } from "./settle-run.js";
-import type { RunContext } from "./settle-run.js";
-import { SYSTEM_PROMPT } from "./system-prompt.js";
+import type { ContextMetadata, RunContext } from "./settle-run.js";
 import { validateUserText } from "./validate-user-text.js";
 
 /**
@@ -60,7 +62,9 @@ import { validateUserText } from "./validate-user-text.js";
  * user message stays stored: it was accepted input and the repositories have no delete.
  */
 export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
-  const { provider, repositories, bus, clock, ids, logger } = deps;
+  const { provider, repositories, bus, clock, ids, logger, systemPrompt, redactor } = deps;
+  // One estimator for the service: it is pure and stateless.
+  const estimateTokens = createHeuristicEstimator();
   const modelId = deps.modelId ?? null;
   // Without tools the loop makes one model call, exactly the single-shot flow of P2.
   const toolCatalog = deps.toolCatalog ?? NO_TOOLS_CATALOG;
@@ -122,12 +126,13 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       runTracker.tryFail(runId, "persist_failed", safeRunError("internal", false));
       throw error;
     }
-    const { request, userMessageId, assistantMessageId } = prepared;
+    const { request, userMessageId, assistantMessageId, contextMetadata } = prepared;
 
     const stats = { deltaCount: 0 };
     const publisher = countDeltas(createRunPublisher(bus, { runId, conversationId }), stats);
     const context: RunContext = {
       run,
+      contextMetadata,
       publisher,
       startedAtMs: clock.now().getTime(),
       stats,
@@ -190,8 +195,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     });
     titleFromFirstMessage(conversation, storedUserMessage, text);
     // Read before the placeholder exists, so the history ends with the message just stored.
-    const history = buildHistory(messages.listRecent(conversationId, HISTORY_WINDOW_MESSAGES));
-    const request: ModelRequest = { messages: [systemMessage(SYSTEM_PROMPT), ...history] };
+    const built = buildRunContext(runId, messages.listRecent(conversationId, HISTORY_READ_ROWS));
     const assistantMessageId = messages.append({
       conversationId,
       message: assistantMessage(""),
@@ -208,7 +212,86 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       failPlaceholder(conversationId, assistantMessageId, runId);
       throw error;
     }
-    return { request, userMessageId, assistantMessageId };
+    return {
+      request: { messages: built.messages },
+      userMessageId,
+      assistantMessageId,
+      contextMetadata: built.metadata,
+    };
+  }
+
+  /**
+   * Builds the messages of round 1 once. The tools are listed the same way the loop lists them each
+   * round, so the builder prices and decides on exactly what the model will be offered. A
+   * `ContextBuildError` cannot happen (the user row was just stored and the budget is validated at
+   * start-up), so it is an internal error with a fixed message, and `startRun` fails the run.
+   */
+  function buildRunContext(
+    runId: string,
+    history: readonly StoredMessage[],
+  ): { messages: Message[]; metadata: ContextMetadata } {
+    const offeredTools = toToolDefinitions(toolCatalog.listForModel({ grantedPermissions }));
+    let built: BuiltContext;
+    try {
+      built = buildContext(
+        {
+          systemPrompt: systemPrompt.text,
+          history,
+          retrieved: [],
+          offeredTools,
+          budgetTokens: deps.contextBudgetTokens,
+        },
+        { estimateTokens },
+      );
+    } catch (error) {
+      if (error instanceof ContextBuildError) {
+        logger.error({ runId, errorCode: error.code }, "Context build failed.");
+        // The cause is safe to carry: a ContextBuildError has a fixed message and a code, never input.
+        throw new Error(CONTEXT_BUILD_FAILED_MESSAGE, { cause: error });
+      }
+      throw error;
+    }
+    logContextBuilt(runId, built.stats);
+    const { stats } = built;
+    return {
+      messages: built.messages,
+      metadata: {
+        promptVersion: systemPrompt.versionId,
+        estimatedInputTokens: stats.estimatedInputTokens,
+        budgetTokens: stats.budgetTokens,
+        turnsKept: stats.turnsKept,
+        turnsDropped: stats.turnsDropped,
+        toolExchangesKept: stats.toolExchangesKept,
+      },
+    };
+  }
+
+  // Counts and the version id only: no content, no message ids, no tool names.
+  function logContextBuilt(runId: string, stats: ContextStats): void {
+    const fields = {
+      runId,
+      promptVersion: systemPrompt.versionId,
+      estimatedInputTokens: stats.estimatedInputTokens,
+      budgetTokens: stats.budgetTokens,
+      turnsKept: stats.turnsKept,
+      turnsDropped: stats.turnsDropped,
+      toolExchangesKept: stats.toolExchangesKept,
+      incompleteExchangesDropped: stats.incompleteExchangesDropped,
+      slimTurns: stats.slimTurns,
+      retrievedItems: stats.retrievedItems,
+      overBudget: stats.overBudget,
+    };
+    logger.info(fields, "Context built.");
+    if (stats.overBudget) {
+      logger.warn(
+        {
+          runId,
+          estimatedInputTokens: stats.estimatedInputTokens,
+          budgetTokens: stats.budgetTokens,
+        },
+        "Context is over budget: the fixed parts and the current message exceed it.",
+      );
+    }
   }
 
   /**
@@ -327,6 +410,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       limits: agentLimits,
       grantedPermissions,
       logger,
+      redactor,
       ...(deps.runResultBudgetChars === undefined
         ? {}
         : { resultBudgetChars: deps.runResultBudgetChars }),
@@ -375,9 +459,13 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
 
 interface PreparedRun {
   readonly request: ModelRequest;
+  readonly contextMetadata: ContextMetadata;
   readonly userMessageId: string;
   readonly assistantMessageId: string;
 }
+
+// Fixed: the build error is already logged by code, and this message reaches only the generic handler.
+const CONTEXT_BUILD_FAILED_MESSAGE = "The prompt context could not be built.";
 
 // The bus turned the run away, which is a capacity or shutdown problem and worth a retry.
 const BUS_REFUSED_RUN_ERROR: RunError = safeRunError("unavailable", true);
