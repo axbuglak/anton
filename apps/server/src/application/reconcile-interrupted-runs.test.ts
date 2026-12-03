@@ -5,9 +5,9 @@ import {
   type SqliteDatabase,
 } from "@anton/database";
 import { TRANSIENT_RUN_STATUSES, createInMemoryChatRepositories, userMessage } from "@anton/domain";
-import type { ChatRepositories, ChatRepositoryDeps, RunStatus } from "@anton/domain";
+import type { ChatRepositories, ChatRepositoryDeps, IdGenerator, RunStatus } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { ManualClock } from "../events/event-bus.test-support.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
@@ -17,6 +17,7 @@ import { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
 import { createChatService } from "./send-message.js";
 
 const SECRET_TEXT = "SECRET-draft-text-must-not-be-logged";
+const ARGUMENTS_HASH = "a".repeat(64);
 
 /** The legal path from `received` to each transient status. */
 type TransientStatus = (typeof TRANSIENT_RUN_STATUSES)[number];
@@ -157,7 +158,11 @@ describe.each([
 
     const second = reconcileInterruptedRuns(repositories, createLoggerWithLines().logger);
 
-    expect(second).toEqual({ interruptedRuns: 0, failedMessages: 0 });
+    expect(second).toEqual({
+      interruptedToolExecutions: 0,
+      interruptedRuns: 0,
+      failedMessages: 0,
+    });
     expect(describeTransitions(repositories, "run_a")).toEqual(historyAfterFirst);
   });
 
@@ -174,8 +179,81 @@ describe.each([
     reconcileInterruptedRuns(repositories, logger);
 
     expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0] ?? "")).toMatchObject({ interruptedRuns: 1, failedMessages: 1 });
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      interruptedToolExecutions: 0,
+      interruptedRuns: 1,
+      failedMessages: 1,
+    });
     expect(lines.join("")).not.toContain(SECRET_TEXT);
+  });
+
+  /** Records the intent of one tool call, so the row is `running` like after a crash. */
+  function beginToolCall(repositories: ChatRepositories, ids: IdGenerator, runId: string) {
+    return repositories.toolExecutions.begin({
+      id: ids.next("exec"),
+      runId,
+      idempotencyKey: `${runId}:1`,
+      toolId: "clock.now",
+      argumentsHash: ARGUMENTS_HASH,
+    });
+  }
+
+  it("moves a running tool call to interrupted and counts it, before the runs are closed", () => {
+    const { repositories, ids } = setup();
+    seedRunAt(repositories, "run_a", "tool_running");
+    const running = beginToolCall(repositories, ids, "run_a");
+    const { logger, lines } = createLoggerWithLines();
+
+    const result = reconcileInterruptedRuns(repositories, logger);
+
+    expect(result).toMatchObject({ interruptedToolExecutions: 1, interruptedRuns: 1 });
+    const stored = repositories.toolExecutions.get(running.id);
+    expect(stored?.status).toBe("interrupted");
+    expect(stored?.completedAt).not.toBeNull();
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({ interruptedToolExecutions: 1 });
+  });
+
+  it("leaves finished tool calls as they were", () => {
+    const { repositories, ids } = setup();
+    seedRunAt(repositories, "run_a", "tool_running");
+    const done = beginToolCall(repositories, ids, "run_a");
+    repositories.toolExecutions.complete(done.id, {
+      status: "succeeded",
+      resultChars: 12,
+      truncated: false,
+    });
+    const before = repositories.toolExecutions.get(done.id);
+
+    const result = reconcileInterruptedRuns(repositories, createLoggerWithLines().logger);
+
+    expect(result.interruptedToolExecutions).toBe(0);
+    expect(repositories.toolExecutions.get(done.id)).toEqual(before);
+  });
+
+  it("interrupts tool calls on its own, and the second pass changes nothing", () => {
+    const { repositories, ids } = setup();
+    seedRunAt(repositories, "run_a", "tool_running");
+    const running = beginToolCall(repositories, ids, "run_a");
+    reconcileInterruptedRuns(repositories, createLoggerWithLines().logger);
+    const afterFirst = repositories.toolExecutions.get(running.id);
+
+    const second = reconcileInterruptedRuns(repositories, createLoggerWithLines().logger);
+
+    expect(second.interruptedToolExecutions).toBe(0);
+    expect(repositories.toolExecutions.get(running.id)).toEqual(afterFirst);
+  });
+
+  it("never executes a tool: it only writes state", () => {
+    const { repositories, ids } = setup();
+    seedRunAt(repositories, "run_a", "tool_running");
+    beginToolCall(repositories, ids, "run_a");
+    const complete = vi.spyOn(repositories.toolExecutions, "complete");
+    const begin = vi.spyOn(repositories.toolExecutions, "begin");
+
+    reconcileInterruptedRuns(repositories, createLoggerWithLines().logger);
+
+    expect(complete).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
   });
 
   it("never calls the provider, and the conversation accepts a new message afterwards", async () => {

@@ -22,9 +22,9 @@ anton/
 │
 ├── packages/
 │   ├── domain/             # + added: pure types and invariants, imports nothing
-│   ├── agent-runtime/      # bounded loop, run state machine, context builder
+│   ├── agent-runtime/      # tool execution pipeline (P3-03), bounded loop, context builder
 │   ├── model-providers/    # contract + adapters (ibm-gateway, fake)
-│   ├── tool-registry/      # tool metadata, registry, execution pipeline
+│   ├── tool-registry/      # tool metadata, registry, read-only catalog
 │   ├── policy/             # + added: permissions, risk rules, approvals
 │   ├── memory/             # retrieval, memory records, search service
 │   ├── database/           # SQLite, migrations, repositories
@@ -100,7 +100,7 @@ client ──HTTP/SSE──► apps/server (API: auth, validate, stream)
                     database (SQLite)      jobs ──► notifications
 ```
 
-Every tool call, native or MCP, passes through one pipeline: resolve, validate, policy, approval if needed, execute with timeout, persist, audit (P3-03 and P5).
+Every tool call, native or MCP, passes through one pipeline: resolve, validate, policy, approval if needed, execute with timeout, persist, audit (P3-03 and P5). The pipeline lives in `agent-runtime` (`src/tool-execution/`), not in `tool-registry`: it needs `node:crypto` for the argument hash, and `tool-registry` bans Node built-ins because tool authors import it ([ADR-0022](../adr/0022-tool-execution-pipeline.md)).
 
 ## Where each piece is built
 

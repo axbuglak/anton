@@ -3,6 +3,7 @@ import type { SqliteDatabase } from "../sqlite-database.js";
 import { createSqliteConversationRepository } from "./sqlite-conversation-repository.js";
 import { createSqliteMessageRepository } from "./sqlite-message-repository.js";
 import { createSqliteRunRepository } from "./sqlite-run-repository.js";
+import { createSqliteToolExecutionRepository } from "./sqlite-tool-execution-repository.js";
 
 /** The one place that builds the SQLite chat repositories. `db` must already be migrated. */
 export function createSqliteChatRepositories(
@@ -13,5 +14,6 @@ export function createSqliteChatRepositories(
     conversations: createSqliteConversationRepository(db, deps),
     messages: createSqliteMessageRepository(db, deps),
     runs: createSqliteRunRepository(db, deps),
+    toolExecutions: createSqliteToolExecutionRepository(db, deps),
   };
 }

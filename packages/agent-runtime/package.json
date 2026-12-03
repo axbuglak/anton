@@ -1,0 +1,19 @@
+{
+  "name": "@anton/agent-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@anton/domain": "workspace:*",
+    "@anton/model-providers": "workspace:*",
+    "@anton/tool-registry": "workspace:*"
+  }
+}

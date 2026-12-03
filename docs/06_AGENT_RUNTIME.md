@@ -81,6 +81,15 @@ Execution sequence:
 10. Persist result and audit record.
 11. Return result to model.
 
+Implemented in P3-03 ([ADR-0022](adr/0022-tool-execution-pipeline.md)), in `packages/agent-runtime/src/tool-execution/`. The spec list maps to the code like this:
+- Steps 1 to 5 are check functions in a chain. Step 1 also requires the name to be in the set of tools offered to the model in this turn. Step 5 is a `PolicyGate`; the default allows risk `low` only.
+- Step 6 (approval) is an empty slot until P5.
+- Step 2 hashes the parsed arguments (not the raw model JSON). A `parseInput` that throws is `invalid_arguments`. A policy gate that throws, rejects or returns anything other than a known decision is `policy_denied`; it receives a frozen copy of the parsed input.
+- Step 7 is the final guard (`steps/final-guard.ts`): a re-hash of the parsed input against the step 2 hash (a mismatch is a `rejected` row, reason `invalid_arguments`), abort check (a `cancelled` row), a late re-check of the live enabled flag (a `rejected` row, reason `disabled`), then the intent row, with no `await` between the re-check and `execute`. The idempotency key is `${runId}:${callOrdinal}`, and `callOrdinal` must be a positive safe integer; a second call with the same key gets `duplicate_call` and never runs.
+- Steps 8 to 11 are execution with a timeout and abort (`execute-with-limits.ts`), result normalization and framing as untrusted data (`frame-tool-result.ts`), persistence of status, hash and sizes, and a fixed safe text for the model (`rejection-texts.ts`).
+- A call refused by steps 1 to 5 or by the final guard is recorded as `rejected` and returned to the model as an error tool result. The pipeline throws `ToolPipelineError` only when a row cannot be stored, the key is too long or the call ordinal is not a positive safe integer, before any tool runs.
+- Not wired yet: the server does not compose the executor (no tools until P3-07, no loop until P3-04). Only the repository and startup recovery are wired.
+
 ## 6.6 Tool discovery
 
 Do not include every tool in every model request.

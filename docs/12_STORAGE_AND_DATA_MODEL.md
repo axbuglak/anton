@@ -56,16 +56,20 @@ Implemented in P3-01. One row per state change, never updated.
 - reason (1 to 64 characters, the list lives in the domain so a new reason needs no migration)
 
 ### tool_executions
-- id
-- run_id
-- tool_id
-- arguments_json
-- result_json or result reference
-- status
-- started_at
-- completed_at
-- idempotency_key
-- error metadata
+Implemented in P3-03 (migration `0003_tool_executions.sql`, [ADR-0022](adr/0022-tool-execution-pipeline.md)). It stores IDs, a hash, sizes and statuses only. It does not store arguments, results or error text: they are personal data, audit rows hold IDs, hashes and statuses only, and the result the model saw is kept as a tool-result message in the conversation. This replaces the earlier sketch (`arguments_json`, `result_json`).
+- id (prefix `exec_`)
+- run_id (RESTRICT)
+- idempotency_key, unique, 1 to 100 characters, built as `${runId}:${callOrdinal}` from the run ID and a per-run call ordinal (not from the provider call id)
+- tool_id nullable, 1 to 64 characters (NULL only for the `unknown_tool` rejection; the name is not stored)
+- status: `running`, `succeeded`, `rejected`, `failed`, `timed_out`, `cancelled`, `interrupted`
+- rejection_reason nullable, only with `rejected`: `unknown_tool`, `invalid_arguments`, `disabled`, `permission_denied`, `policy_denied`, `duplicate_call`
+- failure_code nullable, only with `failed`: `tool_threw`, `output_schema_mismatch`, `output_not_json`, `output_too_large`
+- arguments_hash nullable, lowercase hex SHA-256 over a version prefix, the tool ID and the canonical parsed arguments. Required for every status except `rejected`; never set when `tool_id` is NULL
+- result_chars nullable, set exactly with `succeeded`
+- truncated, INTEGER 0 or 1 (default 0), 1 only with `succeeded`
+- started_at, completed_at (set exactly when the status is not `running`)
+
+There is no `conversation_id` column (reach it through the run) and no duration column (`completed_at` minus `started_at`). Indexes: `tool_executions_by_run (run_id, started_at, id)` and a partial index `tool_executions_running` on `id` where the status is `running`. The partial index serves startup recovery, which marks those rows `interrupted` and never replays them. Deletion order for retention, because every foreign key is `RESTRICT`: `tool_executions`, `run_transitions`, `runs`, `messages`, `conversations`.
 
 ### approvals
 - id

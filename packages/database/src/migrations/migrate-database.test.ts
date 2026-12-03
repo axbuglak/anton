@@ -80,6 +80,7 @@ describe.each([
     expect(result.applied).toEqual([
       { version: 1, name: "conversations_and_messages" },
       { version: 2, name: "runs" },
+      { version: 3, name: "tool_executions" },
     ]);
     expect(result.backupPath).toBeUndefined();
     const row = db.prepare("SELECT * FROM schema_migrations").get();

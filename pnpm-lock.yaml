@@ -236,6 +236,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@anton/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@anton/database':
         specifier: workspace:*
         version: link:../../packages/database
@@ -248,6 +251,9 @@ importers:
       '@anton/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@anton/tool-registry':
+        specifier: workspace:*
+        version: link:../../packages/tool-registry
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
@@ -289,6 +295,18 @@ importers:
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.10)(esbuild@0.28.2)(tsx@4.23.15)
+
+  packages/agent-runtime:
+    dependencies:
+      '@anton/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@anton/model-providers':
+        specifier: workspace:*
+        version: link:../model-providers
+      '@anton/tool-registry':
+        specifier: workspace:*
+        version: link:../tool-registry
 
   packages/api-client:
     dependencies:

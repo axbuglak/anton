@@ -10,10 +10,12 @@
     "dev:fake": "tsx --env-file-if-exists=../../.env src/dev/fake-model-server.ts"
   },
   "dependencies": {
+    "@anton/agent-runtime": "workspace:*",
     "@anton/database": "workspace:*",
     "@anton/domain": "workspace:*",
     "@anton/model-providers": "workspace:*",
     "@anton/shared": "workspace:*",
+    "@anton/tool-registry": "workspace:*",
     "fastify": "^5.12.8",
     "pino": "^10.4.0",
     "zod": "^4.6.7"

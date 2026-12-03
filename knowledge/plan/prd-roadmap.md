@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: agent/mcp, at: "2026-12-03T01:14:19Z" }
+generated: { by: agent/mcp, at: "2026-12-03T02:27:11Z" }
 status: stable
 ---
 
@@ -29,7 +29,9 @@ Phase 2 gate: automated checks green (typecheck, lint, tests, build, docs:check,
 
 Phase 3 started on the fake provider. P3-01 (durable run state machine, ADR-0020) is done except the manual kill-the-server check (user): a `runs` table and `run_transitions` history (migration 0002), a pure transition table in `packages/domain` with a distinct terminal status `interrupted`, startup reconciliation (runs.interruptUnfinished, then failInterruptedStreaming kept as an orphan sweep), a self-heal of orphaned active runs in sendMessage, and `GET /api/v1/runs/:id` returning RunDto. The crash is simulated in automated tests by seeded rows and a restart, not by a killed process.
 
-P3-02 (tool definition and registry, ADR-0021) is done, unit-tested only: `packages/tool-registry` with `defineTool` from a Zod schema, an in-memory registry, a read-only `ToolCatalog`, a five-field `ToolContext`, search ranking, and the risk and permission vocabulary in `packages/domain`. It is not wired into `apps/server` yet. Next: P3-03 (tool execution pipeline).
+P3-02 (tool definition and registry, ADR-0021) is done, unit-tested only: `packages/tool-registry` with `defineTool` from a Zod schema, an in-memory registry, a read-only `ToolCatalog`, a five-field `ToolContext`, search ranking, and the risk and permission vocabulary in `packages/domain`. It is not wired into `apps/server` yet.
+
+P3-03 (tool execution pipeline, ADR-0022) is done, unit and integration tested with scripted tools only: `packages/agent-runtime/src/tool-execution/` holds one guarded step chain (resolve against the offered set, parse, enabled, permissions, a low-risk-only `PolicyGate`, a late final guard, execute with timeout and abort, frame the result as untrusted data, persist), and `tool_executions` (migration 0003) stores hashes and sizes only. Startup reconcile now also marks running tool executions interrupted. The executor is not composed in the server (no tools until P3-07, no loop until P3-04). Next: P3-04 (bounded agent loop).
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release
@@ -45,4 +47,5 @@ P3-02 (tool definition and registry, ADR-0021) is done, unit-tested only: `packa
 - [Chat UI, run state and Markdown rendering (P2-07)](../decisions/chat-ui-and-markdown-rendering.md): P2-07 is done except the manual browser check.
 - [Conversation navigation and history UI (P2-08)](../decisions/conversation-navigation-and-history-ui.md): P2-08 is done except the manual browser check.
 - [Durable run state machine and startup reconciliation (P3-01)](../decisions/durable-run-state-machine.md): P3-01 is done except the manual kill-the-server check, and is recorded here.
-- [Tool definition and registry (P3-02)](../decisions/tool-definition-and-registry.md): P3-02 is done and recorded here; P3-03 is next.
+- [Tool definition and registry (P3-02)](../decisions/tool-definition-and-registry.md): P3-02 is done and recorded here.
+- [Tool execution pipeline (P3-03)](../decisions/tool-execution-pipeline.md): P3-03 is done and recorded here; P3-04 is next.

@@ -1,4 +1,21 @@
 ## 2026-12-03
+* **Update** [2026-12-03T04:04:22Z]: Updated concept `architecture/tool-execution-pipeline.md`. — P3-03 review hardening: policy junk denies, final guard re-hash, ordinal validation, escaped-payload caps.
+* **Update** [2026-12-03T04:04:02Z]: Updated concept `requirements/untrusted-content-handling.md`. — P3-03 review hardening: cap counts the escaped payload, issue lines sanitized.
+* **Update** [2026-12-03T04:04:02Z]: Updated concept `decisions/tool-execution-pipeline.md`. — P3-03 review hardening: cap and budget count the escaped payload, junk policy decisions deny, callOrdinal validated, re-hash at the final guard, frozen copy for the gate, sanitized issue lines and error classes.
+* **Update** [2026-12-03T03:09:36Z]: Updated concept `decisions/durable-run-state-machine.md`. — State the reconcile order and result shape added by P3-03.
+* **Update** [2026-12-03T03:09:17Z]: Updated concept `architecture/package-boundaries.md`. — Correct wiring statement for agent-runtime and the tool_executions repository.
+* **Update** [2026-12-03T03:09:17Z]: Updated concept `architecture/tool-execution-pipeline.md`. — Verify pipeline stage against final P3-03 code.
+* **Update** [2026-12-03T03:08:49Z]: Updated concept `decisions/tool-execution-pipeline.md`. — Verify against final P3-03 code: frame, texts location, policy and duplicate semantics, key limit, schema details, wiring.
+* **Update** [2026-12-03T03:08:27Z]: Updated concept `requirements/untrusted-content-handling.md`. — Align the tool result frame with the final P3-03 code: element name, label, data element, marker, budget notice.
+* **Update** [2026-12-03T02:27:11Z]: Updated concept `plan/prd-roadmap.md`. — P3-03 done (ADR-0022), P3-04 next
+* **Relate** [2026-12-03T02:26:58Z]: Linked `decisions/tool-execution-pipeline.md` to `architecture/package-boundaries.md` (Puts the pipeline in agent-runtime, not tool-registry, because of node:crypto.).
+* **Relate** [2026-12-03T02:26:58Z]: Linked `decisions/tool-execution-pipeline.md` to `requirements/untrusted-content-handling.md` (Defines the tool result frame and its escaping rule.).
+* **Relate** [2026-12-03T02:26:58Z]: Linked `decisions/tool-definition-and-registry.md` to `decisions/tool-execution-pipeline.md` (P3-03 discharges the ADR-0021 obligations: assignability check, single use, late enabled check, framing, per-run cap, and the idempotencyKey question.).
+* **Update** [2026-12-03T02:26:48Z]: Updated concept `architecture/tool-execution-pipeline.md`. — Add P3-03 pipeline stage (ADR-0022)
+* **Update** [2026-12-03T02:26:48Z]: Updated concept `decisions/durable-run-state-machine.md`. — Startup reconcile also interrupts running tool executions (P3-03, ADR-0022)
+* **Update** [2026-12-03T02:26:16Z]: Updated concept `architecture/package-boundaries.md`. — Add agent-runtime package and its dependencies (P3-03)
+* **Update** [2026-12-03T02:26:16Z]: Updated concept `requirements/untrusted-content-handling.md`. — Add P3-03 tool result frame format
+* **Creation** [2026-12-03T02:25:58Z]: Documented concept `decisions/tool-execution-pipeline.md` (Tool execution pipeline (P3-03)). — P3-03 decision recorded (ADR-0022)
 * **Update** [2026-12-03T02:07:17Z]: Updated concept `decisions/tool-definition-and-registry.md`. — Correct schema key limit wording to match final code
 * **Update** [2026-12-03T01:52:04Z]: Updated concept `architecture/tool-execution-pipeline.md`. — Registry stage: parsed input hash, replay, late enabled check, default-deny listing, result caps
 * **Update** [2026-12-03T01:52:04Z]: Updated concept `architecture/package-boundaries.md`. — Correct tool-registry lint claim (bare built-ins, globals)

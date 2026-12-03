@@ -13,6 +13,9 @@ export type RepositoryErrorCode =
   | "invalid_run"
   | "illegal_run_transition"
   | "run_already_active"
+  | "tool_execution_not_found"
+  | "invalid_tool_execution"
+  | "duplicate_tool_execution"
   | "corrupt_row";
 
 // Errors get logged, and titles, message content and cursors are personal data.
@@ -32,6 +35,9 @@ const FIXED_MESSAGES: Record<RepositoryErrorCode, string> = {
   invalid_run: "The run change is not valid.",
   illegal_run_transition: "The run status change is not allowed.",
   run_already_active: "The conversation already has a run in progress.",
+  tool_execution_not_found: "Tool execution not found.",
+  invalid_tool_execution: "The tool execution record is not valid.",
+  duplicate_tool_execution: "This tool call was already recorded.",
   corrupt_row: "A stored row failed validation.",
 };
 

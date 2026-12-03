@@ -359,6 +359,7 @@ export function withRepositoryFaults(
         return base.runs.transition(runId, change);
       },
     },
+    toolExecutions: base.toolExecutions,
   };
 }
 

@@ -3,7 +3,7 @@ type: Decision
 title: Tool definition and registry (P3-02)
 description: "Tool metadata is serializable and separate from the implementation, the model sees the tool ID, the runtime gets a read-only catalog, a tool gets a five-field context, and risk and permission vocabulary lives in domain."
 tags: [tools, registry, p3-02, security, limits, search]
-generated: { by: agent/mcp, at: "2026-12-03T02:07:17Z" }
+generated: { by: agent/mcp, at: "2026-12-03T02:26:58Z" }
 status: stable
 ---
 
@@ -39,3 +39,4 @@ ADR-0021. New package `@anton/tool-registry` (dependencies: `domain` and `zod` o
 - [Package boundaries and dependency rules](../architecture/package-boundaries.md): tool-registry dependencies, domain vocabulary and the lint guard
 - [IBM gateway adapter: tool calling and structured output (P1-06)](gateway-adapter-tool-calling.md): tool IDs may not contain __ because the adapter encodes dots as __ and caps the wire name at 64
 - [PRD roadmap and open items](../plan/prd-roadmap.md): P3-02 status and next PRD are tracked in the roadmap
+- [Tool execution pipeline (P3-03)](tool-execution-pipeline.md): P3-03 discharges the ADR-0021 obligations: assignability check, single use, late enabled check, framing, per-run cap, and the idempotencyKey question.
