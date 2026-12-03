@@ -76,6 +76,9 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   role_changed: INTERNAL_ERROR_MAPPING,
   run_not_found: { status: 404, code: "run_not_found", message: "Run not found." },
   invalid_run: INTERNAL_ERROR_MAPPING,
+  tool_execution_not_found: INTERNAL_ERROR_MAPPING,
+  invalid_tool_execution: INTERNAL_ERROR_MAPPING,
+  duplicate_tool_execution: INTERNAL_ERROR_MAPPING,
   illegal_run_transition: INTERNAL_ERROR_MAPPING,
   run_already_active: {
     status: 409,

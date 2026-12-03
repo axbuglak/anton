@@ -38,6 +38,9 @@ const REPOSITORY_EXPECTATIONS: Record<RepositoryErrorCode, readonly [number, Api
   invalid_run: [500, "internal_error"],
   illegal_run_transition: [500, "internal_error"],
   run_already_active: [409, "conversation_busy"],
+  tool_execution_not_found: [500, "internal_error"],
+  invalid_tool_execution: [500, "internal_error"],
+  duplicate_tool_execution: [500, "internal_error"],
   corrupt_row: [500, "internal_error"],
 };
 

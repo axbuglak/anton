@@ -14,6 +14,9 @@
       "path": "packages/tool-registry"
     },
     {
+      "path": "packages/agent-runtime"
+    },
+    {
       "path": "packages/database"
     },
     {

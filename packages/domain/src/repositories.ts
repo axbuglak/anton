@@ -2,6 +2,7 @@ import type { Conversation, ConversationPatch, NewConversation } from "./convers
 import type { Page, PageRequest } from "./pagination.js";
 import type { Clock, IdGenerator } from "./ports.js";
 import type { RunRepository } from "./run-repository.js";
+import type { ToolExecutionRepository } from "./tool-execution-repository.js";
 import type {
   NewMessage,
   StatusChange,
@@ -73,6 +74,7 @@ export interface ChatRepositories {
   readonly conversations: ConversationRepository;
   readonly messages: MessageRepository;
   readonly runs: RunRepository;
+  readonly toolExecutions: ToolExecutionRepository;
 }
 
 export interface ChatRepositoryDeps {

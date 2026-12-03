@@ -3,7 +3,7 @@ type: Decision
 title: Durable run state machine and startup reconciliation (P3-01)
 description: "Runs are persisted with a pure domain transition table (11 statuses, 33 legal edges), a distinct terminal status interrupted set by startup reconciliation and the orphan self-heal, a runs and run_transitions schema with one active run per conversation, and GET /api/v1/runs/:id."
 tags: [runs, state-machine, p3-01, sqlite, reconciliation, recovery, interrupted, api]
-generated: { by: agent/mcp, at: "2026-12-03T00:55:40Z" }
+generated: { by: agent/mcp, at: "2026-12-03T03:09:36Z" }
 status: stable
 ---
 
@@ -21,9 +21,15 @@ Full record: docs/adr/0020-durable-run-state-machine-and-startup-reconciliation.
 - modelId is recorded only when main.ts builds the real gateway provider (config.gateway.model); injected and dev-fake providers record null. IBM_GATEWAY_MODEL length is validated at config load. No new dependencies.
 - Rejected: failed plus a code, a class per state, one cross-repository transaction, run-first settle order, a separate RunRepositories factory, an enumerated reason CHECK, a run.interrupted event.
 
+## Extension in P3-03 (ADR-0022)
+- Startup reconciliation now runs three steps in this order: `toolExecutions.interruptRunning()` (every `tool_executions` row still `running` becomes `interrupted`), then `runs.interruptUnfinished("server_restart")`, then `messages.failInterruptedStreaming()`. Tool calls go first so no call stays `running` under a run that is already closed. `reconcileInterruptedRuns` returns and logs `{ interruptedToolExecutions, interruptedRuns, failedMessages }` (counts only).
+- A running row after a crash means the tool's effects are unknown, so nothing is ever replayed.
+- Rows of runs healed by the `orphaned_active_run` self-heal are not touched by that path and stay `running` until the next startup. Accepted.
+- Retention deletion order is now tool_executions, run_transitions, runs, messages, conversations.
+
 ## Known risks
 - Single process: a second server process on the same SQLite file runs reconcile at start and marks the first process's live runs interrupted. No lock or pidfile exists. Run one server per database file. A lock is a later hardening item (for example P10-03).
-- Retention: deleting conversations or messages must remove run_transitions, then runs, then messages, then conversations (RESTRICT foreign keys). This belongs in the retention PRD.
+- Retention: deleting conversations or messages must remove tool_executions, then run_transitions, then runs, then messages, then conversations (RESTRICT foreign keys). This belongs in the retention PRD.
 
 ## Known unverified
 Nothing was run against a real killed process or the real gateway. The crash is simulated in automated tests by seeding rows and restarting the services. The manual check is pending (user) in docs/live-checks.md. The api-client getRun is deferred.
@@ -41,3 +47,4 @@ Nothing was run against a real killed process or the real gateway. The crash is 
 - [Conversation HTTP API, access policy and dev fake model (P2-05)](conversation-http-api.md): Adds GET /api/v1/runs/:id (RunDto) and the run error mappings to the HTTP API.
 - [Event contract and SSE transport (P2-03)](event-contract-and-sse.md): RunErrorCode stays unchanged: interrupted is a status of the run record, and no run.interrupted event exists.
 - [Tool execution pipeline](../architecture/tool-execution-pipeline.md): Defines the tool states (tool_policy_check, awaiting_approval, tool_running, continuing_model) that the pipeline and the loop exercise from P3-04.
+- [Tool execution pipeline (P3-03)](tool-execution-pipeline.md): Adds tool_executions to startup reconciliation: running rows become interrupted and are never replayed.

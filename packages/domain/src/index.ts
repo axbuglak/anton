@@ -50,6 +50,38 @@ export {
   assertValidNewRun,
   assertValidRunChange,
 } from "./run-validation.js";
+export type {
+  ToolExecution,
+  ToolExecutionOutcome,
+  ToolExecutionStatus,
+  ToolFailureCode,
+  ToolRejectionReason,
+} from "./tool-execution.js";
+export {
+  TERMINAL_TOOL_EXECUTION_STATUSES,
+  TOOL_EXECUTION_STATUSES,
+  TOOL_FAILURE_CODES,
+  TOOL_REJECTION_REASONS,
+  isTerminalToolExecutionStatus,
+  isToolExecutionStatus,
+} from "./tool-execution.js";
+export type {
+  NewTerminalToolExecution,
+  NewToolExecution,
+  ToolExecutionCompletion,
+  ToolExecutionFinish,
+  ToolExecutionRepository,
+} from "./tool-execution-repository.js";
+export {
+  ARGUMENTS_HASH_LENGTH,
+  MAX_IDEMPOTENCY_KEY_LENGTH,
+  MAX_STORED_TOOL_ID_LENGTH,
+  assertValidNewTerminalToolExecution,
+  assertValidNewToolExecution,
+  assertValidToolExecutionFinish,
+} from "./tool-execution-validation.js";
+export type { CanonicalJsonErrorReason } from "./canonical-json.js";
+export { CanonicalJsonError, canonicalJson } from "./canonical-json.js";
 export { CorruptRowError, RepositoryError } from "./repository-errors.js";
 export type {
   ChatRepositories,

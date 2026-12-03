@@ -3,7 +3,7 @@ type: Architecture
 title: Package boundaries and dependency rules
 description: "Dependencies point inward; the core imports no vendor SDK, framework or client, and apps/server is the only wiring point."
 tags: [architecture, packages, lint]
-generated: { by: agent/mcp, at: "2026-12-03T01:52:04Z" }
+generated: { by: agent/mcp, at: "2026-12-03T03:09:17Z" }
 status: stable
 ---
 
@@ -29,6 +29,11 @@ Layout: apps (server, web, mobile, desktop), packages (domain, agent-runtime, mo
 - Lint in tool-registry (tests included) bans vendor SDKs, every Node built-in (bare names such as `fs` and `child_process` as well as `node:*`) and the globals `process`, `Buffer`, `fetch` and `require`, so tools reach capabilities only through ToolContext. Other globals (timers, `globalThis`, `eval`) and computed dynamic imports are not covered. Only apps/server holds the write-side registry; the read-only catalog is a compile-time type.
 - apps/server does not use the registry yet (wiring is P3-07).
 
+## Agent runtime package (since P3-03)
+- packages/agent-runtime exists and holds the tool execution pipeline in `src/tool-execution/`. Its dependencies are domain, tool-registry and model-providers (the last for types only, in `type-assertions.ts`, which checks that `ModelFacingTool` and the provider `ToolDefinition` stay mutually assignable).
+- The pipeline is here and not in tool-registry because it needs `node:crypto` for the argument hash (`argument-hash.ts`) and tool-registry bans Node built-ins (ADR-0022). The earlier layout comment that put the execution pipeline in tool-registry was corrected.
+- `canonicalJson` and the tool execution types and repository port live in domain; the SQLite repository lives in database and is part of `createSqliteChatRepositories`. apps/server lists agent-runtime as a dependency but does not compose the executor yet: only the integration test imports it, and `createChatServices` wires just the repository and startup reconciliation. Composing the executor is P3-07 (with the loop from P3-04).
+
 ## Decision history
 The user layout omitted domain, policy and jobs. They were added because domain keeps lower layers from importing upward, policy is a security boundary needing its own tests, and jobs is reused by reminders, backups and integrations. MCP was added as integrations/mcp.
 
@@ -36,3 +41,4 @@ The user layout omitted domain, policy and jobs. They were added because domain 
 - [Bounded agent loop](agent-loop.md): agent-runtime depends only on interfaces
 - [Web client scaffold and typed API client (P2-06)](../decisions/web-client-and-api-client.md): first clients: apps/web and packages/api-client follow the client rule.
 - [Tool definition and registry (P3-02)](../decisions/tool-definition-and-registry.md): tool-registry dependencies and the domain vocabulary
+- [Tool execution pipeline (P3-03)](../decisions/tool-execution-pipeline.md): why the pipeline lives in agent-runtime

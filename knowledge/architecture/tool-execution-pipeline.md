@@ -3,7 +3,7 @@ type: Architecture
 title: Tool execution pipeline
 description: "Every tool call, native or MCP, passes one ordered pipeline; the model proposes and the application decides."
 tags: [tools, pipeline, policy]
-generated: { by: agent/mcp, at: "2026-12-03T01:52:04Z" }
+generated: { by: agent/mcp, at: "2026-12-03T04:04:22Z" }
 status: stable
 ---
 
@@ -26,9 +26,22 @@ Rejections (unknown tool, bad arguments, disabled, denied) go back to the model 
 - Steps 1 and 3 use the read-only `ToolCatalog` in `packages/tool-registry`: `resolve(id)` returns metadata plus implementation, including disabled tools, so the pipeline can give a precise rejection. The runtime never holds the write side (`register`, `setEnabled`). A `resolve` result is a snapshot: the pipeline must check `enabled` again as late as possible, right before execute, because a tool can be disabled mid-run.
 - Step 2 is `ToolImplementation.parseInput`, which returns a branded `ValidatedInput`: the deep-cloned, frozen output of the schema (defaults, coerce and transforms applied). `execute` accepts only that brand. The pipeline must call `parseInput` and never cast. The approval hash (step 6) must cover this parsed value. A `ValidatedInput` is replayable, so single use of an approval is enforced by the pipeline, not by the registry.
 - Step 4 reads `metadata.permissions`; `system.execute` cannot be registered.
-- The tool receives a `ToolContext` with `runId`, `conversationId`, `signal`, `logger` and `clock` only (logger and clock are frozen facades). `idempotencyKey` (step 7) is not in it yet; P3-03 decides.
+- The tool receives a `ToolContext` with `runId`, `conversationId`, `signal`, `logger` and `clock` only (logger and clock are frozen facades). `idempotencyKey` is deliberately not in it (decided in P3-03).
 - `listForModel` requires `grantedPermissions` (default deny) and returns enabled, permission-eligible tools as `{ name (the tool ID), description, inputSchema }`. Risk, permissions and timeout are never shown to the model. `search` and `list` default to open, so the model-facing search tool (P3-06) must pass `enabledOnly` and `grantedPermissions`.
 - Step 9: a result over 1,000,000 characters throws `ToolOutputError` with reason `output_too_large`, and any `ToolOutputError` is a tool failure, not bad arguments. That cap is per result; the pipeline also caps the total kept per run.
+
+## Pipeline stage (from ADR-0022, P3-03)
+Code: `packages/agent-runtime/src/tool-execution/` (not tool-registry, which bans Node built-ins; the pipeline needs `node:crypto` in `argument-hash.ts`). Tested with scripted tools only (unit tests and one integration test on real SQLite). The executor is not composed in the server: no tools until P3-07, no loop until P3-04. Wired: the `toolExecutions` repository and the startup reconcile.
+- Chain of Responsibility via `createToolExecutor(deps, options?)`, in this order: resolve (the name must be in `scope.offeredToolIds` and the catalog) -> parse (object check, then `parseInput`; a throwing parser is `invalid_arguments`) -> enabled (snapshot) -> permissions -> policy (a throwing gate, or one that returns anything but a known decision, is `policy_denied`; the gate gets a deep-frozen copy of the parsed input) -> P5 approval slot (empty) -> final guard (`steps/final-guard.ts`: re-hash of the parsed input gives a `rejected`/`invalid_arguments` row on mismatch, abort check gives a `cancelled` row, live enabled re-check gives a `rejected`/`disabled` row, intent row insert, single-use wrap; no await before execute) -> execute with limits (`execute-with-limits.ts`) -> normalize and frame (`frame-tool-result.ts`) -> persist (`complete`).
+- `createDefaultPolicyGate` allows risk low and denies the rest. `require_approval` is not in `PolicyDecision` yet; a Record keyed by the decision union and a local `assertNever` in `steps/evaluate-policy.ts` make P5-01 add it at the right line. `grantedPermissions` come from the caller; the composition root passes an empty set now and the same set feeds `listForModel`.
+- The loop (P3-04) builds a `ToolCallScope` per call (runId, conversationId, callOrdinal, signal, offeredToolIds, grantedPermissions, resultBudget) and creates one `ResultBudget` per run. `callOrdinal` must be a positive safe integer or `execute` throws `ToolPipelineError`.
+- Idempotency key `${runId}:${callOrdinal}` (at most 100 characters), not from the provider call id. A duplicate is the fixed rejection `duplicate_call`: no second row, never re-executed, never replayed, and it wins over the other final-guard rejections.
+- Argument hash: SHA-256 over `anton.tool-args.v1` newline + toolId + newline + `canonicalJson(parsed output)`, recomputed at the final guard. `ValidatedInput` is single use (`SingleUseAlreadyTakenError` on a second take).
+- `tool_executions` keeps IDs, hash, sizes and statuses only (no arguments, results or error text). Statuses: running, succeeded, rejected, failed, timed_out, cancelled, interrupted. Startup reconcile order: tool executions, then runs, then messages; running rows become interrupted and are never replayed.
+- Execution: timeout through a scheduler plus abort, one-shot latch. A tool that ignores abort is abandoned and recorded timed_out (`countAbandonedExecutions()` counts the unsettled ones). A thrown error is `failed` with `tool_threw` (sanitized class name only, through one shared `readErrorClass`). Run abort is `cancelled`.
+- Results are framed as untrusted data (see requirements/untrusted-content-handling): 20,000 characters per result and 200,000 per run, both counted on the escaped payload, through one `ResultBudget` per run. Fixed model-visible failure texts are in `rejection-texts.ts`; argument issue lines are sanitized because the parser may be hand-built or MCP.
+- `execute` never rejects for model- or tool-caused problems. `ToolPipelineError("intent_not_recorded")` is thrown when an intent or terminal row cannot be stored, when the key is over 100 characters, or when the call ordinal is invalid; no tool runs. A persist failure after execution is logged and the outcome is still returned.
+- Known residual risks: an abandoned tool keeps running with invisible late side effects; no per-identity limits until P5-06; model compliance with the frame label is unobserved.
 
 ## Adapter obligations (from ADR-0010, P1-06)
 The gateway adapter delivers bounded, faithfully represented tool calls and authorizes nothing. The P3 runtime and the P5 policy and approval layers must still:
@@ -49,3 +62,4 @@ The gateway adapter delivers bounded, faithfully represented tool calls and auth
 - [Untrusted content handling](../requirements/untrusted-content-handling.md): labels tool results as untrusted data
 - [IBM gateway adapter: tool calling and structured output (P1-06)](../decisions/gateway-adapter-tool-calling.md): the adapter side of these obligations
 - [Tool definition and registry (P3-02)](../decisions/tool-definition-and-registry.md): the registry, catalog and context contract behind steps 1 to 4
+- [Tool execution pipeline (P3-03)](../decisions/tool-execution-pipeline.md): the decision record for the pipeline stage

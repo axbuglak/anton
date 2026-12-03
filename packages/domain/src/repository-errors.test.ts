@@ -16,6 +16,9 @@ const CODES: readonly RepositoryErrorCode[] = [
   "invalid_run",
   "illegal_run_transition",
   "run_already_active",
+  "tool_execution_not_found",
+  "invalid_tool_execution",
+  "duplicate_tool_execution",
   "corrupt_row",
 ];
 

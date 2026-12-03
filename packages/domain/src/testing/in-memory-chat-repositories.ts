@@ -7,6 +7,7 @@ import { resolvePageLimit } from "../pagination.js";
 import type { ChatRepositories, ChatRepositoryDeps } from "../repositories.js";
 import { RepositoryError } from "../repository-errors.js";
 import { createInMemoryRunRepository } from "./in-memory-run-repository.js";
+import { createInMemoryToolExecutionRepository } from "./in-memory-tool-execution-repository.js";
 import type {
   NewMessage,
   StatusChange,
@@ -261,6 +262,14 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
     return recovered;
   }
 
+  const runs = createInMemoryRunRepository(deps, {
+    conversationExists: (id) => conversations.has(id),
+    messageRoleInConversation: (messageId, conversationId) => {
+      const stored = messages.get(messageId);
+      return stored?.conversationId === conversationId ? stored.message.role : null;
+    },
+  });
+
   return {
     conversations: {
       create,
@@ -300,12 +309,9 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
       transitionStatus,
       failInterruptedStreaming,
     },
-    runs: createInMemoryRunRepository(deps, {
-      conversationExists: (id) => conversations.has(id),
-      messageRoleInConversation: (messageId, conversationId) => {
-        const stored = messages.get(messageId);
-        return stored?.conversationId === conversationId ? stored.message.role : null;
-      },
+    runs,
+    toolExecutions: createInMemoryToolExecutionRepository(deps, {
+      runExists: (runId) => runs.get(runId) !== null,
     }),
   };
 }

@@ -11,6 +11,8 @@
     { "path": "../../packages/shared/tsconfig.build.json" },
     { "path": "../../packages/model-providers/tsconfig.build.json" },
     { "path": "../../packages/database/tsconfig.build.json" },
+    { "path": "../../packages/agent-runtime/tsconfig.build.json" },
+    { "path": "../../packages/tool-registry/tsconfig.build.json" },
     { "path": "../../packages/domain/tsconfig.build.json" }
   ]
 }
