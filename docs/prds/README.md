@@ -62,7 +62,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P3-03](phase-3-agent-runtime/P3-03-tool-execution-pipeline.md) | Tool execution pipeline (done) | M |
 | [P3-04](phase-3-agent-runtime/P3-04-bounded-agent-loop.md) | Bounded agent loop (done, mock and fake only) | L |
 | [P3-05](phase-3-agent-runtime/P3-05-context-builder.md) | Context builder (done, mock and fake only) | M |
-| [P3-06](phase-3-agent-runtime/P3-06-tool-discovery.md) | Deterministic tool discovery | S |
+| [P3-06](phase-3-agent-runtime/P3-06-tool-discovery.md) | Deterministic tool discovery (done, mock and fake only) | S |
 | [P3-07](phase-3-agent-runtime/P3-07-first-native-tools.md) | First native tools | S |
 | [P3-08](phase-3-agent-runtime/P3-08-tool-activity-ui.md) | Tool activity in the UI | S |
 

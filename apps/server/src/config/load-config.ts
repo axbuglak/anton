@@ -1,5 +1,10 @@
 import { isAbsolute, resolve } from "node:path";
-import { AGENT_LIMIT_RANGES, REDACTION_MARKER, TOO_LARGE_MARKER } from "@anton/agent-runtime";
+import {
+  AGENT_LIMIT_RANGES,
+  REDACTION_MARKER,
+  TOO_LARGE_MARKER,
+  TOOL_DISCOVERY_LIMITS,
+} from "@anton/agent-runtime";
 import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -186,6 +191,10 @@ const envObjectSchema = z.object({
   ANTON_RUN_RESULT_BUDGET_CHARS: wholeNumber(1, MAX_RUN_RESULT_BUDGET_CHARS).default(
     DEFAULT_AGENT_CONFIG.runResultBudgetChars,
   ),
+  ANTON_TOOLS_MAX_OFFERED: wholeNumber(
+    TOOL_DISCOVERY_LIMITS.min,
+    TOOL_DISCOVERY_LIMITS.max,
+  ).default(DEFAULT_AGENT_CONFIG.maxOfferedTools),
   ANTON_CONTEXT_BUDGET_TOKENS: wholeNumber(
     MIN_CONTEXT_BUDGET_TOKENS,
     MAX_CONTEXT_BUDGET_TOKENS,
@@ -238,6 +247,7 @@ function buildAgentConfig(values: EnvValues): AgentConfig {
     maxTransientRetries: values.ANTON_AGENT_MAX_TRANSIENT_RETRIES,
     maxToolResultChars: values.ANTON_TOOL_MAX_RESULT_CHARS,
     runResultBudgetChars: values.ANTON_RUN_RESULT_BUDGET_CHARS,
+    maxOfferedTools: values.ANTON_TOOLS_MAX_OFFERED,
   };
 }
 

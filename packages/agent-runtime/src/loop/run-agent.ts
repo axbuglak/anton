@@ -1,3 +1,5 @@
+import type { ModelFacingTool } from "@anton/tool-registry";
+import { createCatalogSelector } from "./catalog-selector.js";
 import { assertValidLimits } from "./limits.js";
 import { buildRequest, callModel, usageOf } from "./model-call.js";
 import {
@@ -32,6 +34,9 @@ export const runAgent: RunAgent = async (input, deps) => {
   } catch (error) {
     // A port (repository, run state) or a bug: the model is never blamed for it.
     return internalFailureOutcome(run, error);
+  } finally {
+    // Every end frees the per-run discovery state, a throw included.
+    deps.toolSelector?.endRun(input.runId);
   }
 };
 
@@ -41,11 +46,17 @@ export const runAgent: RunAgent = async (input, deps) => {
  */
 async function driveLoop(run: RunContext): Promise<LoopOutcome> {
   const { deps, input, state } = run;
+  const selector = deps.toolSelector ?? createCatalogSelector(deps.catalog);
   for (;;) {
     if (input.signal.aborted) return cancelledOutcome(run);
     if (wallClockExceeded(run)) return limitOutcome(run, "max_wall_clock", "");
 
-    const offered = deps.catalog.listForModel({ grantedPermissions: deps.grantedPermissions });
+    const offered = selector.select({
+      runId: input.runId,
+      userText: input.userText,
+      grantedPermissions: deps.grantedPermissions,
+    });
+    logOffered(run, offered);
     const request = buildRequest(state.messages, offered, deps.redactor);
     const result = await callModel(run, request, (attempt) => {
       state.usage = addUsage(state.usage, usageOf(attempt));
@@ -65,4 +76,18 @@ async function driveLoop(run: RunContext): Promise<LoopOutcome> {
       }
     }
   }
+}
+
+/** Ids only: never the user text or a description. */
+function logOffered(run: RunContext, offered: readonly ModelFacingTool[]): void {
+  if (offered.length === 0) return;
+  run.deps.logger.debug(
+    {
+      runId: run.input.runId,
+      round: run.state.round + 1,
+      offeredCount: offered.length,
+      offeredToolIds: offered.map((tool) => tool.name),
+    },
+    "Tools offered to the model.",
+  );
 }

@@ -124,6 +124,7 @@ export function createLoopHarness(options: LoopHarnessOptions): LoopHarness {
     runId: "run_test",
     conversationId: "conv_test",
     messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+    userText: "hello",
     signal: options.signal ?? new AbortController().signal,
     startedAtMs: CLOCK_START_MS,
     initialMessageId: INITIAL_MESSAGE_ID,

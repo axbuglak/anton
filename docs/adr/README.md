@@ -30,3 +30,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0022](0022-tool-execution-pipeline.md)                              | Tool execution pipeline                                 | Accepted | 2026-12-03 |
 | [0023](0023-bounded-agent-loop.md)                                   | Bounded agent loop                                      | Accepted | 2026-12-03 |
 | [0024](0024-context-builder.md)                                      | Context builder, system prompt and request redaction    | Accepted | 2026-12-03 |
+| [0025](0025-tool-discovery.md)                                       | Deterministic tool discovery                            | Accepted | 2026-12-04 |

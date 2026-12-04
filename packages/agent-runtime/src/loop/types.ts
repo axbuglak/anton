@@ -7,6 +7,8 @@ export interface AgentRunInput {
   readonly conversationId: string;
   /** The history sent to the model in round 1. Later rounds extend it inside the loop. */
   readonly messages: readonly Message[];
+  /** The user message that started the run, as plain text. Input of tool discovery. */
+  readonly userText: string;
   /** The run's own signal: cancel, shutdown and the server deadline all abort it. */
   readonly signal: AbortSignal;
   /** Epoch ms the wall-clock limit counts from (`clock.now()` at run start). */

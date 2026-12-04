@@ -3,7 +3,7 @@ type: Fact
 title: PRD roadmap and open items
 description: 74 PRDs in docs/prds cover roadmap phases 0 to 10; this concept tracks order and what the user must provide.
 tags: [plan, roadmap, prd]
-generated: { by: agent/mcp, at: "2026-12-03T17:48:41Z" }
+generated: { by: agent/mcp, at: "2026-12-04T18:49:12Z" }
 status: stable
 ---
 
@@ -35,7 +35,7 @@ P3-03 (tool execution pipeline, ADR-0022) is done, unit and integration tested w
 
 P3-04 (bounded agent loop, ADR-0023, decisions/bounded-agent-loop) is done, verified with scripted ports, the fake provider and SQLite only: `runAgent` in `packages/agent-runtime/src/loop/`, limits from `ANTON_AGENT_*` (a limit stop is a completed run with a fixed notice and reason `limit_reached`; the wall clock is soft; retries are opt-in), the `tool.requested`, `tool.started` and `tool.completed` events, and `pnpm dev:fake` with the dev-only `dev.echo` tool. The real gateway never ran a tool round trip (live checks pending) and the production registry is empty until P3-07.
 
-P3-05 (context builder, ADR-0024, decisions/context-builder) is done, verified with mocks, the fake provider, the real gateway request mapper and SQLite only: a pure `buildContext` in `packages/agent-runtime/src/context/` (token-budgeted whole turns, valid tool exchanges re-sent when tools are offered, a labelled untrusted frame for retrieved items), a versioned system prompt file `apps/server/prompts/assistant-behavior.md` that must ship with the deploy image, request redaction at one choke point in the loop, `ANTON_CONTEXT_BUDGET_TOKENS` and `ANTON_REDACTION_LITERALS`, and a counts-only context log line and metadata. The real gateway was never called with these request shapes (live checks pending). Next: P3-06 (deterministic tool discovery), which changes what is offered and so the fixed cost the builder prices.
+P3-05 (context builder, ADR-0024, decisions/context-builder) is done, verified with mocks, the fake provider, the real gateway request mapper and SQLite only: a pure `buildContext` in `packages/agent-runtime/src/context/` (token-budgeted whole turns, valid tool exchanges re-sent when tools are offered, a labelled untrusted frame for retrieved items), a versioned system prompt file `apps/server/prompts/assistant-behavior.md` that must ship with the deploy image, request redaction at one choke point in the loop, `ANTON_CONTEXT_BUDGET_TOKENS` and `ANTON_REDACTION_LITERALS`, and a counts-only context log line and metadata. The real gateway was never called with these request shapes (live checks pending). P3-06 (deterministic tool discovery, ADR-0025, decisions/tool-discovery) is done, verified with the scripted fake model, the fake provider and stand-in tools only: a pure `selectTools` behind a `ToolSelector` in `packages/agent-runtime/src/discovery/`, a `search_tools` tool, a per-run in-memory discovery store, and `ANTON_TOOLS_MAX_OFFERED` (default 12, an unmeasured guess). The production registry is still empty, so no tools are sent. Its live checks (a real model finding a hidden tool with more than 12 tools, the cap against real schema size) wait for real tools and are in the P3-06 table of `docs/live-checks.md`. Next: P3-07 (first native tools).
 
 # Related Concepts
 - [First release scope and non-goals](../requirements/first-release-scope.md): ordered plan that delivers the first release
@@ -53,4 +53,5 @@ P3-05 (context builder, ADR-0024, decisions/context-builder) is done, verified w
 - [Durable run state machine and startup reconciliation (P3-01)](../decisions/durable-run-state-machine.md): P3-01 is done except the manual kill-the-server check, and is recorded here.
 - [Tool definition and registry (P3-02)](../decisions/tool-definition-and-registry.md): P3-02 is done and recorded here.
 - [Tool execution pipeline (P3-03)](../decisions/tool-execution-pipeline.md): P3-03 is done and recorded here.
-- [Context builder, system prompt and request redaction (P3-05)](../decisions/context-builder.md): P3-05 is done (mock and fake only); P3-06 is next.
+- [Context builder, system prompt and request redaction (P3-05)](../decisions/context-builder.md): P3-05 is done (mock and fake only).
+- [Deterministic tool discovery (P3-06)](../decisions/tool-discovery.md): P3-06 is done (mock and fake only); P3-07 is next.
