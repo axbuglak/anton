@@ -41,6 +41,8 @@ export interface RunContext {
   readonly contextMetadata: ContextMetadata;
   readonly publisher: RunPublisher;
   readonly startedAtMs: number;
+  /** The validated user message text that started the run. */
+  readonly userText: string;
   /** Text chunks published to clients, for the end-of-run log line. */
   readonly stats: { deltaCount: number };
   /**

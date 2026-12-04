@@ -10,8 +10,9 @@ import { buildDevScript, createScriptedFakeProvider } from "./dev/scripted-fake-
 import { openDatabase } from "@anton/database";
 import { FakeProvider, UnavailableError } from "@anton/model-providers";
 import type { ModelProvider } from "@anton/model-providers";
-import { createToolRegistry } from "@anton/tool-registry";
-import type { ToolCatalog } from "@anton/tool-registry";
+import { createToolRegistry, defineTool } from "@anton/tool-registry";
+import { z } from "zod";
+import type { ToolRegistry } from "@anton/tool-registry";
 import { createDevEchoTool } from "./dev/dev-echo-tool.js";
 import { textScript } from "./application/chat-test-harness.js";
 import { loadConfig } from "./config/load-config.js";
@@ -57,7 +58,7 @@ interface StartOptions {
   readonly gatewayEnv?: Record<string, string>;
   readonly modelId?: string | null;
   readonly provider?: ModelProvider;
-  readonly toolRegistry?: ToolCatalog;
+  readonly toolRegistry?: ToolRegistry;
   /** Extra environment for the config, such as the agent limits. */
   readonly env?: Record<string, string>;
   /** Replaces the silent logger, to read what the server logs. */
@@ -227,6 +228,37 @@ describe("startServer", () => {
     await sendAndWait(baseUrl, "hello");
 
     expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["dev.echo"]);
+  });
+
+  it("caps the offered tools at ANTON_TOOLS_MAX_OFFERED and offers search_tools when some are hidden", async () => {
+    const provider = new FakeProvider().enqueue(textScript("ok"));
+    const toolRegistry = createToolRegistry();
+    toolRegistry.register(createDevEchoTool());
+    for (const id of ["dev.second", "dev.third"]) {
+      toolRegistry.register(
+        defineTool({
+          id,
+          description: "Extra test tool.",
+          input: z.strictObject({}),
+          timeoutMs: 1_000,
+          permissions: [],
+          risk: "low",
+          execute: () => Promise.resolve({}),
+        }),
+      );
+    }
+    const { baseUrl } = await start({
+      withModel: true,
+      provider,
+      toolRegistry,
+      env: { ANTON_TOOLS_MAX_OFFERED: "2" },
+    });
+
+    await sendAndWait(baseUrl, "hello");
+
+    const names = provider.requests[0]?.tools?.map((tool) => tool.name) ?? [];
+    expect(names.length).toBeLessThanOrEqual(2);
+    expect(names).toContain("search_tools");
   });
 
   it("applies the configured agent limits even when no tool registry is passed", async () => {

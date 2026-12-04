@@ -17,7 +17,7 @@ import type {
   StatusChange,
   StoredMessage,
 } from "@anton/domain";
-import type { AgentLimits, ToolExecutor } from "@anton/agent-runtime";
+import type { AgentLimits, ToolExecutor, ToolSelector } from "@anton/agent-runtime";
 import { DEFAULT_AGENT_LIMITS, createRedactor } from "@anton/agent-runtime";
 import { FakeProvider } from "@anton/model-providers";
 import type {
@@ -75,6 +75,8 @@ export interface ChatHarnessOptions {
   /** Tools and their executor. Both absent means no tools, like a server without a catalog. */
   readonly toolCatalog?: ToolCatalog;
   readonly toolExecutor?: ToolExecutor;
+  /** Chooses the tools offered per request. Absent: every permitted tool of the catalog. */
+  readonly toolSelector?: ToolSelector;
   /**
    * Builds the catalog and a real executor over the harness's own storage, clock and ids (an
    * executor needs the repositories that only exist inside the harness). Wins over the two above.
@@ -182,6 +184,7 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
     ...(options.scheduleRetry === undefined ? {} : { scheduleRetry: options.scheduleRetry }),
     ...(toolCatalog === undefined ? {} : { toolCatalog }),
     ...(toolExecutor === undefined ? {} : { toolExecutor }),
+    ...(options.toolSelector === undefined ? {} : { toolSelector: options.toolSelector }),
     ...(options.runResultBudgetChars === undefined
       ? {}
       : { runResultBudgetChars: options.runResultBudgetChars }),

@@ -3,6 +3,7 @@ import {
   DEFAULT_AGENT_LIMITS,
   buildContext,
   createHeuristicEstimator,
+  createCatalogSelector,
   createRealScheduler,
   runAgent,
   toToolDefinitions,
@@ -69,6 +70,8 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   // Without tools the loop makes one model call, exactly the single-shot flow of P2.
   const toolCatalog = deps.toolCatalog ?? NO_TOOLS_CATALOG;
   const toolExecutor = deps.toolExecutor ?? NO_TOOLS_EXECUTOR;
+  // The same selector sizes the first request here and picks the tools in the loop, so round 1 matches.
+  const toolSelector = deps.toolSelector ?? createCatalogSelector(toolCatalog);
   const agentLimits = deps.agentLimits ?? DEFAULT_AGENT_LIMITS;
   const grantedPermissions = deps.grantedPermissions ?? new Set<Permission>();
   const scheduleTimeout = deps.scheduleTimeout ?? scheduleRealTimeout;
@@ -135,6 +138,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       contextMetadata,
       publisher,
       startedAtMs: clock.now().getTime(),
+      userText: text,
       stats,
       status: "model_running",
       openMessageId: assistantMessageId,
@@ -195,7 +199,11 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     });
     titleFromFirstMessage(conversation, storedUserMessage, text);
     // Read before the placeholder exists, so the history ends with the message just stored.
-    const built = buildRunContext(runId, messages.listRecent(conversationId, HISTORY_READ_ROWS));
+    const built = buildRunContext(
+      runId,
+      text,
+      messages.listRecent(conversationId, HISTORY_READ_ROWS),
+    );
     const assistantMessageId = messages.append({
       conversationId,
       message: assistantMessage(""),
@@ -228,9 +236,12 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
    */
   function buildRunContext(
     runId: string,
+    userText: string,
     history: readonly StoredMessage[],
   ): { messages: Message[]; metadata: ContextMetadata } {
-    const offeredTools = toToolDefinitions(toolCatalog.listForModel({ grantedPermissions }));
+    const offeredTools = toToolDefinitions(
+      toolSelector.select({ runId, userText, grantedPermissions }),
+    );
     let built: BuiltContext;
     try {
       built = buildContext(
@@ -367,6 +378,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
           runId: context.run.runId,
           conversationId: context.run.conversationId,
           messages: request.messages,
+          userText: context.userText,
           signal: context.run.controller.signal,
           startedAtMs: context.startedAtMs,
           initialMessageId: context.lastMessageId,
@@ -398,6 +410,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     return {
       turn: createModelTurn({ provider, runId, publisher: context.publisher, logger }),
       catalog: toolCatalog,
+      toolSelector,
       executor: toolExecutor,
       ...createLoopPorts({
         messages: repositories.messages,

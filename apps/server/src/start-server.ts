@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { createRedactor } from "@anton/agent-runtime";
 import type { AgentLimits, Redactor } from "@anton/agent-runtime";
 import type { ModelProvider } from "@anton/model-providers";
-import type { ToolCatalog } from "@anton/tool-registry";
+import type { ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
 import type { ChatServices, SystemPrompt } from "./application/index.js";
 import { createAccessPolicy } from "./app/access-policy.js";
@@ -36,7 +36,7 @@ export interface StartServerOptions {
    * The tools the model may use. Production passes an empty registry (main.ts) until the first
    * real tools register (P3-07). Only tests and the dev entry inject tools. Omit it for no tools.
    */
-  readonly toolRegistry?: ToolCatalog;
+  readonly toolRegistry?: ToolRegistry;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -124,6 +124,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         ? {}
         : {
             toolCatalog: options.toolRegistry,
+            maxOfferedTools: config.agent.maxOfferedTools,
             maxToolResultChars: config.agent.maxToolResultChars,
             runResultBudgetChars: config.agent.runResultBudgetChars,
           }),

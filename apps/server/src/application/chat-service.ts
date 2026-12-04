@@ -1,4 +1,4 @@
-import type { AgentLimits, Redactor, ToolExecutor } from "@anton/agent-runtime";
+import type { AgentLimits, Redactor, ToolExecutor, ToolSelector } from "@anton/agent-runtime";
 import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from "@anton/domain";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolCatalog } from "@anton/tool-registry";
@@ -42,6 +42,8 @@ export interface ChatServiceDeps {
    * would send raw text, so the composition root must choose one.
    */
   readonly redactor: Redactor;
+  /** Chooses the tools offered per request. Not used yet (P3-06). */
+  readonly toolSelector?: ToolSelector;
 }
 
 export interface SendMessageInput {

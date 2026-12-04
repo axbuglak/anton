@@ -427,6 +427,13 @@ describe("loadConfig agent limits", () => {
       max: 2_000_000,
       fallback: 200_000,
     },
+    {
+      variable: "ANTON_TOOLS_MAX_OFFERED",
+      key: "maxOfferedTools",
+      min: 1,
+      max: 64,
+      fallback: 12,
+    },
   ] as const;
 
   it("uses the documented defaults for an empty environment", () => {
@@ -437,6 +444,7 @@ describe("loadConfig agent limits", () => {
       maxTransientRetries: 0,
       maxToolResultChars: 20_000,
       runResultBudgetChars: 200_000,
+      maxOfferedTools: 12,
     });
   });
 

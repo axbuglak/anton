@@ -1,3 +1,17 @@
+## 2026-12-04
+* **Update** [2026-12-04T18:49:12Z]: Updated concept `plan/prd-roadmap.md`. — P3-06 done (mock and fake only); P3-07 is next
+* **Relate** [2026-12-04T18:48:41Z]: Linked `plan/prd-roadmap.md` to `decisions/tool-discovery.md` (P3-06 is done (mock and fake only); P3-07 is next.).
+* **Relate** [2026-12-04T18:48:41Z]: Linked `decisions/tool-discovery.md` to `plan/prd-roadmap.md` (P3-06 is done (mock and fake only); P3-07 is next.).
+* **Relate** [2026-12-04T18:48:40Z]: Linked `decisions/tool-discovery.md` to `decisions/context-builder.md` (The offered tool definitions are priced as fixed context cost.).
+* **Relate** [2026-12-04T18:48:40Z]: Linked `decisions/tool-discovery.md` to `decisions/bounded-agent-loop.md` (The loop calls the selector each round and ends the run's discovery state.).
+* **Relate** [2026-12-04T18:48:40Z]: Linked `decisions/tool-discovery.md` to `decisions/tool-definition-and-registry.md` (Reuses the registry search and tokenize; ToolContext stays at five fields.).
+* **Relate** [2026-12-04T18:48:40Z]: Linked `architecture/agent-loop.md` to `decisions/tool-discovery.md` (Which tools the loop offers each round (P3-06, ADR-0025).).
+* **Relate** [2026-12-04T18:48:40Z]: Linked `architecture/agent-loop.md` to `decisions/bounded-agent-loop.md` (The decision record of the implemented loop, limits and limit stop (P3-04, ADR-0023).).
+* **Relate** [2026-12-04T18:48:40Z]: Linked `architecture/agent-loop.md` to `decisions/provider-agnostic-models.md` (calls models only through the ModelProvider contract).
+* **Relate** [2026-12-04T18:48:39Z]: Linked `architecture/agent-loop.md` to `architecture/tool-execution-pipeline.md` (runs every model-requested tool call through).
+* **Update** [2026-12-04T18:48:26Z]: Updated concept `architecture/agent-loop.md`. — P3-06: offered tools now chosen by the tool selector
+* **Creation** [2026-12-04T18:48:26Z]: Documented concept `decisions/tool-discovery.md` (Deterministic tool discovery (P3-06)). — P3-06 decision record (ADR-0025)
+
 ## 2026-12-03
 * **Update** [2026-12-03T17:49:16Z]: Updated concept `decisions/context-builder.md`. — Redaction boundary detail aligned with the final code.
 * **Relate** [2026-12-03T17:48:42Z]: Linked `decisions/context-builder.md` to `architecture/package-boundaries.md` (The context builder lives in agent-runtime as a pure module with no new package imports; the server reads rows and loads the prompt file.).

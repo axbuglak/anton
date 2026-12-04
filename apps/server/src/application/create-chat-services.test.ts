@@ -4,7 +4,8 @@ import { EventBusError, userMessage } from "@anton/domain";
 import type { AntonEvent, AntonEventInput } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
 import type * as AgentRuntime from "@anton/agent-runtime";
-import { createToolRegistry } from "@anton/tool-registry";
+import { createToolRegistry, defineTool } from "@anton/tool-registry";
+import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TEST_CONTEXT_BUDGET_TOKENS,
@@ -16,6 +17,7 @@ import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createLogger } from "../logging/create-logger.js";
 import { stallingScript, textScript } from "./chat-test-harness.js";
 import { createChatServices, shutdownChatServices } from "./create-chat-services.js";
+import { TOOL_DISCOVERY_DUPLICATE_MESSAGE } from "./tool-discovery.js";
 import type { ChatServices } from "./create-chat-services.js";
 import type { ChatServiceDeps } from "./chat-service.js";
 import type * as SendMessage from "./send-message.js";
@@ -27,6 +29,7 @@ type SendMessageModule = typeof SendMessage;
 const spies = vi.hoisted(() => ({
   executorDeps: [] as unknown[],
   chatDeps: [] as ChatServiceDeps[],
+  discoveryDeps: [] as { grantedPermissions: ReadonlySet<unknown> }[],
 }));
 
 vi.mock("@anton/agent-runtime", async (importOriginal) => {
@@ -36,6 +39,10 @@ vi.mock("@anton/agent-runtime", async (importOriginal) => {
     createToolExecutor: (deps: Parameters<typeof actual.createToolExecutor>[0]) => {
       spies.executorDeps.push(deps);
       return actual.createToolExecutor(deps);
+    },
+    createSearchToolsTool: (deps: Parameters<typeof actual.createSearchToolsTool>[0]) => {
+      spies.discoveryDeps.push(deps);
+      return actual.createSearchToolsTool(deps);
     },
   };
 });
@@ -60,6 +67,7 @@ const services: ChatServices[] = [];
 afterEach(async () => {
   spies.executorDeps.length = 0;
   spies.chatDeps.length = 0;
+  spies.discoveryDeps.length = 0;
   for (const created of services.splice(0)) {
     await created.shutdown();
   }
@@ -418,6 +426,107 @@ describe("createChatServices tool composition", () => {
     spies.chatDeps.length = 0;
     setup(new FakeProvider());
     expect(spies.chatDeps[0]?.runResultBudgetChars).toBeUndefined();
+  });
+
+  it("hands the chat service one selector, and registers search_tools only with other tools", () => {
+    const { toolCatalog } = setupWithCatalog();
+
+    expect(spies.chatDeps[0]?.toolSelector).toBeDefined();
+    expect(toolCatalog.get("search_tools")).toBeUndefined();
+  });
+
+  it("registers search_tools into a catalog that already has a tool", () => {
+    const toolCatalog = createToolRegistry();
+    toolCatalog.register(
+      defineTool({
+        id: "test.echo",
+        description: "Echo.",
+        input: z.strictObject({}),
+        timeoutMs: 1_000,
+        permissions: [],
+        risk: "low",
+        execute: () => Promise.resolve({}),
+      }),
+    );
+    const { logger } = createCapturingLogger();
+    services.push(
+      createChatServices({
+        systemPrompt: TEST_SYSTEM_PROMPT,
+        contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+        redactor: testRedactor,
+        database: createMigratedDatabase(),
+        provider: new FakeProvider(),
+        logger,
+        toolCatalog,
+      }),
+    );
+
+    expect(toolCatalog.get("search_tools")).toBeDefined();
+  });
+
+  it("throws when createChatServices runs twice on one registry", () => {
+    const { toolCatalog } = setupWithCatalog();
+    toolCatalog.register(
+      defineTool({
+        id: "test.echo",
+        description: "Echo.",
+        input: z.strictObject({}),
+        timeoutMs: 1_000,
+        permissions: [],
+        risk: "low",
+        execute: () => Promise.resolve({}),
+      }),
+    );
+    const { logger } = createCapturingLogger();
+    const build = () =>
+      createChatServices({
+        systemPrompt: TEST_SYSTEM_PROMPT,
+        contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+        redactor: testRedactor,
+        database: createMigratedDatabase(),
+        provider: new FakeProvider(),
+        logger,
+        toolCatalog,
+      });
+    services.push(build());
+
+    expect(build).toThrow(TOOL_DISCOVERY_DUPLICATE_MESSAGE);
+  });
+
+  it("uses one granted-permissions object for the executor, selector and loop", () => {
+    const toolCatalog = createToolRegistry();
+    toolCatalog.register(
+      defineTool({
+        id: "test.echo",
+        description: "Echo.",
+        input: z.strictObject({}),
+        timeoutMs: 1_000,
+        permissions: [],
+        risk: "low",
+        execute: () => Promise.resolve({}),
+      }),
+    );
+    const { logger } = createCapturingLogger();
+    services.push(
+      createChatServices({
+        systemPrompt: TEST_SYSTEM_PROMPT,
+        contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+        redactor: testRedactor,
+        database: createMigratedDatabase(),
+        provider: new FakeProvider(),
+        logger,
+        toolCatalog,
+      }),
+    );
+
+    expect(spies.discoveryDeps).toHaveLength(1);
+    expect(spies.discoveryDeps[0]?.grantedPermissions).toBe(spies.chatDeps[0]?.grantedPermissions);
+  });
+
+  it("builds no selector without a catalog", () => {
+    setup(new FakeProvider());
+
+    expect(spies.chatDeps[0]?.toolSelector).toBeUndefined();
   });
 
   it("builds no chat service, and so no tool wiring, without a provider", () => {

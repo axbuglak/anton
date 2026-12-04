@@ -1,20 +1,22 @@
 import {
+  DEFAULT_MAX_OFFERED_TOOLS,
   createDefaultPolicyGate,
   createRealScheduler,
   createToolExecutor,
 } from "@anton/agent-runtime";
-import type { AgentLimits, Redactor, ToolExecutor } from "@anton/agent-runtime";
+import type { AgentLimits, Redactor, ToolExecutor, ToolSelector } from "@anton/agent-runtime";
 import { createSqliteChatRepositories } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
-import type { ChatRepositories, Clock, EventBus, IdGenerator } from "@anton/domain";
+import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from "@anton/domain";
 import type { ModelProvider } from "@anton/model-providers";
-import type { ToolCatalog } from "@anton/tool-registry";
+import type { ToolRegistry } from "@anton/tool-registry";
 import { createSystemClock } from "../clock/system-clock.js";
 import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import type { InMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import type { Logger } from "../logging/logger.js";
 import type { ChatService, ChatServiceDeps, SystemPrompt } from "./chat-service.js";
+import { createToolDiscovery } from "./tool-discovery.js";
 import { describeError } from "./log-fields.js";
 import { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
 import { createChatService } from "./send-message.js";
@@ -30,7 +32,9 @@ export interface ChatServicesDeps {
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
   /** Absent means no tools and no executor: one model call per run (P2 behaviour). */
-  readonly toolCatalog?: ToolCatalog;
+  readonly toolCatalog?: ToolRegistry;
+  /** Cap on tool schemas per model request, `search_tools` included (P3-06). */
+  readonly maxOfferedTools?: number;
   /** Bounds of one agent run. They apply with or without tools: the caller owns the config. */
   readonly agentLimits?: AgentLimits;
   /** Cap on one tool result sent to the model. Defaults to the pipeline's own default. */
@@ -75,6 +79,9 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
 
   reconcileInterruptedRuns(repositories, logger);
 
+  // Empty means default deny: nothing is granted until the permission model (P5).
+  const grantedPermissions: ReadonlySet<Permission> = new Set();
+  const toolSelector = createSelector(deps, grantedPermissions);
   const toolExecutor = createExecutor(deps, { repositories, clock, ids });
   const chat =
     provider === undefined
@@ -91,7 +98,7 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
           redactor: deps.redactor,
           ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
           ...(deps.agentLimits === undefined ? {} : { agentLimits: deps.agentLimits }),
-          ...toolDeps(deps, toolExecutor),
+          ...toolDeps(deps, toolExecutor, toolSelector, grantedPermissions),
         });
 
   return {
@@ -128,25 +135,42 @@ function createExecutor(
   });
 }
 
+/** No catalog, no selector. Registers `search_tools` into the catalog when other tools exist. */
+function createSelector(
+  deps: ChatServicesDeps,
+  grantedPermissions: ReadonlySet<Permission>,
+): ToolSelector | undefined {
+  if (deps.toolCatalog === undefined) {
+    return undefined;
+  }
+  return createToolDiscovery({
+    registry: deps.toolCatalog,
+    maxOffered: deps.maxOfferedTools ?? DEFAULT_MAX_OFFERED_TOOLS,
+    grantedPermissions,
+  });
+}
+
 /** The tool fields of the chat service. Empty without a catalog, which keeps the P2 behaviour. */
 function toolDeps(
   deps: ChatServicesDeps,
   toolExecutor: ToolExecutor | undefined,
+  toolSelector: ToolSelector | undefined,
+  grantedPermissions: ReadonlySet<Permission>,
 ): Pick<
   ChatServiceDeps,
-  "toolCatalog" | "toolExecutor" | "grantedPermissions" | "runResultBudgetChars"
+  "toolCatalog" | "toolExecutor" | "toolSelector" | "grantedPermissions" | "runResultBudgetChars"
 > {
-  if (deps.toolCatalog === undefined || toolExecutor === undefined) {
+  if (deps.toolCatalog === undefined || toolExecutor === undefined || toolSelector === undefined) {
     return {};
   }
   return {
     toolCatalog: deps.toolCatalog,
     toolExecutor,
+    toolSelector,
     ...(deps.runResultBudgetChars === undefined
       ? {}
       : { runResultBudgetChars: deps.runResultBudgetChars }),
-    // Empty means default deny: nothing is granted until the permission model (P5).
-    grantedPermissions: new Set(),
+    grantedPermissions,
   };
 }
 

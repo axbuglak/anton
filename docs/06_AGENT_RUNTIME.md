@@ -122,6 +122,20 @@ Use:
 
 Initially use deterministic keyword/category search. Do not add a second LLM router until measurement shows it is necessary.
 
+### Implemented policy (P3-06, [ADR-0025](adr/0025-tool-discovery.md))
+
+`selectTools` (`packages/agent-runtime/src/discovery/`) is pure and deterministic, behind the `ToolSelector` interface. The server calls it for round 1 (to price the tools) and the loop calls it every round.
+
+- Eligible: enabled, permitted, healthy (an `isHealthy` hook, for P7-06).
+- Cap: `ANTON_TOOLS_MAX_OFFERED`, default 12, range 1 to 64. A user-tunable guess: the real schema size is unmeasured.
+- When all eligible tools fit, all are offered and `search_tools` is hidden.
+- Otherwise the cap is filled in this order: essential tools (a config list at the composition root, empty now), `search_tools`, tools found by `search_tools` in this run (most recent first, at most 8), then keyword matches of the user text. The final list is sorted by id.
+- `search_tools` (risk low) returns up to 5 matching tools with short descriptions (fewer when the offered-tool cap leaves fewer free slots). They are offered from the next round. Its state lives in a per-run in-memory store that the loop clears when the run ends.
+- Matching uses the registry `search` with German and English normalization (stopwords, ae/oe/ue, suffix trimming). Russian and Ukrainian match through tool keywords only.
+- `search_tools` is registered only when another tool exists, so an empty registry still sends no `tools` key.
+
+Not implemented: embedding search, an LLM router, per-run permissions for `search_tools` (P5).
+
 ## 6.7 Context construction
 
 Context may include:

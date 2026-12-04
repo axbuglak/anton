@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_OFFERED_TOOLS } from "@anton/agent-runtime";
 export const ENVIRONMENTS = ["development", "production", "test"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 
@@ -37,6 +38,8 @@ export interface AgentConfig {
   readonly maxToolResultChars: number;
   /** Cap on all tool results of one run. */
   readonly runResultBudgetChars: number;
+  /** Cap on tool schemas sent per model request (P3-06). */
+  readonly maxOfferedTools: number;
 }
 
 /** Prompt context (P3-05): how much history is sent, and which exact secrets are masked. */
@@ -75,6 +78,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   maxTransientRetries: 0,
   maxToolResultChars: 20_000,
   runResultBudgetChars: 200_000,
+  maxOfferedTools: DEFAULT_MAX_OFFERED_TOOLS,
 };
 
 /**
