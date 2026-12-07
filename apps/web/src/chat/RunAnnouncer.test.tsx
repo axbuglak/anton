@@ -148,3 +148,17 @@ describe("RunAnnouncer inside ChatView", () => {
     expect(everything.split(ERROR.message)).toHaveLength(2);
   });
 });
+
+describe("RunAnnouncer tool failures", () => {
+  it("announces only a rise in failed tool calls, not other changes", () => {
+    const view = render(<RunAnnouncer status="streaming" failedToolCalls={0} />);
+    const text = () => region(view.container).textContent;
+    expect(text()).toBe("");
+
+    view.rerender(<RunAnnouncer status="streaming" failedToolCalls={1} />);
+    expect(text()).toBe("A tool call failed");
+
+    view.rerender(<RunAnnouncer status="streaming" failedToolCalls={0} />);
+    expect(text()).toBe("A tool call failed");
+  });
+});

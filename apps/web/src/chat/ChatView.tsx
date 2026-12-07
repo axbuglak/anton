@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import type { RunStatus } from "./chat-types.js";
+import type { ChatMessage, RunStatus } from "./chat-types.js";
 import { Composer } from "./Composer.js";
 import { MessageList } from "./MessageList.js";
 import { RunAnnouncer } from "./RunAnnouncer.js";
@@ -104,7 +104,18 @@ export function ChatView({
         {...(onFocusHandled === undefined ? {} : { onFocusHandled })}
         hint={COMPOSER_HINT}
       />
-      <RunAnnouncer status={run.status} />
+      <RunAnnouncer status={run.status} failedToolCalls={countFailedToolCalls(run)} />
     </section>
   );
+}
+
+/** Counted only while a run is live or just ended: a reloaded history must not announce old failures. */
+function countFailedToolCalls(run: {
+  readonly status: RunStatus;
+  readonly messages: readonly ChatMessage[];
+}): number {
+  if (run.status === "idle") return 0;
+  return run.messages
+    .flatMap((message) => message.toolCalls ?? [])
+    .filter((call) => call.status === "failed" || call.status === "rejected").length;
 }

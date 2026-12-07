@@ -1,15 +1,52 @@
 import type { ApiClient } from "@anton/api-client";
-import type { MessageDto } from "@anton/shared";
-import type { ChatMessage } from "./chat-types.js";
+import type { MessageDto, ToolResultDto } from "@anton/shared";
+import type { ChatMessage, ToolActivityItem } from "./chat-types.js";
+import { toolStatusOf } from "./tool-status.js";
 import { HISTORY_PAGE_LIMIT, MAX_HISTORY_PAGES, MAX_RENDERED_MESSAGES } from "./limits.js";
 
-// System and tool rows are not part of the visible conversation. Neither is a finished assistant
-// round that only requested tools: its text is empty, and a bubble for it would show nothing but
-// would look live to a reattach (which marks assistant rows of the turn as streaming).
-function toChatMessage({ id, role, status, text }: MessageDto): ChatMessage | null {
+/** A provider call id is only unique within one turn, so a result is keyed by its assistant row. */
+function resultKey(assistantId: string, callId: string): string {
+  return `${assistantId}:${callId}`;
+}
+
+function toActivityItem(
+  assistantId: string,
+  call: MessageDto["toolCalls"][number],
+  results: ReadonlyMap<string, ToolResultDto>,
+): ToolActivityItem {
+  const result = results.get(resultKey(assistantId, call.id));
+  return {
+    key: call.id,
+    toolName: call.toolName,
+    // A call with no saved result never finished (the process stopped): it reads as failed.
+    status: result === undefined ? "failed" : toolStatusOf(result.status),
+    durationMs: result?.durationMs ?? null,
+    argumentsPreview: call.argumentsPreview,
+    resultPreview: result?.preview ?? null,
+  };
+}
+
+// System rows are not part of the visible conversation, and a tool row is shown through the
+// assistant row that requested it. A finished assistant round with neither text nor tool calls
+// has nothing to show, and a bubble for it would look live to a reattach (which marks assistant
+// rows of the turn as streaming).
+function toChatMessage(
+  { id, role, status, text, toolCalls }: MessageDto,
+  results: ReadonlyMap<string, ToolResultDto>,
+): ChatMessage | null {
   if (role !== "user" && role !== "assistant") return null;
-  if (role === "assistant" && status === "complete" && text === "") return null;
-  return { key: id, id, role, status, text };
+  if (role === "assistant" && status === "complete" && text === "" && toolCalls.length === 0) {
+    return null;
+  }
+  const activity = toolCalls.map((call) => toActivityItem(id, call, results));
+  return {
+    key: id,
+    id,
+    role,
+    status,
+    text,
+    ...(activity.length === 0 ? {} : { toolCalls: activity }),
+  };
 }
 
 /**
@@ -27,7 +64,7 @@ export async function loadHistory(
   conversationId: string,
   signal: AbortSignal,
 ): Promise<{ messages: ChatMessage[]; trimmed: boolean }> {
-  const messages: ChatMessage[] = [];
+  const rows: MessageDto[] = [];
   const seenIds = new Set<string>();
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
@@ -48,8 +85,7 @@ export async function loadHistory(
         continue;
       }
       seenIds.add(item.id);
-      const message = toChatMessage(item);
-      if (message !== null) messages.push(message);
+      rows.push(item);
     }
     const { nextCursor } = page;
     if (nextCursor === null) break;
@@ -64,6 +100,20 @@ export async function loadHistory(
     seenCursors.add(nextCursor);
     cursor = nextCursor;
   }
+
+  // A result can sit on a later page than its call, so the rows are joined after all are read.
+  // A result belongs to the nearest preceding assistant row that holds its call id.
+  const results = new Map<string, ToolResultDto>();
+  const latestHolder = new Map<string, string>();
+  for (const row of rows) {
+    for (const call of row.toolCalls) latestHolder.set(call.id, row.id);
+    const holder =
+      row.toolResult === null ? undefined : latestHolder.get(row.toolResult.toolCallId);
+    if (row.toolResult !== null && holder !== undefined) {
+      results.set(resultKey(holder, row.toolResult.toolCallId), row.toolResult);
+    }
+  }
+  const messages = rows.flatMap((row) => toChatMessage(row, results) ?? []);
 
   if (messages.length > MAX_RENDERED_MESSAGES) {
     return { messages: messages.slice(-MAX_RENDERED_MESSAGES), trimmed: true };

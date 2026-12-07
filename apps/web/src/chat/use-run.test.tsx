@@ -1500,7 +1500,13 @@ describe("runs with tool calls", () => {
         activeRunId: TEST_RUN_ID,
         messages: [
           USER_ROW,
-          messageDto({ id: "msg_R1", role: "assistant", status: "complete", text: "" }),
+          messageDto({
+            id: "msg_R1",
+            role: "assistant",
+            status: "complete",
+            text: "",
+            toolCalls: [{ id: "pc_1", toolName: "echo", argumentsPreview: "{}" }],
+          }),
           messageDto({ id: "msg_T1", role: "tool", status: "complete", text: "5" }),
           messageDto({
             id: SECOND,
@@ -1513,9 +1519,9 @@ describe("runs with tool calls", () => {
     });
     await settle();
 
+    // The turn's saved tool round is dropped until the replay rebuilds it from its events.
     expect(harness.result.current.messages.map((message) => message.id)).toEqual([
       TEST_USER_MESSAGE_ID,
-      SECOND,
     ]);
 
     await pushEvents(
@@ -1540,7 +1546,102 @@ describe("runs with tool calls", () => {
       harness.result.current.messages.map((message) => [message.id, message.status, message.text]),
     ).toEqual([
       [TEST_USER_MESSAGE_ID, "complete", "Hi"],
+      // The tool round shows as an activity-only row from the replayed tool events.
+      ["msg_R1", "complete", ""],
       [SECOND, "complete", "Done"],
     ]);
+    expect(harness.result.current.messages[1]?.toolCalls).toHaveLength(1);
+  });
+});
+
+describe("tool activity", () => {
+  const SECOND = TEST_SECOND_ASSISTANT_MESSAGE_ID;
+  const HOSTILE = '<img src=x onerror="alert(1)"> **x**';
+  const savedRound = messageDto({
+    id: TEST_ASSISTANT_MESSAGE_ID,
+    role: "assistant",
+    text: "",
+    toolCalls: [{ id: "pc_1", toolName: "echo", argumentsPreview: '{"text":"hi"}' }],
+  });
+  const savedResult = messageDto({
+    id: "msg_T1",
+    role: "tool",
+    text: "",
+    toolResult: { toolCallId: "pc_1", status: "succeeded", durationMs: 5, preview: HOSTILE },
+  });
+
+  it("shows a call running, then done, and fills the previews once the run has ended", async () => {
+    const harness = setup({ server: { messages: [USER_ROW] } });
+    await startRun(harness);
+
+    await pushEvents(harness, runStarted(), toolRequested(), toolStarted());
+    expect(harness.result.current.messages.at(-1)?.toolCalls).toEqual([
+      expect.objectContaining({ status: "running", argumentsPreview: null }),
+    ]);
+
+    // The saved rows exist by the time the run ends.
+    harness.server.messages = [USER_ROW, savedRound, savedResult];
+    await pushEvents(
+      harness,
+      toolCompleted({ durationMs: 7 }),
+      assistantMessage("Done", { messageId: SECOND }),
+      runCompleted({ messageId: SECOND }),
+    );
+    await settle();
+
+    const round = harness.result.current.messages.find((m) => m.id === TEST_ASSISTANT_MESSAGE_ID);
+    expect(round?.toolCalls).toEqual([
+      expect.objectContaining({
+        status: "done",
+        durationMs: 7,
+        argumentsPreview: '{"text":"hi"}',
+        resultPreview: HOSTILE,
+      }),
+    ]);
+  });
+
+  it("keeps the live rows when the saved messages cannot be read", async () => {
+    const harness = setup({ server: { messages: [USER_ROW] } });
+    await startRun(harness);
+    harness.listMessages.mockRejectedValue(new Error("down"));
+
+    await pushEvents(
+      harness,
+      runStarted(),
+      toolRequested(),
+      toolCompleted(),
+      assistantMessage("Done", { messageId: SECOND }),
+      runCompleted({ messageId: SECOND }),
+    );
+    await settle();
+
+    expect(harness.result.current.status).toBe("completed");
+    expect(harness.result.current.messages.flatMap((m) => m.toolCalls ?? [])).toEqual([
+      expect.objectContaining({ status: "done", argumentsPreview: null }),
+    ]);
+  });
+
+  it("renders a reopened conversation's tool round from the saved rows", async () => {
+    const harness = setup({
+      server: {
+        messages: [
+          USER_ROW,
+          savedRound,
+          savedResult,
+          messageDto({ id: SECOND, role: "assistant", text: "Done" }),
+        ],
+      },
+    });
+    await settle();
+
+    expect(harness.result.current.messages.map((m) => m.id)).toEqual([
+      TEST_USER_MESSAGE_ID,
+      TEST_ASSISTANT_MESSAGE_ID,
+      SECOND,
+    ]);
+    expect(harness.result.current.messages[1]?.toolCalls?.[0]).toMatchObject({
+      status: "done",
+      resultPreview: HOSTILE,
+    });
   });
 });

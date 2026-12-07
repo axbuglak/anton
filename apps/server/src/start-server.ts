@@ -141,6 +141,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         chat: services.chat,
         repositories: services.repositories,
         bus: services.bus,
+        redactor: createConfiguredRedactor(config),
         sse: createSseServices({ logger }),
       },
     });

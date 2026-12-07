@@ -26,6 +26,8 @@ const message = {
   role: "user",
   status: "complete",
   text: "hi",
+  toolCalls: [],
+  toolResult: null,
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
@@ -414,6 +416,8 @@ describe("error mapping", () => {
       id: `msg_${String(index)}`,
       sequence: index + 1,
       text: "x".repeat(100_000),
+      toolCalls: [],
+      toolResult: null,
     }));
     const { fetch } = stubFetch(() => jsonResponse({ items, nextCursor: null }));
 

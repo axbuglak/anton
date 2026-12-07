@@ -126,6 +126,7 @@ export function toolCompleted(
     readonly callOrdinal?: number;
     readonly toolId?: string | null;
     readonly outcome?: ToolCompletedEvent["payload"]["outcome"];
+    readonly durationMs?: number;
   } = {},
 ): ToolCompletedEvent {
   return {
@@ -135,7 +136,7 @@ export function toolCompleted(
       callOrdinal: overrides.callOrdinal ?? 1,
       toolId: overrides.toolId === undefined ? "echo" : overrides.toolId,
       executionId: "exec_TEST1",
-      durationMs: 5,
+      durationMs: overrides.durationMs ?? 5,
       outcome: overrides.outcome ?? { status: "succeeded", resultChars: 5, truncated: false },
     },
   };

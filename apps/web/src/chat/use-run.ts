@@ -223,6 +223,34 @@ export function useRun(options: UseRunOptions): UseRunResult {
     };
   }, [api, runId, attachEpoch, latestOptions, recoverFromStreamTrouble]);
 
+  // The tool events carry facts only, so the argument and result previews come from the saved
+  // messages, read once when a run that used tools has ended. A failure leaves the rows without
+  // details: they are a convenience, not part of the answer.
+  const { status: runStatus } = state.run;
+  const hasLiveToolRows = state.messages.some((message) =>
+    message.toolCalls?.some((call) => call.argumentsPreview === null),
+  );
+  useEffect(() => {
+    const ended = runStatus === "completed" || runStatus === "failed" || runStatus === "cancelled";
+    const id = currentConversationId();
+    if (!ended || !hasLiveToolRows || id === null) return;
+    // Captured now: a conversation switch aborts this scope, so a late answer is dropped.
+    const { signal } = scopeRef.current;
+    loadHistory(api, id, signal).then(
+      ({ messages }) => {
+        if (!signal.aborted) dispatch({ type: "toolDetailsLoaded", messages });
+      },
+      (error: unknown) => {
+        if (signal.aborted) return;
+        // Only the class of failure: an error message can carry user content.
+        console.warn(
+          "[anton] tool details not loaded:",
+          error instanceof Error ? error.name : "UnknownError",
+        );
+      },
+    );
+  }, [api, currentConversationId, hasLiveToolRows, runStatus]);
+
   const send = useCallback(
     async (text: string): Promise<{ readonly accepted: boolean }> => {
       const { status } = latestState.current.run;

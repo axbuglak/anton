@@ -19,6 +19,40 @@ export type ConversationDto = z.infer<typeof conversationDtoSchema>;
 export const MESSAGE_ROLES = ["user", "assistant", "system", "tool"] as const;
 export const MESSAGE_STATUSES = ["streaming", "complete", "failed", "cancelled"] as const;
 
+/** Cap, in characters, of an arguments or result preview. The server cuts to it after redaction. */
+export const MAX_TOOL_PREVIEW_CHARS = 2000;
+const MAX_TOOL_CALLS_PER_MESSAGE = 1000;
+
+export const TOOL_RESULT_STATUSES = [
+  "succeeded",
+  "rejected",
+  "failed",
+  "timed_out",
+  "cancelled",
+  "interrupted",
+] as const;
+
+/**
+ * One tool call as the model requested it. `toolName` is null unless it looks like a tool ID (the
+ * same rule as the events: a name the model made up is not echoed). `argumentsPreview` is redacted
+ * and cut: plain text for display, never markup.
+ */
+export const toolCallDtoSchema = z.strictObject({
+  id: z.string(),
+  toolName: z.string().max(64).nullable(),
+  argumentsPreview: z.string().max(MAX_TOOL_PREVIEW_CHARS),
+});
+export type ToolCallDto = z.infer<typeof toolCallDtoSchema>;
+
+/** The stored result of one call. `preview` is untrusted tool output, redacted and cut. */
+export const toolResultDtoSchema = z.strictObject({
+  toolCallId: z.string(),
+  status: z.enum(TOOL_RESULT_STATUSES),
+  durationMs: z.number().int().min(0).nullable(),
+  preview: z.string().max(MAX_TOOL_PREVIEW_CHARS),
+});
+export type ToolResultDto = z.infer<typeof toolResultDtoSchema>;
+
 export const messageDtoSchema = z.strictObject({
   id: z.string(),
   conversationId: z.string(),
@@ -26,6 +60,10 @@ export const messageDtoSchema = z.strictObject({
   role: z.enum(MESSAGE_ROLES),
   status: z.enum(MESSAGE_STATUSES),
   text: z.string(),
+  /** Only an assistant message that requested tools has any. */
+  toolCalls: z.array(toolCallDtoSchema).max(MAX_TOOL_CALLS_PER_MESSAGE),
+  /** Only a tool message has one. */
+  toolResult: toolResultDtoSchema.nullable(),
   createdAt: timestampSchema,
 });
 export type MessageDto = z.infer<typeof messageDtoSchema>;

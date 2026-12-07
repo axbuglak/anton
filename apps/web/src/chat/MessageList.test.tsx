@@ -374,3 +374,28 @@ describe("MessageList resizing", () => {
     expect(() => renderList({ messages: [msg("a")] })).not.toThrow();
   });
 });
+
+describe("MessageList working indicator", () => {
+  const user: ChatMessage = { key: "u", id: "u", role: "user", status: "complete", text: "Hi" };
+  const answering: ChatMessage = {
+    key: "a",
+    id: "a",
+    role: "assistant",
+    status: "streaming",
+    text: "Par",
+  };
+
+  it("says Working… while a run is busy and no answer text streams yet", () => {
+    renderList({ messages: [user], busy: true });
+
+    expect(screen.getByText("Working…")).toBeTruthy();
+  });
+
+  it("hides it once the answer streams, and when idle", () => {
+    const { update } = renderList({ messages: [user, answering], busy: true });
+    expect(screen.queryByText("Working…")).toBeNull();
+
+    update({ messages: [user], busy: false });
+    expect(screen.queryByText("Working…")).toBeNull();
+  });
+});

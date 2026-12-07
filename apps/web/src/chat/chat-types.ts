@@ -6,6 +6,23 @@ export type RunStatus = "idle" | "sending" | "streaming" | "completed" | "failed
 /** `sending` exists only for a local user message the server has not acknowledged yet. */
 export type ChatMessageStatus = "sending" | MessageDto["status"];
 
+export type ToolActivityStatus = "running" | "done" | "failed" | "rejected";
+
+/**
+ * One tool call inside an assistant turn. Live, `key` is derived from the call ordinal and the
+ * previews are null until the run ends (the events carry facts only, ADR-0027). From history, `key`
+ * is the provider call id. Previews are redacted untrusted text: show them as plain text only.
+ */
+export interface ToolActivityItem {
+  readonly key: string;
+  /** Null when the name is not known (the model named a tool that does not exist). */
+  readonly toolName: string | null;
+  readonly status: ToolActivityStatus;
+  readonly durationMs: number | null;
+  readonly argumentsPreview: string | null;
+  readonly resultPreview: string | null;
+}
+
 export interface ChatMessage {
   /** Stable React key. A local message keeps its key when the server assigns an id. */
   readonly key: string;
@@ -14,6 +31,8 @@ export interface ChatMessage {
   readonly role: "user" | "assistant";
   readonly status: ChatMessageStatus;
   readonly text: string;
+  /** Tool calls this assistant turn made, in order. Absent when there are none. */
+  readonly toolCalls?: readonly ToolActivityItem[];
 }
 
 export type ChatErrorCode = ApiErrorCode | RunErrorCode | "network" | "connection_lost" | "unknown";
@@ -115,6 +134,8 @@ export type ChatAction =
   | { readonly type: "runAccepted"; readonly runId: string }
   | { readonly type: "streamEvent"; readonly event: AntonEvent }
   | { readonly type: "deltaFlushed"; readonly text: string }
+  /** Fills the previews of live tool rows from the saved messages once the run has ended. */
+  | { readonly type: "toolDetailsLoaded"; readonly messages: readonly ChatMessage[] }
   | { readonly type: "stopRequested" }
   | { readonly type: "stopFailed"; readonly error: ChatError }
   | { readonly type: "reconnecting"; readonly value: boolean }

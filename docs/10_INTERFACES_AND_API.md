@@ -100,9 +100,13 @@ Message (`MessageDto`):
   "role": "assistant",
   "status": "complete",
   "text": "Hello!",
+  "toolCalls": [],
+  "toolResult": null,
   "createdAt": "2026-12-02T16:00:05.000Z"
 }
 ```
+
+`toolCalls` (assistant rows, P3-08, [ADR-0027](adr/0027-tool-activity-ui.md)) is a list of `{ id, toolName, argumentsPreview }`, and `toolResult` (tool rows) is `{ toolCallId, status, durationMs, preview }` or `null`. The previews are redacted with the same redactor as the model request, cut to 2000 characters, and are untrusted plain text: a client must never render them as Markdown or HTML. `toolName` is null when the name is not shaped like a tool ID.
 
 `role` is `user`, `assistant`, `system` or `tool` (system and tool rows have `text: ""`). `status` is `streaming`, `complete`, `failed` or `cancelled`: a message that failed or was cancelled while the server was running keeps its partial text and no failure reason. A message left `streaming` by a crash or `kill -9` becomes `failed` at the next start with EMPTY text, because streamed text lives only in memory until the run settles. Provider ids, metadata and usage are never returned.
 
@@ -199,7 +203,7 @@ Tool events (P3-04, [ADR-0023](adr/0023-bounded-agent-loop.md)) carry facts only
 | `tool.started` | `callOrdinal`, `toolId` |
 | `tool.completed` | `callOrdinal`, `toolId`, `executionId` (`exec_...`), `durationMs`, `outcome` (`succeeded` with `resultChars` and `truncated`; `rejected` with a `reason`; `failed` with a `code`; `timed_out`; `cancelled`) |
 
-The text of a tool round, if the model wrote any, is announced with `assistant.message` when the round is stored. A round with no text publishes no `assistant.message`, and its stored row has an empty text. A run that hits a limit ends with `run.completed` (finish reason `stop`) after a final `assistant.message` that contains the fixed limit notice. `run.failed` and `run.cancelled` carry the `messageId` of the assistant message still open at the end of the run, or `null` when none is open. The web client does not render tool events yet (P3-08), and message DTOs do not expose the `limitReached` metadata.
+The text of a tool round, if the model wrote any, is announced with `assistant.message` when the round is stored. A round with no text publishes no `assistant.message`, and its stored row has an empty text. A run that hits a limit ends with `run.completed` (finish reason `stop`) after a final `assistant.message` that contains the fixed limit notice. `run.failed` and `run.cancelled` carry the `messageId` of the assistant message still open at the end of the run, or `null` when none is open. The web client shows the tool events as activity rows (P3-08), and message DTOs do not expose the `limitReached` metadata.
 
 Title rule (P2-08, [ADR-0019](adr/0019-conversation-navigation-and-history-ui.md)): when the first message is sent to a conversation whose title is still `New conversation`, the server sets the title from that message: whitespace collapsed to single spaces, control, bidi, zero-width and invisible characters removed, at most 60 code points plus `…`, unchanged if nothing visible remains. An explicit title is never overwritten. As a result `title` in conversation responses carries the start of the person's first message. A secret pasted at the start of a first message would show in the title, which is a documented limitation with no redaction.
 

@@ -389,6 +389,7 @@ export class ApiHarness {
           chat: services.chat,
           repositories: services.repositories,
           bus: this.countingBus(services.bus),
+          redactor: testRedactor,
           sse: { registry, scheduleInterval: this.scheduler.schedule },
         },
       });

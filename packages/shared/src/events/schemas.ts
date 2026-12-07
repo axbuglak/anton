@@ -40,6 +40,10 @@ const usage = z.strictObject({
 // so an ID that cannot exist in the catalog never passes as an event.
 const TOOL_ID_SEGMENT = "[a-z][a-z0-9]*(?:_[a-z0-9]+)*";
 const TOOL_ID_PATTERN = new RegExp(`^${TOOL_ID_SEGMENT}(?:\\.${TOOL_ID_SEGMENT})*$`);
+/** True for a string shaped like a registry tool ID. Display code uses it before showing a name. */
+export function isToolId(value: string): boolean {
+  return value.length <= MAX_TOOL_ID_LENGTH && TOOL_ID_PATTERN.test(value);
+}
 const callOrdinal = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 // Null when the model named a tool that does not exist: the name is never echoed.
 const toolId = z.string().max(MAX_TOOL_ID_LENGTH).regex(TOOL_ID_PATTERN).nullable();

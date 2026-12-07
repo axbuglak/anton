@@ -541,11 +541,10 @@ describe("tool events", () => {
     ["tool.requested", () => toolRequested()],
     ["tool.started", () => toolStarted()],
     ["tool.completed", () => toolCompleted()],
-  ] as const)("%s changes no message and no status but advances lastSeq", (_type, build) => {
+  ] as const)("%s advances lastSeq and never changes the run status", (_type, build) => {
     const before = reduce([event(runStarted()), event(delta("Hi"))], acceptedState());
     const state = reduce([event(build())], before);
 
-    expect(state.messages).toBe(before.messages);
     expect(state.run).toEqual({ ...before.run, lastSeq: before.run.lastSeq + 1 });
   });
 
@@ -583,13 +582,14 @@ describe("tool events", () => {
     const state = reduce(toolRunEvents().map(event), acceptedState());
 
     const assistants = state.messages.filter((message) => message.role === "assistant");
-    expect(assistants).toEqual([
+    expect(assistants).toMatchObject([
       {
         key: TEST_ASSISTANT_MESSAGE_ID,
         id: TEST_ASSISTANT_MESSAGE_ID,
         role: "assistant",
         status: "complete",
         text: "Let me check.",
+        toolCalls: [{ key: "call_1", status: "done" }],
       },
       { key: SECOND, id: SECOND, role: "assistant", status: "complete", text: "Done." },
     ]);
@@ -644,7 +644,7 @@ describe("tool events", () => {
     expect(messageByKey(state, SECOND)?.text).toBe("Two");
   });
 
-  it("shows no bubble for a round that only asked for a tool", () => {
+  it("keeps a round that only asked for a tool as an activity-only message", () => {
     const state = reduce(
       [
         event(runStarted()),
@@ -659,7 +659,15 @@ describe("tool events", () => {
       acceptedState(),
     );
 
-    expect(state.messages.map((message) => message.key)).toEqual([LOCAL_KEY, SECOND]);
+    expect(state.messages.map((message) => message.key)).toEqual([
+      LOCAL_KEY,
+      TEST_ASSISTANT_MESSAGE_ID,
+      SECOND,
+    ]);
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)).toMatchObject({
+      text: "",
+      toolCalls: [{ status: "done" }],
+    });
     expect(state.run.assistantKey).toBe(SECOND);
   });
 
@@ -718,7 +726,8 @@ describe("tool events", () => {
     );
 
     expect(state.run.status).toBe("failed");
-    expect(state.messages.map((message) => message.role)).toEqual(["user"]);
+    expect(state.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+    expect(messageByKey(state, TEST_ASSISTANT_MESSAGE_ID)?.toolCalls).toHaveLength(1);
   });
 
   it("keeps a finished round complete when a terminal event names no message", () => {
@@ -846,5 +855,191 @@ describe("reattach over a run with several rounds", () => {
 
     expect(state.messages.map((message) => message.text)).toEqual(["Q", "Let me check.", "Done."]);
     expect(state.run.status).toBe("completed");
+  });
+});
+
+describe("tool activity state", () => {
+  function callsOf(state: ChatState) {
+    return state.messages.flatMap((message) => message.toolCalls ?? []);
+  }
+
+  it("follows one call from running to done and pairs the events by callOrdinal", () => {
+    const requested = reduce(
+      [event(runStarted()), event(toolRequested({ toolId: "system.get_time" }))],
+      acceptedState(),
+    );
+    expect(callsOf(requested)).toEqual([
+      expect.objectContaining({ toolName: "system.get_time", status: "running", durationMs: null }),
+    ]);
+
+    const done = reduce(
+      [
+        event(toolStarted({ toolId: "system.get_time" })),
+        event(toolCompleted({ toolId: "system.get_time", durationMs: 12 })),
+      ],
+      requested,
+    );
+    expect(callsOf(done)).toEqual([
+      expect.objectContaining({ toolName: "system.get_time", status: "done", durationMs: 12 }),
+    ]);
+  });
+
+  it("keeps two calls of one run apart by their ordinal", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(toolRequested({ callOrdinal: 1 })),
+        event(toolRequested({ callOrdinal: 2 })),
+        event(toolCompleted({ callOrdinal: 2, outcome: { status: "failed", code: "tool_threw" } })),
+        event(toolCompleted({ callOrdinal: 1 })),
+      ],
+      acceptedState(),
+    );
+
+    expect(callsOf(state).map((call) => [call.key, call.status])).toEqual([
+      ["call_1", "done"],
+      ["call_2", "failed"],
+    ]);
+  });
+
+  it.each([
+    [{ status: "rejected", reason: "policy_denied" }, "rejected"],
+    [{ status: "failed", code: "tool_threw" }, "failed"],
+    [{ status: "timed_out" }, "failed"],
+    [{ status: "cancelled" }, "failed"],
+  ] as const)("shows the outcome %j as %s", (outcome, expected) => {
+    const state = reduce(
+      [event(runStarted()), event(toolRequested()), event(toolCompleted({ outcome }))],
+      acceptedState(),
+    );
+
+    expect(callsOf(state)[0]?.status).toBe(expected);
+  });
+
+  it("shows an unknown tool without a name", () => {
+    const state = reduce(
+      [
+        event(runStarted()),
+        event(toolRequested({ toolId: null })),
+        event(toolStarted({ toolId: null })),
+      ],
+      acceptedState(),
+    );
+
+    expect(callsOf(state)[0]?.toolName).toBeNull();
+  });
+
+  it("fills the previews from saved messages and changes nothing else", () => {
+    const live = reduce(
+      [
+        event(runStarted()),
+        event(toolRequested()),
+        event(toolCompleted()),
+        event(assistantMessage("Done.", { messageId: TEST_SECOND_ASSISTANT_MESSAGE_ID })),
+      ],
+      acceptedState(),
+    );
+    const saved = [
+      {
+        key: TEST_ASSISTANT_MESSAGE_ID,
+        id: TEST_ASSISTANT_MESSAGE_ID,
+        role: "assistant" as const,
+        status: "complete" as const,
+        text: "",
+        toolCalls: [
+          {
+            key: "provider_call_a",
+            toolName: "echo",
+            status: "done" as const,
+            durationMs: 3,
+            argumentsPreview: '{"a":1}',
+            resultPreview: "ok",
+          },
+        ],
+      },
+    ];
+
+    const state = chatReducer(live, { type: "toolDetailsLoaded", messages: saved });
+
+    expect(callsOf(state)[0]).toMatchObject({
+      key: "call_1",
+      status: "done",
+      argumentsPreview: '{"a":1}',
+      resultPreview: "ok",
+    });
+    expect(state.run).toBe(live.run);
+  });
+});
+
+describe("tool activity across turns and endings", () => {
+  const callsOf = (state: ChatState) => state.messages.flatMap((m) => m.toolCalls ?? []);
+
+  it("keeps the ordinals of a second turn apart from the first turn's rows", () => {
+    const firstTurn = reduce(
+      [
+        event(runStarted()),
+        event(toolRequested({ callOrdinal: 1 })),
+        event(toolCompleted({ callOrdinal: 1, durationMs: 11 })),
+        event(assistantMessage("One", { messageId: TEST_SECOND_ASSISTANT_MESSAGE_ID })),
+        event(runCompleted({ messageId: TEST_SECOND_ASSISTANT_MESSAGE_ID })),
+      ],
+      acceptedState(),
+    );
+    const secondRunId = "run_TEST2";
+    const secondTurn = reduce(
+      [
+        { type: "sendStarted", localKey: "local_2", text: "Again" },
+        { type: "runAccepted", runId: secondRunId },
+        event(runStarted({ runId: secondRunId, seq: 1, userMessageId: "msg_USER2" })),
+        event(toolRequested({ runId: secondRunId, seq: 2, callOrdinal: 1, messageId: "msg_A3" })),
+        event(toolStarted({ runId: secondRunId, seq: 3, callOrdinal: 1 })),
+        event(toolCompleted({ runId: secondRunId, seq: 4, callOrdinal: 1, durationMs: 99 })),
+      ],
+      firstTurn,
+    );
+
+    expect(callsOf(secondTurn).map((call) => call.durationMs)).toEqual([11, 99]);
+  });
+
+  it.each([
+    ["run.completed", () => runCompleted()],
+    ["run.failed", () => runFailed({ messageId: null })],
+    ["run.cancelled", () => runCancelled({ messageId: null })],
+  ] as const)("settles a row still running as failed on %s", (_name, terminal) => {
+    const state = reduce(
+      [event(runStarted()), event(toolRequested()), event(toolStarted()), event(terminal())],
+      acceptedState(),
+    );
+
+    expect(callsOf(state)[0]?.status).toBe("failed");
+  });
+
+  it("does not merge previews when the live and saved call counts differ", () => {
+    const live = reduce(
+      [event(runStarted()), event(toolRequested()), event(toolCompleted())],
+      acceptedState(),
+    );
+    const item = {
+      key: "pc",
+      toolName: "echo",
+      status: "done" as const,
+      durationMs: 1,
+      argumentsPreview: "{}",
+      resultPreview: "r",
+    };
+    const saved = [
+      {
+        key: TEST_ASSISTANT_MESSAGE_ID,
+        id: TEST_ASSISTANT_MESSAGE_ID,
+        role: "assistant" as const,
+        status: "complete" as const,
+        text: "",
+        toolCalls: [item, item],
+      },
+    ];
+
+    const state = chatReducer(live, { type: "toolDetailsLoaded", messages: saved });
+
+    expect(callsOf(state)[0]?.argumentsPreview).toBeNull();
   });
 });

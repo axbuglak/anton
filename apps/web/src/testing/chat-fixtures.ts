@@ -20,6 +20,8 @@ export function messageDto(overrides: Partial<MessageDto> & { readonly id: strin
     role: "user",
     status: "complete",
     text: "Hi",
+    toolCalls: [],
+    toolResult: null,
     createdAt: "2026-01-02T03:04:05.000Z",
     ...overrides,
   };

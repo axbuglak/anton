@@ -386,9 +386,9 @@ describe("api-client against the real server", { timeout: TEST_TIMEOUT_MS }, () 
       expect((await client.getConversation(conversationId)).activeRunId).toBeNull();
     });
 
-    it("returns tool-call transcripts through the strict message DTO without leaking calls or results", async () => {
-      const SECRET_ARGUMENT = "SECRET_TOOL_ARGUMENT";
-      const SECRET_RESULT = "SECRET_TOOL_RESULT";
+    it("returns tool-call transcripts through the strict message DTO as capped previews, never as chat text", async () => {
+      const SECRET_ARGUMENT = "TOOL_ARGUMENT";
+      const SECRET_RESULT = "TOOL_RESULT";
       const harness = await startHarness();
       const { client } = createClient(harness);
       const { id: conversationId } = await client.createConversation();
@@ -413,8 +413,14 @@ describe("api-client against the real server", { timeout: TEST_TIMEOUT_MS }, () 
         ["tool", ""],
         ["assistant", "It is 4."],
       ]);
-      expect(JSON.stringify(page)).not.toContain(SECRET_ARGUMENT);
-      expect(JSON.stringify(page)).not.toContain(SECRET_RESULT);
+      // Calls and results travel only in their own preview fields (ADR-0027), not as text.
+      expect(page.items[1]?.toolCalls).toEqual([
+        { id: "call_1", toolName: "math.add", argumentsPreview: `{"a":"${SECRET_ARGUMENT}"}` },
+      ]);
+      expect(page.items[2]?.toolResult).toMatchObject({
+        toolCallId: "call_1",
+        preview: SECRET_RESULT,
+      });
       expect(page.items.map((message) => message.sequence)).toEqual([1, 2, 3, 4]);
     });
 

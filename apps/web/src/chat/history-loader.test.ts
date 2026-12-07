@@ -303,3 +303,100 @@ describe("loadHistory", () => {
     expect(history.messages[0]?.id).toBe(`msg_${String(loaded - MAX_RENDERED_MESSAGES)}`);
   });
 });
+
+describe("loadHistory with tool activity", () => {
+  const HOSTILE = '<img src=x onerror="alert(1)"> **x**';
+
+  function toolTurn(): MessageDto[] {
+    return [
+      messageDto({ id: "msg_u", sequence: 1, role: "user", text: "time?" }),
+      messageDto({
+        id: "msg_a1",
+        sequence: 2,
+        role: "assistant",
+        text: "",
+        toolCalls: [
+          { id: "pc_1", toolName: "system.get_time", argumentsPreview: "{}" },
+          { id: "pc_2", toolName: null, argumentsPreview: '{"x":1}' },
+          { id: "pc_3", toolName: "system.echo", argumentsPreview: "{}" },
+        ],
+      }),
+      messageDto({
+        id: "msg_t1",
+        sequence: 3,
+        role: "tool",
+        text: "",
+        toolResult: { toolCallId: "pc_1", status: "succeeded", durationMs: 4, preview: HOSTILE },
+      }),
+      messageDto({
+        id: "msg_t2",
+        sequence: 4,
+        role: "tool",
+        text: "",
+        toolResult: { toolCallId: "pc_2", status: "rejected", durationMs: null, preview: "no" },
+      }),
+      messageDto({ id: "msg_a2", sequence: 5, role: "assistant", text: "It is noon." }),
+    ];
+  }
+
+  it("shows a tool round as activity on its assistant row and hides the tool rows", async () => {
+    const { api } = clientWithPages([{ items: toolTurn(), nextCursor: null }]);
+
+    const { messages } = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(messages.map((message) => message.key)).toEqual(["msg_u", "msg_a1", "msg_a2"]);
+    expect(messages[1]?.toolCalls).toEqual([
+      {
+        key: "pc_1",
+        toolName: "system.get_time",
+        status: "done",
+        durationMs: 4,
+        argumentsPreview: "{}",
+        resultPreview: HOSTILE,
+      },
+      expect.objectContaining({ key: "pc_2", toolName: null, status: "rejected" }),
+      // No stored result: the call never finished.
+      expect.objectContaining({ key: "pc_3", status: "failed", resultPreview: null }),
+    ]);
+  });
+
+  it("joins a result that sits on a later page than its call", async () => {
+    const rows = toolTurn();
+    const { api } = clientWithPages([
+      { items: rows.slice(0, 2), nextCursor: "1" },
+      { items: rows.slice(2), nextCursor: null },
+    ]);
+
+    const { messages } = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(messages[1]?.toolCalls?.[0]?.status).toBe("done");
+  });
+
+  it("joins a result to the nearest preceding assistant row when a call id repeats across turns", async () => {
+    const call = { id: "call_1", toolName: "system.echo", argumentsPreview: "{}" };
+    const rows = [
+      messageDto({ id: "msg_a1", sequence: 1, role: "assistant", text: "", toolCalls: [call] }),
+      messageDto({
+        id: "msg_t1",
+        sequence: 2,
+        role: "tool",
+        text: "",
+        toolResult: { toolCallId: "call_1", status: "succeeded", durationMs: 1, preview: "first" },
+      }),
+      messageDto({ id: "msg_a2", sequence: 3, role: "assistant", text: "", toolCalls: [call] }),
+      messageDto({
+        id: "msg_t2",
+        sequence: 4,
+        role: "tool",
+        text: "",
+        toolResult: { toolCallId: "call_1", status: "failed", durationMs: 2, preview: "second" },
+      }),
+    ];
+    const { api } = clientWithPages([{ items: rows, nextCursor: null }]);
+
+    const { messages } = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(messages.map((m) => m.toolCalls?.[0]?.resultPreview)).toEqual(["first", "second"]);
+    expect(messages.map((m) => m.toolCalls?.[0]?.status)).toEqual(["done", "failed"]);
+  });
+});

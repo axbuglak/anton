@@ -97,3 +97,30 @@ describe("MessageBubble", () => {
     expect(container.querySelector(".message__bubble")).toBeNull();
   });
 });
+
+describe("MessageBubble tool activity", () => {
+  it("shows the tool rows of an assistant turn even when it has no text", () => {
+    const { container } = render(
+      <MessageBubble
+        message={message({
+          text: "",
+          toolCalls: [
+            {
+              key: "call_1",
+              toolName: "system.get_time",
+              status: "done",
+              durationMs: 3,
+              argumentsPreview: "{}",
+              resultPreview: "<img src=x onerror=alert(1)> **x**",
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText("system.get_time")).toBeTruthy();
+    expect(container.querySelector(".message__bubble")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.queryByTestId("markdown")).toBeNull();
+  });
+});

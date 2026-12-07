@@ -7,6 +7,7 @@ import {
   type Message,
   type MessageStatus,
   type Run,
+  type ToolExecution,
   type StoredMessage,
 } from "@anton/domain";
 import {
@@ -18,6 +19,7 @@ import {
 } from "@anton/shared";
 import { describe, expect, it } from "vitest";
 import { toConversationDto, toMessageDto, toRunDto } from "./dto-mappers.js";
+import type { ToolPreviewContext } from "./dto-mappers.js";
 
 const SECRET_MARKER = "SECRET-MARKER-9f3a";
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
@@ -43,8 +45,17 @@ function stored(message: Message, status: MessageStatus = "complete"): StoredMes
 }
 
 // Parsing with the strict schema makes any leaked extra field a test failure.
+const REDACTED_KEY = "sk-abcdefghijklmnopqrstuvwxyz0123";
+
+function previewContext(execution: ToolExecution | null = null): ToolPreviewContext {
+  return {
+    redact: (text) => text.replaceAll(REDACTED_KEY, "[REDACTED]"),
+    findExecution: () => execution,
+  };
+}
+
 function mapMessage(message: Message, status?: MessageStatus) {
-  return messageDtoSchema.parse(toMessageDto(stored(message, status)));
+  return messageDtoSchema.parse(toMessageDto(stored(message, status), previewContext()));
 }
 
 describe("toConversationDto", () => {
@@ -81,27 +92,78 @@ describe("toMessageDto", () => {
       role: "user",
       status: "complete",
       text: "hello",
+      toolCalls: [],
+      toolResult: null,
       createdAt: CREATED_AT,
     });
   });
 
-  it("maps an assistant message and hides its tool calls", () => {
+  it("describes the tool calls of an assistant message with redacted, capped arguments", () => {
     const message = assistantMessage("answer", [
-      { id: "call_1", name: "obsidian.search", arguments: { query: SECRET_MARKER } },
+      { id: "call_1", name: "system.get_time", arguments: { note: REDACTED_KEY } },
+      { id: "call_2", name: "Not A Tool ID <b>", arguments: { text: "x".repeat(5000) } },
     ]);
     const dto = mapMessage(message);
-    expect(dto.role).toBe("assistant");
     expect(dto.text).toBe("answer");
-    expect(JSON.stringify(dto)).not.toContain("obsidian.search");
-    expect(JSON.stringify(dto)).not.toContain(SECRET_MARKER);
+    expect(dto.toolCalls[0]).toEqual({
+      id: "call_1",
+      toolName: "system.get_time",
+      argumentsPreview: '{"note":"[REDACTED]"}',
+    });
+    expect(dto.toolCalls[1]?.toolName).toBeNull();
+    expect(dto.toolCalls[1]?.argumentsPreview).toHaveLength(2000);
+    expect(JSON.stringify(dto)).not.toContain(REDACTED_KEY);
   });
 
-  it("gives system and tool messages no text", () => {
+  it("does not cut a surrogate pair at the preview cap", () => {
+    const emoji = String.fromCodePoint(0x1f600);
+    const dto = mapMessage(
+      assistantMessage("", [
+        { id: "c", name: "system.echo", arguments: { t: "a".repeat(1980) + emoji.repeat(20) } },
+      ]),
+    );
+    const preview = dto.toolCalls[0]?.argumentsPreview ?? "";
+    expect(preview.length).toBeLessThanOrEqual(2000);
+    expect(preview.endsWith("… [cut]")).toBe(true);
+    expect(preview.replace("… [cut]", "")).not.toMatch(/[\ud800-\udbff]$/);
+  });
+
+  it("keeps system text internal and shows a tool message as a redacted, framed-data preview", () => {
     const system = mapMessage(systemMessage(`prompt ${SECRET_MARKER}`));
-    const tool = mapMessage(toolResultMessage("call_1", `result ${SECRET_MARKER}`));
     expect(system).toMatchObject({ role: "system", text: "" });
-    expect(tool).toMatchObject({ role: "tool", text: "" });
-    expect(JSON.stringify([system, tool])).not.toContain(SECRET_MARKER);
+    expect(JSON.stringify(system)).not.toContain(SECRET_MARKER);
+
+    const framed = `<anton:tool-result tool="x" status="ok">\nlabel\n<data>\n{"k":"${REDACTED_KEY}"}\n</data>\n</anton:tool-result>`;
+    const execution = {
+      startedAt: "2026-01-01T00:00:00.000Z",
+      completedAt: "2026-01-01T00:00:00.250Z",
+    } as ToolExecution;
+    const result = messageDtoSchema.parse(
+      toMessageDto(
+        {
+          ...stored(toolResultMessage("call_1", framed)),
+          providerMetadata: { toolExecutionId: "tex_1", callOrdinal: 1, outcome: "succeeded" },
+        },
+        previewContext(execution),
+      ),
+    );
+    expect(result.text).toBe("");
+    expect(result.toolResult).toEqual({
+      toolCallId: "call_1",
+      status: "succeeded",
+      durationMs: 250,
+      preview: '{"k":"[REDACTED]"}',
+    });
+  });
+
+  it("falls back to failed with no duration when a tool row has no usable metadata", () => {
+    const dto = mapMessage(toolResultMessage("call_1", "plain"));
+    expect(dto.toolResult).toEqual({
+      toolCallId: "call_1",
+      status: "failed",
+      durationMs: null,
+      preview: "plain",
+    });
   });
 
   it("concatenates text parts and omits image parts", () => {
@@ -149,7 +211,7 @@ describe("toMessageDto", () => {
       ...stored(assistantMessage("ok")),
       providerMetadata: { providerId: SECRET_MARKER, nested: { token: SECRET_MARKER } },
     };
-    const serialized = JSON.stringify(toMessageDto(hostile));
+    const serialized = JSON.stringify(toMessageDto(hostile, previewContext()));
     expect(serialized).not.toContain(SECRET_MARKER);
     expect(serialized).not.toContain("providerMetadata");
     expect(serialized).not.toContain("usage");
@@ -157,7 +219,7 @@ describe("toMessageDto", () => {
 
   it("maps a message without provider metadata", () => {
     const noMetadata: StoredMessage = { ...stored(userMessage("hi")), providerMetadata: null };
-    expect(messageDtoSchema.parse(toMessageDto(noMetadata)).text).toBe("hi");
+    expect(messageDtoSchema.parse(toMessageDto(noMetadata, previewContext())).text).toBe("hi");
   });
 });
 

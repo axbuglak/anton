@@ -1,6 +1,7 @@
 import { memo, type ReactElement } from "react";
 import type { ChatMessage } from "./chat-types.js";
 import { Markdown } from "./markdown/Markdown.js";
+import { ToolActivity } from "./ToolActivity.js";
 
 export interface MessageBubbleProps {
   readonly message: ChatMessage;
@@ -42,6 +43,7 @@ function MessageBubbleView({ message }: MessageBubbleProps): ReactElement {
       aria-busy={message.status === "streaming" ? true : undefined}
     >
       <span className="visually-hidden">{ROLE_LABEL[message.role]}</span>
+      {message.toolCalls !== undefined && <ToolActivity calls={message.toolCalls} />}
       {hasBody(message) && (
         <div className="message__bubble">
           <Body message={message} />

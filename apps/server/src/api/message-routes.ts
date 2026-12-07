@@ -27,8 +27,12 @@ export function registerMessageRoutes(app: FastifyInstance, deps: ChatApiDeps): 
       ...(query.limit === undefined ? {} : { limit: query.limit }),
       ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     });
+    const preview = {
+      redact: deps.redactor,
+      findExecution: (executionId: string) => deps.repositories.toolExecutions.get(executionId),
+    };
     const body: Page<MessageDto> = {
-      items: page.items.map(toMessageDto),
+      items: page.items.map((stored) => toMessageDto(stored, preview)),
       nextCursor: page.nextCursor,
     };
     return reply.status(HTTP_OK).send(body);

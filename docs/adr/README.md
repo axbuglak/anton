@@ -32,3 +32,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0024](0024-context-builder.md)                                      | Context builder, system prompt and request redaction    | Accepted | 2026-12-03 |
 | [0025](0025-tool-discovery.md)                                       | Deterministic tool discovery                            | Accepted | 2026-12-04 |
 | [0026](0026-first-native-tools.md)                                   | First native tools and the tool contract helper         | Accepted | 2026-12-07 |
+| [0027](0027-tool-activity-ui.md)                                     | Tool activity in the UI                                 | Accepted | 2026-12-07 |

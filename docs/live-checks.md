@@ -293,6 +293,13 @@ Assumptions made by P3-07 ([ADR-0026](adr/0026-first-native-tools.md)). The prod
 | "What time is it" with Sonnet  | Start `pnpm dev` with the gateway configured and ask "what time is it" in the web chat. | The model calls `system.get_time`, the answer states the time from the result, the run is `completed`. Record the arguments it sends (does it pass a timezone?). |          |      |
 | Plain chat with a tool offered | Ask something unrelated ("say hello").                                                  | The gateway accepts the request with a `tools` key, and the model answers without calling the tool.                                                              |          |      |
 
+Assumptions made by P3-08 ([ADR-0027](adr/0027-tool-activity-ui.md)). Tool activity is tested in jsdom and against the server with the fake provider only.
+
+| Check                         | How                                                                                                    | Expected                                                                                                                                        | Observed | Date |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- |
+| Activity row with a real tool | Ask "what time is it" in the web chat against the real gateway, watch the row, then reload the page.   | A `system.get_time` row goes Running to Done with a duration, the arguments and result preview show as plain text, and the row survives reload. |          |      |
+| Previews hold no secret       | Open the arguments and result of a real tool row and compare with the gateway key and `.env` literals. | No key or literal appears. Record any secret shape the redactor missed and add it to `ANTON_REDACTION_LITERALS` or the patterns.                |          |      |
+
 Plus the two basic requests of section 1 (`pnpm provider:ask` with and without `--stream`), which are the first real Sonnet request of the Phase 1 gate. Record their outcome here as well:
 
 | Check                 | Command                                                | Expected                                                      | Observed | Date |

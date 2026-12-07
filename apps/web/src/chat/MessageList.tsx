@@ -14,7 +14,19 @@ export interface MessageListProps {
 
 function contentVersionOf(messages: readonly ChatMessage[], historyState: HistoryState): string {
   const last = messages.at(-1);
-  return [historyState, messages.length, last?.status ?? "", last?.text.length ?? 0].join(":");
+  const toolState = last?.toolCalls?.map((call) => call.status).join(",") ?? "";
+  return [
+    historyState,
+    messages.length,
+    last?.status ?? "",
+    last?.text.length ?? 0,
+    toolState,
+  ].join(":");
+}
+
+/** The generic "model is running" signal. It shows no reasoning: only that work is going on. */
+function isAnswerStreaming(last: ChatMessage | undefined): boolean {
+  return last?.role === "assistant" && last.status === "streaming" && last.text !== "";
 }
 
 function Placeholder({ children }: { readonly children: string }): ReactElement {
@@ -98,6 +110,12 @@ export function MessageList({
           {messages.map((message) => (
             <MessageBubble key={message.key} message={message} />
           ))}
+          {busy && !isAnswerStreaming(last) && (
+            <p className="message-list__working">
+              <span className="message-list__working-dot" aria-hidden="true" />
+              Working…
+            </p>
+          )}
         </div>
       </div>
       {!isNearBottom && messages.length > 0 && (

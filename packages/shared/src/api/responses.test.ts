@@ -33,6 +33,8 @@ const message = {
   role: "user",
   status: "complete",
   text: "hi",
+  toolCalls: [],
+  toolResult: null,
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
@@ -70,6 +72,27 @@ describe("messageDtoSchema", () => {
     expect(messageDtoSchema.safeParse({ ...message, role: "admin" }).success).toBe(false);
     expect(messageDtoSchema.safeParse({ ...message, status: "done" }).success).toBe(false);
     expect(messageDtoSchema.safeParse({ ...message, providerMetadata: {} }).success).toBe(false);
+  });
+
+  it("bounds the tool previews and keeps unknown keys out", () => {
+    const call = { id: "call_1", toolName: "system.get_time", argumentsPreview: "{}" };
+    const result = { toolCallId: "call_1", status: "succeeded", durationMs: 3, preview: "x" };
+    expect(messageDtoSchema.safeParse({ ...message, toolCalls: [call] }).success).toBe(true);
+    expect(messageDtoSchema.safeParse({ ...message, toolResult: result }).success).toBe(true);
+    const tooLong = "x".repeat(2001);
+    expect(
+      messageDtoSchema.safeParse({
+        ...message,
+        toolCalls: [{ ...call, argumentsPreview: tooLong }],
+      }).success,
+    ).toBe(false);
+    expect(
+      messageDtoSchema.safeParse({ ...message, toolResult: { ...result, preview: tooLong } })
+        .success,
+    ).toBe(false);
+    expect(
+      messageDtoSchema.safeParse({ ...message, toolCalls: [{ ...call, raw: "x" }] }).success,
+    ).toBe(false);
   });
 
   it("requires a positive integer sequence", () => {

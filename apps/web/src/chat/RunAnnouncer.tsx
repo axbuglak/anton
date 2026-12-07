@@ -3,7 +3,11 @@ import type { RunStatus } from "./chat-types.js";
 
 export interface RunAnnouncerProps {
   readonly status: RunStatus;
+  /** Failed or rejected tool calls of the current run. Only a rise is announced. */
+  readonly failedToolCalls?: number;
 }
+
+const TOOL_FAILED_TEXT = "A tool call failed";
 
 function announcementFor(status: RunStatus): string {
   switch (status) {
@@ -27,13 +31,17 @@ function announcementFor(status: RunStatus): string {
  * Screen-reader announcements for status changes. Never announces the streaming text itself.
  * No `role="status"`: the connection indicator owns that role and tests find it by role.
  */
-export function RunAnnouncer({ status }: RunAnnouncerProps): ReactElement {
-  const [seen, setSeen] = useState({ status, text: "" });
+export function RunAnnouncer({ status, failedToolCalls = 0 }: RunAnnouncerProps): ReactElement {
+  const [seen, setSeen] = useState({ status, failedToolCalls, text: "" });
 
   // Derived during render, keyed on the status only: sending -> streaming yields the same text, so
   // the live region does not change and nothing is announced twice. Deltas never reach this text.
   if (seen.status !== status) {
-    setSeen({ status, text: announcementFor(status) });
+    setSeen({ status, failedToolCalls, text: announcementFor(status) });
+  } else if (seen.failedToolCalls !== failedToolCalls) {
+    // Only a failure is spoken: a tool that starts or succeeds is visible, not announced.
+    const text = failedToolCalls > seen.failedToolCalls ? TOOL_FAILED_TEXT : seen.text;
+    setSeen({ status, failedToolCalls, text });
   }
 
   return (

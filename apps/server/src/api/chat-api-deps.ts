@@ -1,3 +1,4 @@
+import type { Redactor } from "@anton/agent-runtime";
 import type { ChatRepositories, EventBus } from "@anton/domain";
 import type { ChatService } from "../application/index.js";
 import type { IntervalScheduler } from "../sse/interval-scheduler.js";
@@ -9,6 +10,8 @@ export interface ChatApiDeps {
   readonly chat: ChatService | undefined;
   readonly repositories: ChatRepositories;
   readonly bus: EventBus;
+  /** Masks secrets in tool previews before they leave the server (ADR-0027). */
+  readonly redactor: Redactor;
   readonly sse: {
     readonly registry: SseConnectionRegistry;
     readonly scheduleInterval: IntervalScheduler;
