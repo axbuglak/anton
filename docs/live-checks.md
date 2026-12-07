@@ -286,6 +286,13 @@ Assumptions made by P3-06 ([ADR-0025](adr/0025-tool-discovery.md)). Tool discove
 | Cap value against real schema size    | With the real tools, compare `estimatedInputTokens` of the `Context built.` log line at cap 12 and at the all-fit size.                                   | Record the token cost per offered tool and set the default of `ANTON_TOOLS_MAX_OFFERED` from it.                                                                                  |          |      |
 | Repeated searches and the round limit | Ask for a task the model cannot match, so it calls `search_tools` repeatedly.                                                                             | Each call counts as a tool round and execution. The run stops at the limit with the fixed notice. Record how many calls a real model makes.                                       |          |      |
 
+Assumptions made by P3-07 ([ADR-0026](adr/0026-first-native-tools.md)). The production registry now holds `system.get_time`, so every real request carries a `tools` key. Tested with the fake provider only.
+
+| Check                          | How                                                                                     | Expected                                                                                                                                                         | Observed | Date |
+| ------------------------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- |
+| "What time is it" with Sonnet  | Start `pnpm dev` with the gateway configured and ask "what time is it" in the web chat. | The model calls `system.get_time`, the answer states the time from the result, the run is `completed`. Record the arguments it sends (does it pass a timezone?). |          |      |
+| Plain chat with a tool offered | Ask something unrelated ("say hello").                                                  | The gateway accepts the request with a `tools` key, and the model answers without calling the tool.                                                              |          |      |
+
 Plus the two basic requests of section 1 (`pnpm provider:ask` with and without `--stream`), which are the first real Sonnet request of the Phase 1 gate. Record their outcome here as well:
 
 | Check                 | Command                                                | Expected                                                      | Observed | Date |

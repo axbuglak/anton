@@ -20,12 +20,13 @@ Memory and Obsidian tools (P4), web search (P4-10).
 - Risk is `low` for all of them, with no side effects.
 
 ## Tasks
-- [ ] Implement the tools and register them in the composition root.
-- [ ] Contract test helper and tests for each tool.
-- [ ] Write the authoring guide.
+- [x] Implement the tools and register them in the composition root.
+- [x] Contract test helper and tests for each tool.
+- [x] Write the authoring guide.
+- [ ] Manual chat test against the real gateway (pending, `docs/live-checks.md`).
 
 ## Acceptance criteria
-- Asking "what time is it" in chat triggers `system.get_time` and the model answers from the result (verified with the fake provider and live).
+- Asking "what time is it" in chat triggers `system.get_time` and the model answers from the result (verified with the fake provider; the live check is pending).
 - The contract helper is reusable by later tool PRDs.
 
 ## Verification

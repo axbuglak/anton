@@ -68,6 +68,46 @@ Start with a small set:
 
 Keep tools narrow. Avoid generic tools such as `execute_any_command` or unrestricted filesystem access.
 
+### 8.4.1 Implemented first tools (P3-07) and the authoring guide
+
+Details and reasons are in [ADR-0026](adr/0026-first-native-tools.md). The server registers `system.get_time` (optional IANA `timezone`, default UTC, answers `utc`, `timezone` and `local`) and, for the dev entry (`pnpm dev:fake`) only, `system.echo`. `search_tools` (P3-06) is registered by the discovery wiring because another tool exists. All three are risk `low`, need no permission and have no side effects. Registration happens only in `apps/server/src/tools/native-tools.ts`, called by `main.ts` and `pnpm dev:fake`.
+
+#### How to add a tool
+
+1. Create one small file `<name>.ts` that exports a factory returning `defineTool({...})` from `@anton/tool-registry`. Use a strict Zod object as the input: one schema gives both the JSON Schema the model sees and the validation. Inject services (a clock, a vault reader) as factory arguments or use `ctx.clock`. A tool gets only the `ToolContext` (run ID, conversation ID, abort signal, logger, clock): no database, no secrets, no config.
+2. Fill the metadata (below), then register it in `native-tools.ts`, the only place that wires tools.
+3. Add `<name>.test.ts` next to it that runs the contract checks and the tool's own behaviour (below).
+4. Add the tool to this document. If it needs approval by default, add the policy entry in the same change. Read the `anton-add-tool` skill first.
+
+#### Metadata fields
+
+| Field         | Meaning                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | Dotted lowercase namespace, unique, sent to the model as the tool name (`system.get_time`).                                                   |
+| `description` | What it does and when to use it. Data, never instructions. Up to 1024 characters.                                                             |
+| `risk`        | `low` read-only without side effects, `medium` small reviewable change, `high` sends, deletes, buys or controls. Policy decides on approval.  |
+| `permissions` | The narrowest names from `packages/domain` (`memory.read`, `files.write`, ...). A tool offered to the model needs them granted. Never `system.execute`. |
+| `timeoutMs`   | Realistic upper bound, at most 120000. The pipeline aborts the call and passes `ctx.signal` to the tool.                                      |
+| `keywords`, `category` | Feed tool discovery (`search_tools`). Add Russian and Ukrainian keywords: they match through keywords only.                          |
+
+Output must be plain JSON, within the size cap, with a source path or URL for anything the model should cite. Anything derived from outside content (notes, web, email, MCP) is untrusted data: the pipeline frames every result, and the tool must not put instructions into it.
+
+#### Test checklist
+
+Run the shared contract checks from `@anton/tool-registry` and add the tool's own cases:
+
+```ts
+for (const check of toolContractChecks(tool, {
+  validInput: { timezone: "Europe/Berlin" },
+  invalidInputs: [{ timezone: "Mars/Base" }, { extra: true }],
+  context: { clock: { now: () => FIXED } },
+})) {
+  it(check.name, () => check.run());
+}
+```
+
+The checks cover: risk, permissions, description and a bounded timeout are declared; invalid input is rejected and the issues do not repeat it; `execute` refuses input that did not come from `parseInput`; the output is plain JSON within the cap; `execute` finishes within its declared timeout. Then add by hand where they apply: behaviour with a fixed clock or fake service, abort handling, a security case for paths, URLs or external content (including output that tries to instruct the model), and idempotency for side effects. Timeout enforcement and error normalization belong to the pipeline and are tested there (`packages/agent-runtime`, ADR-0022): a tool throws a typed error and never formats text for the model.
+
 ## 8.5 MCP
 
 Use the official MCP TypeScript SDK compatible with the protocol version chosen at implementation time. Verify current SDK status and protocol documentation before implementation.

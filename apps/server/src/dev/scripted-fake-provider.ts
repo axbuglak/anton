@@ -10,7 +10,7 @@ import type {
   ModelStreamEvent,
 } from "@anton/model-providers";
 
-import { DEV_ECHO_TOOL_ID } from "./dev-echo-tool.js";
+import { SYSTEM_ECHO_TOOL_ID } from "../tools/system-echo.js";
 
 // DEV ONLY. Lives under src/dev, which the production build excludes (tsconfig.build.json).
 
@@ -45,7 +45,7 @@ export function buildDevScript(chunkDelayMs: number = CHUNK_DELAY_MS): FakeScrip
   return steps;
 }
 
-/** The model asks for one `dev.echo` call and ends the turn with `tool_calls`. */
+/** The model asks for one `system.echo` call and ends the turn with `tool_calls`. */
 export function buildToolCallScript(toolCall: ToolCall): FakeScript {
   return [
     { type: "delay", ms: TOOL_CALL_DELAY_MS },
@@ -72,7 +72,7 @@ function lastUserText(messages: readonly Message[]): string {
 }
 
 function offersEchoTool(request: ModelRequest): boolean {
-  return request.tools?.some((tool) => tool.name === DEV_ECHO_TOOL_ID) === true;
+  return request.tools?.some((tool) => tool.name === SYSTEM_ECHO_TOOL_ID) === true;
 }
 
 /**
@@ -98,13 +98,17 @@ function selectScript(
   if (looping) {
     return buildToolCallScript({
       id: nextCallId(),
-      name: DEV_ECHO_TOOL_ID,
+      name: SYSTEM_ECHO_TOOL_ID,
       arguments: { text: LOOP_ECHO_TEXT },
     });
   }
   if (userText.startsWith(ECHO_COMMAND)) {
     const text = userText.slice(ECHO_COMMAND.length);
-    return buildToolCallScript({ id: nextCallId(), name: DEV_ECHO_TOOL_ID, arguments: { text } });
+    return buildToolCallScript({
+      id: nextCallId(),
+      name: SYSTEM_ECHO_TOOL_ID,
+      arguments: { text },
+    });
   }
   return defaultScript;
 }

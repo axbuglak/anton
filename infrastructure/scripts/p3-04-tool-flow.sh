@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # P3-04 manual check: the agent loop with a tool, using curl only. Needs the dev-only server
-# (`pnpm dev:fake`), because only it registers the harmless `dev.echo` tool and a scripted model
+# (`pnpm dev:fake`), because only it registers the harmless `system.echo` tool and a scripted model
 # that calls it. Production registers no tools.
 #
 #   BASE_URL=http://127.0.0.1:3000 infrastructure/scripts/p3-04-tool-flow.sh
@@ -9,7 +9,7 @@
 # No secrets are involved. curl sends no Origin header, so the Host/Origin guard lets it in.
 # jq is optional and only used to shorten the output.
 #
-# Scripted model: "/echo <text>" asks for one dev.echo call and then answers; "/loop" asks for
+# Scripted model: "/echo <text>" asks for one system.echo call and then answers; "/loop" asks for
 # another call in every round, so the run stops at a limit (set ANTON_AGENT_MAX_TOOL_ROUNDS low
 # for a quick demo).
 set -euo pipefail
@@ -101,7 +101,7 @@ step "create a conversation"
 call POST /api/v1/conversations 201 -H "$JSON" -d '{"title":"Tool flow"}'
 CONVERSATION_ID="$(json_string id)"
 
-step "/echo hello: the model calls dev.echo, then answers"
+step "/echo hello: the model calls system.echo, then answers"
 send_and_stream "$CONVERSATION_ID" "/echo hello"
 for event in run.started tool.requested tool.started tool.completed run.completed; do
   grep -q "^event: $event\$" "$STREAM_FILE" || fail "no $event event"

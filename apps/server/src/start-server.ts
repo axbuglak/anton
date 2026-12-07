@@ -33,8 +33,8 @@ export interface StartServerOptions {
    */
   readonly modelId?: string | null;
   /**
-   * The tools the model may use. Production passes an empty registry (main.ts) until the first
-   * real tools register (P3-07). Only tests and the dev entry inject tools. Omit it for no tools.
+   * The tools the model may use, built by `createNativeToolRegistry` in the entry points.
+   * Omit it for no tools (tests).
    */
   readonly toolRegistry?: ToolRegistry;
 }

@@ -28,7 +28,7 @@ ADR-0022. Unit and integration tested only (scripted tools, real SQLite in the i
 
 ## Wiring in P3-04 (ADR-0023)
 - The loop (decisions/bounded-agent-loop) is the caller. It builds a ToolCallScope per call (runId, conversationId, signal, offeredToolIds from the turn, grantedPermissions, resultBudget, callOrdinal counted per run from 1 and never reused), creates one ResultBudget per run, runs calls one at a time and stores the framed result as a tool message (metadata toolExecutionId, callOrdinal, outcome). A ToolPipelineError or any port fault becomes a failed run with the code internal.
-- createChatServices now composes the executor (createToolExecutor with the default low-risk-only gate, the real scheduler, the toolExecutions repository) when a catalog is passed; ANTON_TOOL_MAX_RESULT_CHARS and ANTON_RUN_RESULT_BUDGET_CHARS configure the caps. The production registry is empty until P3-07; pnpm dev:fake registers the dev-only dev.echo tool. Granted permissions stay an empty set until P5.
+- createChatServices now composes the executor (createToolExecutor with the default low-risk-only gate, the real scheduler, the toolExecutions repository) when a catalog is passed; ANTON_TOOL_MAX_RESULT_CHARS and ANTON_RUN_RESULT_BUDGET_CHARS configure the caps. The production registry is empty until P3-07; pnpm dev:fake registers the dev-only system.echo tool. Granted permissions stay an empty set until P5.
 
 ## Known residual risks
 - An abandoned tool keeps running, and its late side effects are invisible to the model and the record.

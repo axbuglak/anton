@@ -176,7 +176,7 @@ Events, logs and audit rows carry IDs, counts, enums and durations only. The loo
 
 ### Wiring and dev tooling
 
-`createChatService` takes the catalog, executor, limits, granted permissions and result budget. `main.ts` passes an empty production registry, so a production run sends no `tools` and makes one model call. The first real tools register in P3-07. The permission set is empty (default deny, P5 replaces it). `pnpm dev:fake` registers the harmless `dev.echo` tool (`apps/server/src/dev/dev-echo-tool.ts`, excluded from the production build) and the scripted fake model reacts to `/echo <text>` (one tool call, then an answer) and `/loop` (a call in every round, to show a limit stop). `infrastructure/scripts/p3-04-tool-flow.sh` runs the flow with curl.
+`createChatService` takes the catalog, executor, limits, granted permissions and result budget. `main.ts` passes an empty production registry, so a production run sends no `tools` and makes one model call. The first real tools register in P3-07. The permission set is empty (default deny, P5 replaces it). `pnpm dev:fake` registers the harmless `dev.echo` tool (superseded by [ADR-0026](0026-first-native-tools.md): it is now `system.echo` in `apps/server/src/tools/system-echo.ts`, registered only by the dev entry; `main.ts` now registers `system.get_time`, excluded from the production build) and the scripted fake model reacts to `/echo <text>` (one tool call, then an answer) and `/loop` (a call in every round, to show a limit stop). `infrastructure/scripts/p3-04-tool-flow.sh` runs the flow with curl.
 
 `run-outcome.ts` was removed: the outcome type now lives in the loop (`LoopOutcome`).
 

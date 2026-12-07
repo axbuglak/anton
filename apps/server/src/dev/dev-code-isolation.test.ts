@@ -7,14 +7,12 @@ import { describe, expect, it } from "vitest";
 
 const SOURCE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TEST_FILE = /\.test\.ts$|\.test-support\.ts$|-test-harness\.ts$/;
-// The dev tool is named too, so it cannot be registered in production by copy and paste.
 const FORBIDDEN_IMPORTS = [
   /from\s+["'][^"']*\/dev\//,
   // A dynamic `import("./dev/x.js")` and a side-effect `import "./dev/x.js"` skip the `from` form.
   /\bimport\s*\(\s*["'][^"']*\/dev\//,
   /\bimport\s+["'][^"']*\/dev\//,
   /\bFakeProvider\b/,
-  /\bdev\.echo\b|createDevEchoTool|DEV_ECHO/,
 ];
 
 function listSourceFiles(directory: string): string[] {
@@ -42,6 +40,21 @@ describe("dev-only code isolation", () => {
       .map((path) => relative(SOURCE_ROOT, path));
 
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("dev-only tools isolation", () => {
+  it("is imported only by native-tools.ts, dev files and tests", () => {
+    const importers = listSourceFiles(SOURCE_ROOT)
+      .filter((path) => path.endsWith(".ts") && !TEST_FILE.test(path))
+      .filter((path) => !relative(SOURCE_ROOT, path).startsWith("dev/"))
+      .filter((path) =>
+        /\bsystem-echo\b|createSystemEchoTool|SYSTEM_ECHO/.test(readFileSync(path, "utf8")),
+      )
+      .map((path) => relative(SOURCE_ROOT, path))
+      .filter((path) => path !== "tools/system-echo.ts");
+
+    expect(importers).toEqual(["tools/native-tools.ts"]);
   });
 });
 

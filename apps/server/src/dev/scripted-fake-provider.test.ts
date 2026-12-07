@@ -1,7 +1,7 @@
 import { assistantMessage, toolResultMessage, userMessage } from "@anton/domain";
 import type { ModelRequest, ModelStreamEvent } from "@anton/model-providers";
 import { describe, expect, it } from "vitest";
-import { DEV_ECHO_TOOL_ID } from "./dev-echo-tool.js";
+import { SYSTEM_ECHO_TOOL_ID } from "../tools/system-echo.js";
 import {
   AFTER_TOOL_ANSWER,
   buildDevScript,
@@ -52,7 +52,7 @@ describe("createScriptedFakeProvider", () => {
 
 describe("createScriptedFakeProvider tool scripts", () => {
   const ECHO_TOOL = {
-    name: DEV_ECHO_TOOL_ID,
+    name: SYSTEM_ECHO_TOOL_ID,
     description: "Returns the text.",
     inputSchema: { type: "object" },
   };
@@ -63,7 +63,7 @@ describe("createScriptedFakeProvider tool scripts", () => {
 
   const provider = createScriptedFakeProvider(FAST_SCRIPT);
 
-  it("asks for one dev.echo call after /echo", async () => {
+  it("asks for one system.echo call after /echo", async () => {
     const events = await collect(provider.stream(withTools(userMessage("/echo hello there"))));
 
     expect(events.filter((event) => event.type === "tool-call-complete")).toEqual([
@@ -71,7 +71,7 @@ describe("createScriptedFakeProvider tool scripts", () => {
         type: "tool-call-complete",
         toolCall: {
           id: expect.stringMatching(/^dev_call_/) as string,
-          name: DEV_ECHO_TOOL_ID,
+          name: SYSTEM_ECHO_TOOL_ID,
           arguments: { text: "hello there" },
         },
       },
@@ -80,7 +80,7 @@ describe("createScriptedFakeProvider tool scripts", () => {
   });
 
   it("answers with fixed text after a tool result and quotes nothing from it", async () => {
-    const call = { id: "dev_call_9", name: DEV_ECHO_TOOL_ID, arguments: { text: "secret" } };
+    const call = { id: "dev_call_9", name: SYSTEM_ECHO_TOOL_ID, arguments: { text: "secret" } };
     const events = await collect(
       provider.stream(
         withTools(
@@ -96,8 +96,8 @@ describe("createScriptedFakeProvider tool scripts", () => {
     expect(events.at(-1)).toEqual({ type: "done", finishReason: "stop" });
   });
 
-  it("asks for another dev.echo call in every round of /loop, with a fresh call id", async () => {
-    const call = { id: "dev_call_1", name: DEV_ECHO_TOOL_ID, arguments: { text: "loop" } };
+  it("asks for another system.echo call in every round of /loop, with a fresh call id", async () => {
+    const call = { id: "dev_call_1", name: SYSTEM_ECHO_TOOL_ID, arguments: { text: "loop" } };
     const first = await collect(provider.stream(withTools(userMessage("/loop"))));
     const second = await collect(
       provider.stream(

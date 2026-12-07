@@ -13,7 +13,7 @@ import type { ModelProvider } from "@anton/model-providers";
 import { createToolRegistry, defineTool } from "@anton/tool-registry";
 import { z } from "zod";
 import type { ToolRegistry } from "@anton/tool-registry";
-import { createDevEchoTool } from "./dev/dev-echo-tool.js";
+import { createSystemEchoTool } from "./tools/system-echo.js";
 import { textScript } from "./application/chat-test-harness.js";
 import { loadConfig } from "./config/load-config.js";
 import { modelIdOf } from "./providers/create-model-provider.js";
@@ -222,18 +222,18 @@ describe("startServer", () => {
   it("offers a registered tool to the model", async () => {
     const provider = new FakeProvider().enqueue(textScript("ok"));
     const toolRegistry = createToolRegistry();
-    toolRegistry.register(createDevEchoTool());
+    toolRegistry.register(createSystemEchoTool());
     const { baseUrl } = await start({ withModel: true, provider, toolRegistry });
 
     await sendAndWait(baseUrl, "hello");
 
-    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["dev.echo"]);
+    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["system.echo"]);
   });
 
   it("caps the offered tools at ANTON_TOOLS_MAX_OFFERED and offers search_tools when some are hidden", async () => {
     const provider = new FakeProvider().enqueue(textScript("ok"));
     const toolRegistry = createToolRegistry();
-    toolRegistry.register(createDevEchoTool());
+    toolRegistry.register(createSystemEchoTool());
     for (const id of ["dev.second", "dev.third"]) {
       toolRegistry.register(
         defineTool({
@@ -282,13 +282,13 @@ describe("startServer", () => {
       .enqueue([
         {
           type: "tool-call-complete",
-          toolCall: { id: "call_1", name: "dev.echo", arguments: { text: "hello" } },
+          toolCall: { id: "call_1", name: "system.echo", arguments: { text: "hello" } },
         },
         { type: "done", finishReason: "tool_calls" },
       ])
       .enqueue(textScript("done"));
     const toolRegistry = createToolRegistry();
-    toolRegistry.register(createDevEchoTool());
+    toolRegistry.register(createSystemEchoTool());
     const { baseUrl } = await start({
       withModel: true,
       provider,

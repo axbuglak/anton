@@ -108,7 +108,7 @@ Implemented in P3-03 ([ADR-0022](adr/0022-tool-execution-pipeline.md)), in `pack
 - Step 7 is the final guard (`steps/final-guard.ts`): a re-hash of the parsed input against the step 2 hash (a mismatch is a `rejected` row, reason `invalid_arguments`), abort check (a `cancelled` row), a late re-check of the live enabled flag (a `rejected` row, reason `disabled`), then the intent row, with no `await` between the re-check and `execute`. The idempotency key is `${runId}:${callOrdinal}`, and `callOrdinal` must be a positive safe integer; a second call with the same key gets `duplicate_call` and never runs.
 - Steps 8 to 11 are execution with a timeout and abort (`execute-with-limits.ts`), result normalization and framing as untrusted data (`frame-tool-result.ts`), persistence of status, hash and sizes, and a fixed safe text for the model (`rejection-texts.ts`).
 - A call refused by steps 1 to 5 or by the final guard is recorded as `rejected` and returned to the model as an error tool result. The pipeline throws `ToolPipelineError` only when a row cannot be stored, the key is too long or the call ordinal is not a positive safe integer, before any tool runs.
-- Wired since P3-04: the server composes the executor and the loop calls it once per requested tool call (section 6.2). The production registry is empty until P3-07, so no tool exists in a production run. The dev server (`pnpm dev:fake`) registers `dev.echo`.
+- Wired since P3-04: the server composes the executor and the loop calls it once per requested tool call (section 6.2). Since P3-07 the production registry holds `system.get_time` (and `search_tools` through the discovery wiring). `system.echo` is registered by the dev entry only (`pnpm dev:fake`).
 
 ## 6.6 Tool discovery
 
@@ -132,7 +132,7 @@ Initially use deterministic keyword/category search. Do not add a second LLM rou
 - Otherwise the cap is filled in this order: essential tools (a config list at the composition root, empty now), `search_tools`, tools found by `search_tools` in this run (most recent first, at most 8), then keyword matches of the user text. The final list is sorted by id.
 - `search_tools` (risk low) returns up to 5 matching tools with short descriptions (fewer when the offered-tool cap leaves fewer free slots). They are offered from the next round. Its state lives in a per-run in-memory store that the loop clears when the run ends.
 - Matching uses the registry `search` with German and English normalization (stopwords, ae/oe/ue, suffix trimming). Russian and Ukrainian match through tool keywords only.
-- `search_tools` is registered only when another tool exists, so an empty registry still sends no `tools` key.
+- `search_tools` is registered only when another tool exists, so an empty registry still sends no `tools` key. Since P3-07 the production registry is never empty, and the all-fit rule hides `search_tools` until more tools exist than the cap.
 
 Not implemented: embedding search, an LLM router, per-run permissions for `search_tools` (P5).
 

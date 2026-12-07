@@ -1,6 +1,5 @@
 // Entry point: reads the config, creates the real provider and starts the server.
 import { DatabaseError } from "@anton/database";
-import { createToolRegistry } from "@anton/tool-registry";
 import { SystemPromptError, loadSystemPrompt } from "./application/index.js";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
@@ -9,6 +8,7 @@ import { createLogger } from "./logging/create-logger.js";
 import { createModelProvider, modelIdOf } from "./providers/create-model-provider.js";
 import { createProviderCallLogger } from "./providers/log-provider-call.js";
 import { loggerOptionsFor, startServer } from "./start-server.js";
+import { createNativeToolRegistry } from "./tools/native-tools.js";
 
 const EXIT_CODE_INVALID_CONFIG = 1;
 const EXIT_CODE_STARTUP_FAILURE = 1;
@@ -37,8 +37,7 @@ async function main(): Promise<void> {
     logger,
     systemPrompt,
     modelId: modelIdOf(config.gateway),
-    // Empty on purpose: the first real tools register here in P3-07. No tool, no `tools` sent.
-    toolRegistry: createToolRegistry(),
+    toolRegistry: createNativeToolRegistry(config.environment),
   });
   installShutdownHandlers({
     server,
