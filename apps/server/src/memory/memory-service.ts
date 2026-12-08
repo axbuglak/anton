@@ -1,21 +1,107 @@
-import type { IndexSummary, Indexer, RunOptions, SearchHit, SearchService } from "@anton/memory";
+import type { Clock, NoteIndexStats } from "@anton/domain";
+import { MemoryIndexError } from "@anton/memory";
+import type {
+  IndexSummary,
+  Indexer,
+  MemoryStatusErrorCode,
+  RunOptions,
+  ScanReason,
+  SearchHit,
+  SearchService,
+  VaultWatcher,
+  WatcherState,
+} from "@anton/memory";
 
 export type ReindexResult =
   | { readonly outcome: "completed"; readonly summary: IndexSummary }
   | { readonly outcome: "already_running" };
 
-/** What the HTTP routes see. Absent entirely when no vault is configured. */
-export interface MemoryService {
-  /** Single-flight: a call while a run is going does not start a second one. */
-  reindex(options?: RunOptions): Promise<ReindexResult>;
-  search(query: string, limit?: number): readonly SearchHit[];
+export type RunTrigger = ScanReason | "manual";
+
+export interface LastRunStatus {
+  /** UTC ISO. */
+  readonly finishedAt: string;
+  readonly trigger: RunTrigger;
+  /** Counts of a completed run, or the fixed code that stopped it. */
+  readonly result:
+    { readonly summary: IndexSummary } | { readonly errorCode: MemoryStatusErrorCode };
 }
 
-export function assembleMemoryService(deps: {
+export interface RecentError {
+  readonly code: MemoryStatusErrorCode;
+  readonly at: string;
+}
+
+/** Codes, counts and times only: never a path or note text. */
+export interface MemoryStatus {
+  readonly watcher: WatcherState;
+  readonly stats: NoteIndexStats;
+  readonly lastRun: LastRunStatus | null;
+  readonly recentErrors: readonly RecentError[];
+}
+
+/** What the HTTP routes see. Absent entirely when no vault is configured. */
+export interface MemoryService {
+  /** Single-flight: a call while a manual run is going does not start a second one. */
+  reindex(options?: RunOptions): Promise<ReindexResult>;
+  search(query: string, limit?: number): readonly SearchHit[];
+  status(): MemoryStatus;
+  /** Starts the catch-up scan and, when enabled, the watcher. Never rejects. Call once, after the server is wired. */
+  start(): Promise<void>;
+  /** Stops the watcher and waits for work in flight. Safe to call twice. */
+  close(): Promise<void>;
+}
+
+export const MAX_RECENT_ERRORS = 5;
+
+export interface MemoryServiceDeps {
   readonly indexer: Indexer;
   readonly search: SearchService;
-}): MemoryService {
+  readonly clock: Clock;
+  readonly stats: () => NoteIndexStats;
+  /** Absent when the watcher is disabled. */
+  readonly createWatcher?:
+    | ((callbacks: {
+        scan: (reason: ScanReason, signal: AbortSignal) => Promise<void>;
+        indexNote: (path: string, options: { readonly keepIfGone: boolean }) => Promise<unknown>;
+        onError: (code: MemoryStatusErrorCode) => void;
+      }) => VaultWatcher)
+    | undefined;
+}
+
+function errorCodeOf(error: unknown): MemoryStatusErrorCode {
+  return error instanceof MemoryIndexError ? error.code : "scan_failed";
+}
+
+export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
   let running = false;
+  let started = false;
+  let closed = false;
+  const stopScans = new AbortController();
+  let lastRun: LastRunStatus | null = null;
+  let recentErrors: RecentError[] = [];
+  let watcher: VaultWatcher | undefined;
+  let startupScan: Promise<void> | undefined;
+
+  const nowIso = (): string => deps.clock.now().toISOString();
+
+  function recordError(code: MemoryStatusErrorCode): void {
+    recentErrors = [{ code, at: nowIso() }, ...recentErrors].slice(0, MAX_RECENT_ERRORS);
+  }
+
+  async function run(trigger: RunTrigger, options?: RunOptions): Promise<IndexSummary> {
+    try {
+      const summary = await deps.indexer.rebuildAll(options);
+      lastRun = { finishedAt: nowIso(), trigger, result: { summary } };
+      return summary;
+    } catch (error) {
+      const code = errorCodeOf(error);
+      lastRun = { finishedAt: nowIso(), trigger, result: { errorCode: code } };
+      recordError(code);
+      throw error;
+    }
+  }
+
   return {
     async reindex(options) {
       if (running) {
@@ -23,11 +109,50 @@ export function assembleMemoryService(deps: {
       }
       running = true;
       try {
-        return { outcome: "completed", summary: await deps.indexer.rebuildAll(options) };
+        return { outcome: "completed", summary: await run("manual", options) };
       } finally {
         running = false;
       }
     },
+
     search: (query, limit) => deps.search.search(query, limit),
+
+    status: () => ({
+      watcher: watcher?.state() ?? "disabled",
+      stats: deps.stats(),
+      lastRun,
+      recentErrors,
+    }),
+
+    async start() {
+      // After close() a start would open handles nobody closes.
+      if (started || closed) return;
+      started = true;
+      const scan = async (reason: ScanReason, signal?: AbortSignal): Promise<void> => {
+        // Already recorded by `run`; the watcher only needs to know it failed.
+        await run(reason, { signal: signal ?? stopScans.signal }).then(
+          () => undefined,
+          () => undefined,
+        );
+      };
+      if (deps.createWatcher === undefined) {
+        // No watcher, but changes made while Anton was off are still picked up once.
+        startupScan = scan("startup");
+        return;
+      }
+      watcher = deps.createWatcher({
+        scan,
+        indexNote: (path, options) => deps.indexer.indexNote(path, options),
+        onError: recordError,
+      });
+      await watcher.start();
+    },
+
+    async close() {
+      closed = true;
+      stopScans.abort();
+      await watcher?.close();
+      await startupScan;
+    },
   };
 }

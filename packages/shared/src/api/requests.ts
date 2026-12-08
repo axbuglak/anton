@@ -62,6 +62,7 @@ export const memorySearchQuerySchema = z.strictObject({
 export const memoryReindexQuerySchema = z.strictObject({
   force: z.enum(["true", "false"]).optional(),
 });
+export const memoryStatusQuerySchema = z.strictObject({});
 export type MemoryReindexQuery = z.infer<typeof memoryReindexQuerySchema>;
 
 export type MemorySearchQuery = z.infer<typeof memorySearchQuerySchema>;

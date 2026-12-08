@@ -13,6 +13,7 @@ import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createMemoryService } from "./memory/index.js";
+import type { MemoryService } from "./memory/index.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
 import { createPinoLogger } from "./logging/create-logger.js";
@@ -110,6 +111,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   );
 
   let services: ChatServices | undefined;
+  let memoryService: MemoryService | undefined;
   try {
     // Reconciles interrupted runs here, before the server listens.
     services = createChatServices({
@@ -132,7 +134,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
           }),
     });
     // After the migrations, so the index tables exist. Undefined without a usable vault.
-    const memoryService = await createMemoryService({
+    memoryService = await createMemoryService({
       obsidian: config.obsidian,
       database,
       clock: createSystemClock(),
@@ -155,19 +157,47 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         sse: createSseServices({ logger }),
       },
     });
-    const server = createShutdownCloser(createServicesCloser(app, services), database);
+    const chatServices = services;
+    const watchedMemory = memoryService;
+    // The watcher stops before the chat services and the database, and one failing step never
+    // skips the next.
+    const server = createShutdownCloser(
+      createServicesCloser(app, {
+        shutdown: () => runAll([() => watchedMemory?.close(), () => chatServices.shutdown()]),
+      }),
+      database,
+    );
 
     await app.listen({ host: config.server.host, port: config.server.port });
+    // Catch-up scan and watcher. Never rejects, and a failure only degrades the status.
+    await memoryService?.start();
     return server;
   } catch (error) {
-    // Start-up failed after the database opened: release it so the SQLite file is not left locked.
-    try {
-      await services?.shutdown();
-    } finally {
-      if (database.isOpen) {
-        database.close();
-      }
-    }
+    // Start-up failed after the database opened: release everything, each step on its own.
+    await runAll([
+      () => memoryService?.close(),
+      () => services?.shutdown(),
+      () => {
+        if (database.isOpen) database.close();
+      },
+    ]).catch(() => undefined);
     throw error;
   }
+}
+
+/** Runs every step even when one throws or rejects, then rethrows the first failure. */
+export async function runAll(steps: readonly (() => unknown)[]): Promise<void> {
+  let failure: unknown;
+  let failed = false;
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        failure = error;
+      }
+    }
+  }
+  if (failed) throw failure;
 }

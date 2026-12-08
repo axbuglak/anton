@@ -4,6 +4,7 @@ import {
   healthResponseSchema,
   memoryReindexResponseSchema,
   memorySearchResponseSchema,
+  memoryStatusResponseSchema,
   messageDtoSchema,
   pageSchema,
   sendMessageResponseSchema,
@@ -15,6 +16,7 @@ import {
   healthPath,
   memoryReindexPath,
   memorySearchPath,
+  memoryStatusPath,
   messagesPath,
   runCancelPath,
   runEventsPath,
@@ -172,6 +174,14 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "POST",
         path: memoryReindexPath(),
         schema: memoryReindexResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getMemoryStatus: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: memoryStatusPath(),
+        schema: memoryStatusResponseSchema,
         signal: callOptions?.signal,
       })),
 

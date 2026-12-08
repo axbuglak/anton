@@ -1,8 +1,15 @@
-import { createLocalVaultFs, VaultError } from "@anton/integration-obsidian";
+import { createFsChangeSource, createLocalVaultFs, VaultError } from "@anton/integration-obsidian";
 import type { Clock, NoteIndexStore } from "@anton/domain";
 import { createSqliteNoteIndexStore } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
-import { MemoryIndexError, createIndexer, createSearchService } from "@anton/memory";
+import {
+  MemoryIndexError,
+  createIndexer,
+  createSearchService,
+  createVaultWatcher,
+  serializeIndexer,
+} from "@anton/memory";
+import type { VaultChangeSource } from "@anton/memory";
 import type { ObsidianConfig } from "../config/app-config.js";
 import type { Logger } from "../logging/logger.js";
 import { createNoteAnalyzer } from "./create-note-analyzer.js";
@@ -14,7 +21,26 @@ export interface MemoryServiceDeps {
   readonly database: SqliteDatabase;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Timing overrides for tests. */
+  readonly watchTimings?: WatchTimings;
 }
+
+type WatchTimings = Partial<
+  Pick<
+    Parameters<typeof createVaultWatcher>[0],
+    | "quietMs"
+    | "maxDelayMs"
+    | "cooldownMs"
+    | "maxPending"
+    | "minScanIntervalMs"
+    | "safetyScanMs"
+    | "healthyMs"
+    | "backoffInitialMs"
+    | "backoffMaxMs"
+    | "closeWaitMs"
+    | "verifyMs"
+  >
+>;
 
 /**
  * Wires the vault, the parser and the index. Returns undefined when no vault is configured or the
@@ -39,11 +65,14 @@ export async function createMemoryService(
     return undefined;
   }
   const store: NoteIndexStore = createSqliteNoteIndexStore(deps.database, { clock: deps.clock });
-  const indexer = createIndexer({
-    source: createNoteSource(vault, vaultPath),
-    analyzer: createNoteAnalyzer(),
-    store,
-  });
+  // One queue for every index write (manual reindex, startup scan, watcher), see ADR-0031.
+  const indexer = serializeIndexer(
+    createIndexer({
+      source: createNoteSource(vault, vaultPath),
+      analyzer: createNoteAnalyzer(),
+      store,
+    }),
+  );
   // Rows indexed before a folder was excluded (or a note deleted while the server was off) must
   // not stay searchable until the next manual reindex. Listing only, no note is read. It refuses
   // to purge on an empty or partly unreadable vault, so a failure here only leaves rows in place.
@@ -55,5 +84,27 @@ export async function createMemoryService(
       "startup purge of removed notes skipped",
     );
   }
-  return assembleMemoryService({ indexer, search: createSearchService(store) });
+  const source: VaultChangeSource = createFsChangeSource({
+    rootPath: vaultPath,
+    excludedFolders,
+  });
+  return assembleMemoryService({
+    indexer,
+    search: createSearchService(store),
+    clock: deps.clock,
+    stats: () => store.stats(),
+    createWatcher: deps.obsidian.watch
+      ? (callbacks) =>
+          createVaultWatcher({
+            source,
+            ...callbacks,
+            onError: (code) => {
+              // Fixed code only: an error message could carry a path.
+              deps.logger.warn({ errorCode: code }, "vault watcher problem");
+              callbacks.onError(code);
+            },
+            ...deps.watchTimings,
+          })
+      : undefined,
+  });
 }

@@ -453,3 +453,59 @@ describe("data-loss safety", () => {
     await expect(indexer.purgeRemoved()).rejects.toMatchObject({ code: "vault_empty_refused" });
   });
 });
+
+describe("shrink guard and gone notes", () => {
+  function many(vault: FakeVault, count: number): void {
+    for (let i = 0; i < count; i += 1)
+      vault.set(`n${String(i)}.md`, `# N${String(i)}\n\nword${String(i)}`);
+  }
+
+  it("skips the deletion pass when more than half of 20 or more notes vanish, unless forced", async () => {
+    const { vault, indexer, fixture } = setup();
+    many(vault, 30);
+    await indexer.rebuildAll();
+    for (let i = 0; i < 20; i += 1) vault.delete(`n${String(i)}.md`);
+
+    const guarded = await indexer.rebuildAll();
+    expect(guarded.skippedDeletion).toBe(true);
+    expect(guarded.removed).toBe(0);
+    expect(fixture.store.list()).toHaveLength(30);
+
+    const forced = await indexer.rebuildAll({ force: true });
+    expect(forced.removed).toBe(20);
+    expect(fixture.store.list()).toHaveLength(10);
+  });
+
+  it("still removes a small or minor deletion", async () => {
+    const { vault, indexer, fixture } = setup();
+    many(vault, 30);
+    await indexer.rebuildAll();
+    for (let i = 0; i < 5; i += 1) vault.delete(`n${String(i)}.md`);
+
+    expect((await indexer.rebuildAll()).removed).toBe(5);
+    expect(fixture.store.list()).toHaveLength(25);
+  });
+
+  it("keepIfGone leaves the row and reports missing; without it the row is removed", async () => {
+    const { vault, indexer, fixture } = setup();
+    vault.set("a.md", "# A\n\nalpha");
+    await indexer.indexNote("a.md");
+    vault.delete("a.md");
+
+    expect(await indexer.indexNote("a.md", { keepIfGone: true })).toBe("missing");
+    expect(fixture.store.get("a.md")).not.toBeNull();
+    expect(await indexer.indexNote("a.md")).toBe("removed");
+    expect(fixture.store.get("a.md")).toBeNull();
+  });
+
+  it("stops between notes when aborted and skips deletion", async () => {
+    const { vault, indexer } = setup();
+    many(vault, 5);
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await indexer.rebuildAll({ signal: controller.signal });
+
+    expect(result).toMatchObject({ indexed: 0, skippedDeletion: true });
+  });
+});

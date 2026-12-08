@@ -27,6 +27,7 @@ export function createFakeApiClient(
     cancelRun: unexpected("cancelRun"),
     searchMemory: unexpected("searchMemory"),
     reindexMemory: unexpected("reindexMemory"),
+    getMemoryStatus: unexpected("getMemoryStatus"),
     streamRunEvents: unexpected("streamRunEvents"),
     ...overrides,
   };

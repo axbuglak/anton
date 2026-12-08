@@ -196,3 +196,14 @@ describe("recordFailure with keepChunks", () => {
     expect(store.get("n.md")).toMatchObject({ status: "failed" });
   });
 });
+
+describe("stats", () => {
+  it("counts indexed notes, failed notes and chunks", () => {
+    expect(store.stats()).toEqual({ indexedNotes: 0, failedNotes: 0, chunks: 0 });
+    write("a.md", [chunk("chk_1", "alpha"), chunk("chk_2", "beta", 10)]);
+    write("b.md", [chunk("chk_3", "gamma")]);
+    store.recordFailure({ path: "c.md", mtime: T0, errorCode: "too_large" });
+
+    expect(store.stats()).toEqual({ indexedNotes: 2, failedNotes: 1, chunks: 3 });
+  });
+});

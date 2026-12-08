@@ -254,3 +254,48 @@ export const memoryReindexResponseSchema = z.discriminatedUnion("outcome", [
   z.strictObject({ outcome: z.literal("already_running") }),
 ]);
 export type MemoryReindexResponse = z.infer<typeof memoryReindexResponseSchema>;
+
+// Shared cannot import `memory`, so the list is repeated here and pinned by a test in apps/server.
+export const MEMORY_STATUS_ERROR_CODES = [
+  "vault_unavailable",
+  "too_many_notes",
+  "too_deep",
+  "listing_failed",
+  "vault_empty_refused",
+  "watch_failed",
+  "watch_limit",
+  "scan_failed",
+  "index_failed",
+] as const;
+export const memoryStatusErrorCodeSchema = z.enum(MEMORY_STATUS_ERROR_CODES);
+export type MemoryStatusErrorCodeDto = z.infer<typeof memoryStatusErrorCodeSchema>;
+
+const statusTimeSchema = z.string().min(1).max(40);
+
+/**
+ * Counts, times and fixed codes only: never a path, a title or note text (ADR-0031).
+ * `watcher` is `disabled` (switched off, or no vault events yet), `running`, or `degraded` (the
+ * watch failed and is being retried; the periodic scan keeps the index close to the vault).
+ */
+export const memoryStatusResponseSchema = z.strictObject({
+  watcher: z.enum(["disabled", "running", "degraded"]),
+  notes: z.strictObject({ indexed: countSchema, failed: countSchema }),
+  chunks: countSchema,
+  lastRun: z
+    .strictObject({
+      finishedAt: statusTimeSchema,
+      trigger: z.enum(["startup", "watcher", "manual"]),
+      outcome: z.enum(["completed", "failed"]),
+      indexed: countSchema.optional(),
+      unchanged: countSchema.optional(),
+      removed: countSchema.optional(),
+      failed: countSchema.optional(),
+      skippedDeletion: z.boolean().optional(),
+      errorCode: memoryStatusErrorCodeSchema.optional(),
+    })
+    .nullable(),
+  recentErrors: z.array(
+    z.strictObject({ code: memoryStatusErrorCodeSchema, at: statusTimeSchema }),
+  ),
+});
+export type MemoryStatusResponse = z.infer<typeof memoryStatusResponseSchema>;

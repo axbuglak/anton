@@ -41,7 +41,7 @@ async function serve(vaultPath: string | undefined, excluded: string[] = []) {
   migrateDatabase(database);
   const lines: string[] = [];
   const service = await createMemoryService({
-    obsidian: { vaultPath, excludedFolders: excluded },
+    obsidian: { vaultPath, excludedFolders: excluded, watch: false },
     database,
     clock: { now: () => new Date() },
     logger: createLogger({ level: "silent", secretValues: [] }),
@@ -149,6 +149,8 @@ describe("memory routes with a generated vault", () => {
         },
       },
       search: { search: () => [] },
+      clock: { now: () => new Date() },
+      stats: () => ({ indexedNotes: 0, failedNotes: 0, chunks: 0 }),
     });
 
     const first = service.reindex();
@@ -195,7 +197,7 @@ describe("memory routes with a generated vault", () => {
     const hit = await first.app.inject({ url: "/api/v1/memory/search?q=diary" });
     expect(memorySearchResponseSchema.parse(hit.json()).hits).toHaveLength(1);
     const second = await createMemoryService({
-      obsidian: { vaultPath: root, excludedFolders: ["Private"] },
+      obsidian: { vaultPath: root, excludedFolders: ["Private"], watch: false },
       database: first.database,
       clock: { now: () => new Date() },
       logger: createLogger({ level: "silent", secretValues: [] }),

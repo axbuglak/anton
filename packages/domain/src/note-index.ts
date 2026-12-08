@@ -74,6 +74,13 @@ export interface ChunkSearchHit {
   readonly score: number;
 }
 
+/** Counts only: what the status endpoint shows (ADR-0031). */
+export interface NoteIndexStats {
+  readonly indexedNotes: number;
+  readonly failedNotes: number;
+  readonly chunks: number;
+}
+
 /**
  * The derived note index (a cache of the vault). Synchronous like the other repositories.
  * Every write is one transaction per note.
@@ -81,6 +88,7 @@ export interface ChunkSearchHit {
 export interface NoteIndexStore {
   get(path: string): NoteIndexRecord | null;
   list(): readonly NoteIndexRecord[];
+  stats(): NoteIndexStats;
   /** Replaces the note row and all its chunks as a set. */
   replaceNote(write: NoteIndexWrite): void;
   /** Records the failure. Drops the note's chunks unless `keepChunks` applies. */

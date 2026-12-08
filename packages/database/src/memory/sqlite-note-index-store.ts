@@ -65,6 +65,8 @@ export function createSqliteNoteIndexStore(
 
   const selectNote = db.prepare(`SELECT ${NOTE_COLUMNS} FROM notes WHERE path = ?`);
   const selectAll = db.prepare(`SELECT ${NOTE_COLUMNS} FROM notes ORDER BY path`);
+  const countNotes = db.prepare("SELECT status, count(*) AS n FROM notes GROUP BY status");
+  const countChunks = db.prepare("SELECT count(*) AS n FROM note_chunks");
   const deleteChunks = db.prepare("DELETE FROM note_chunks WHERE note_path = ?");
   const upsertNote = db.prepare(
     `INSERT INTO notes (path, content_hash, title, mtime, status, error_code, indexed_at, index_version)
@@ -103,6 +105,19 @@ export function createSqliteNoteIndexStore(
 
     list() {
       return selectAll.all().map(mapNoteRow);
+    },
+
+    stats() {
+      const counts = new Map<string, number>();
+      for (const row of countNotes.all()) {
+        counts.set(readColumn(row, "status", z.string()), readColumn(row, "n", z.number()));
+      }
+      const chunkRow = countChunks.get();
+      return {
+        indexedNotes: counts.get("indexed") ?? 0,
+        failedNotes: counts.get("failed") ?? 0,
+        chunks: chunkRow === undefined ? 0 : readColumn(chunkRow, "n", z.number()),
+      };
     },
 
     replaceNote(write) {

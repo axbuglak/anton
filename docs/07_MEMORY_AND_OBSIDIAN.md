@@ -133,3 +133,4 @@ When answering from personal knowledge:
 
 ---
 
+Implemented by P4-04 ([ADR-0031](adr/0031-vault-watcher-and-status.md)): a `node:fs.watch` recursive watcher (no dependency) behind a `VaultChangeSource` port, filtered by the same vault policy as the vault walk, with per-note debounce (750 ms quiet, 10 s maximum delay), a bounded queue that falls back to a full scan, a startup catch-up scan (hash-based, with the ADR-0030 refusals), capped exponential backoff and a `degraded` status when the watch fails (also the inotify-limit case), and one queue serializing the watcher, the scan and manual reindex. `OBSIDIAN_WATCH=false` turns the watcher off; manual reindex and the scan at start still work. Event shapes observed on macOS and what stays unverified (real Obsidian, iCloud, Dropbox, Linux) are in the ADR.

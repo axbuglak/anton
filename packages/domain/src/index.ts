@@ -152,6 +152,7 @@ export type {
   NoteIndexFailure,
   NoteIndexRecord,
   NoteIndexStatus,
+  NoteIndexStats,
   NoteIndexStore,
   NoteIndexStoreDeps,
   NoteIndexWrite,

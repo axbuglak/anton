@@ -247,6 +247,24 @@ describe("routes", () => {
     expect(lastCall(calls).init.method).toBe("GET");
   });
 
+  it("getMemoryStatus sends GET and validates the body", async () => {
+    const status = {
+      watcher: "running",
+      notes: { indexed: 2, failed: 0 },
+      chunks: 5,
+      lastRun: null,
+      recentErrors: [{ code: "watch_failed", at: "2026-12-08T10:00:00.000Z" }],
+    };
+    const { fetch, calls } = stubFetch(() => jsonResponse(status));
+
+    expect(await createApiClient({ fetch }).getMemoryStatus()).toEqual(status);
+    expect(lastCall(calls).url).toBe("/api/v1/memory/status");
+    expect(lastCall(calls).init.method).toBe("GET");
+
+    const bad = stubFetch(() => jsonResponse({ ...status, watcher: "weird" }));
+    await expect(createApiClient({ fetch: bad.fetch }).getMemoryStatus()).rejects.toBeDefined();
+  });
+
   it("reindexMemory sends POST and parses both outcomes", async () => {
     const counts = {
       outcome: "completed",

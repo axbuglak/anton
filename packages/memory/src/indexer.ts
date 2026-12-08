@@ -23,7 +23,12 @@ export const DEFAULT_MAX_NOTES_PER_RUN = 50_000;
  */
 export const INDEX_VERSION = 1;
 
-export type IndexNoteOutcome = "indexed" | "unchanged" | "removed" | "failed";
+/** `missing` only with `keepIfGone`: the note could not be read as gone and its row was left alone. */
+export type IndexNoteOutcome = "indexed" | "unchanged" | "removed" | "failed" | "missing";
+
+/** A run that would remove more than this share of the indexed notes (and at least the minimum) skips its deletion pass. */
+export const SHRINK_GUARD_RATIO = 0.5;
+export const SHRINK_GUARD_MIN_NOTES = 20;
 
 /** Counts only: never a path, a title or note text. */
 export interface IndexSummary {
@@ -41,6 +46,14 @@ export interface RunOptions {
    * the index. For a deliberately emptied vault or after a manual change of the index.
    */
   readonly force?: boolean;
+  /**
+   * For `indexNote`: a note that cannot be read as not found or not readable is NOT removed, the
+   * outcome is `missing`. A watcher uses it so an atomic save (temp file, rename) that is caught
+   * halfway does not delete the row; it verifies again later.
+   */
+  readonly keepIfGone?: boolean;
+  /** Stops `rebuildAll` between notes (shutdown). The deletion pass is skipped then. */
+  readonly signal?: AbortSignal;
 }
 
 export interface Indexer {
@@ -51,7 +64,8 @@ export interface Indexer {
    * the store itself fails for it. Throws `MemoryIndexError` only before anything is changed: a
    * failed listing, and an empty listing while the index has notes (unless `force`), so an
    * unmounted vault never empties the index. If a directory could not be read the deletion pass is
-   * skipped (`skippedDeletion`).
+   * skipped (`skippedDeletion`). So is a deletion pass that would remove more than half of the
+   * index (at least 20 notes) unless `force`: a half-mounted vault must not purge.
    */
   rebuildAll(options?: RunOptions): Promise<IndexSummary>;
   /** Removes index rows of notes the vault no longer lists (deleted, moved, newly excluded). Same safety rules. */
@@ -121,7 +135,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     try {
       note = await source.read(path);
     } catch (error) {
-      return recordReadError(path, error);
+      return recordReadError(path, error, options.keepIfGone === true);
     }
 
     let analyzed;
@@ -175,9 +189,10 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     });
   }
 
-  function recordReadError(path: string, error: unknown): IndexNoteOutcome {
+  function recordReadError(path: string, error: unknown, keepIfGone: boolean): IndexNoteOutcome {
     try {
       if (error instanceof NoteSourceError && GONE_CODES.has(error.code)) {
+        if (keepIfGone) return "missing";
         store.removeNote(path);
         return "removed";
       }
@@ -207,15 +222,28 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     return result;
   }
 
-  function deletionPass(listing: NoteListResult): { removed: number; skippedDeletion: boolean } {
+  function deletionPass(
+    listing: NoteListResult,
+    options: RunOptions,
+  ): { removed: number; skippedDeletion: boolean } {
     if (listing.incomplete) {
       return { removed: 0, skippedDeletion: true };
     }
     const present = new Set(listing.notes.map((note) => note.path));
+    const records = store.list();
+    const gone = records.filter((record) => !present.has(record.path));
+    // A vault that is half mounted or half synced lists fewer notes without any error.
+    if (
+      options.force !== true &&
+      gone.length >= SHRINK_GUARD_MIN_NOTES &&
+      gone.length > records.length * SHRINK_GUARD_RATIO
+    ) {
+      return { removed: 0, skippedDeletion: true };
+    }
     let removed = 0;
-    for (const record of store.list()) {
+    for (const record of gone) {
       try {
-        if (!present.has(record.path) && store.removeNote(record.path)) removed += 1;
+        if (store.removeNote(record.path)) removed += 1;
       } catch {
         // One undeletable row must not stop the others.
       }
@@ -230,10 +258,14 @@ export function createIndexer(deps: IndexerDeps): Indexer {
       const listing = await listNotes(options);
       const counts = { indexed: 0, unchanged: 0, removed: 0, failed: 0 };
       for (const note of listing.notes) {
-        counts[await indexNote(note.path, options)] += 1;
+        if (options.signal?.aborted === true) {
+          return { ...counts, skippedDeletion: true };
+        }
+        const outcome = await indexNote(note.path, options);
+        counts[outcome === "missing" ? "failed" : outcome] += 1;
         await yieldControl();
       }
-      const purge = deletionPass(listing);
+      const purge = deletionPass(listing, options);
       return {
         ...counts,
         removed: counts.removed + purge.removed,
@@ -242,7 +274,7 @@ export function createIndexer(deps: IndexerDeps): Indexer {
     },
 
     async purgeRemoved(options = {}) {
-      return deletionPass(await listNotes(options));
+      return deletionPass(await listNotes(options), options);
     },
   };
 }

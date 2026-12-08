@@ -52,6 +52,10 @@ export function memoryReindexPath(): string {
   return `${API_PREFIX}/memory/reindex`;
 }
 
+export function memoryStatusPath(): string {
+  return `${API_PREFIX}/memory/status`;
+}
+
 export function memorySearchPath(query: string, limit?: number): string {
   const params = new URLSearchParams({ q: query });
   if (limit !== undefined) {

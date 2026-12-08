@@ -6,6 +6,7 @@ import type {
   HealthResponse,
   MemoryReindexResponse,
   MemorySearchResponse,
+  MemoryStatusResponse,
   MessageDto,
   Page,
   SendMessageResponse,
@@ -85,5 +86,7 @@ export interface ApiClient {
   /** Hits hold untrusted note text: show it as plain text only. */
   searchMemory(query: string, options?: MemorySearchOptions): Promise<MemorySearchResponse>;
   reindexMemory(options?: CallOptions): Promise<MemoryReindexResponse>;
+  /** Counts, times and fixed codes only. */
+  getMemoryStatus(options?: CallOptions): Promise<MemoryStatusResponse>;
   streamRunEvents(runId: string, options?: StreamOptions): AsyncGenerator<AntonEvent, void, void>;
 }

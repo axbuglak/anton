@@ -149,6 +149,14 @@ const vaultPath = z
   .refine((value) => !value.includes("\0"), { error: "must be a valid directory path" })
   .refine((value) => isAbsolute(value), { error: "must be an absolute path" });
 
+// No other variable is a switch yet. Blank counts as unset (see withoutBlankValues). The message
+// is fixed: a rejected value is never echoed.
+const switchValue = z
+  .string()
+  .transform((value) => value.trim().toLowerCase())
+  .pipe(z.enum(["true", "1", "false", "0"], { error: "must be true or false" }))
+  .transform((value) => value === "true" || value === "1");
+
 // Each entry goes through the same parser as every runtime path, so what is accepted here cannot
 // later fail or mean something else. The messages are fixed: folder names can be private.
 const excludedFolders = z
@@ -245,6 +253,8 @@ const envObjectSchema = z.object({
   // Unset disables the Obsidian integration. Nothing else depends on it.
   OBSIDIAN_VAULT_PATH: vaultPath.optional(),
   OBSIDIAN_EXCLUDE: excludedFolders.optional(),
+  // Default on: it only does anything when a vault is configured.
+  OBSIDIAN_WATCH: switchValue.default(true),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -307,6 +317,7 @@ function buildObsidianConfig(values: EnvValues): ObsidianConfig {
   return {
     vaultPath: values.OBSIDIAN_VAULT_PATH,
     excludedFolders: Object.freeze(values.OBSIDIAN_EXCLUDE ?? []),
+    watch: values.OBSIDIAN_WATCH,
   };
 }
 

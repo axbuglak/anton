@@ -46,3 +46,10 @@ export type {
   ParseWarningCode,
   ParsedNote,
 } from "./parse/index.js";
+export { createFsChangeSource } from "./fs-change-source.js";
+export type {
+  FsChangeSourceOptions,
+  FsVaultChangeSource,
+  VaultChangeEvents,
+  VaultWatchErrorCode,
+} from "./fs-change-source.js";

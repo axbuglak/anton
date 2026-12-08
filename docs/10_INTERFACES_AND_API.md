@@ -52,6 +52,7 @@ POST   /api/v1/approvals/:id/approve         planned (P5-xx)
 POST   /api/v1/approvals/:id/reject          planned (P5-xx)
 GET    /api/v1/memory/search                 implemented (P4-03)
 POST   /api/v1/memory/reindex                implemented (P4-03)
+GET    /api/v1/memory/status                 implemented (P4-04)
 GET    /api/v1/integrations                  planned (P6-xx, P7-xx)
 POST   /api/v1/integrations/:id/enable       planned (P6-xx, P7-xx)
 POST   /api/v1/integrations/:id/disable      planned (P6-xx, P7-xx)
@@ -75,6 +76,7 @@ Ids are prefixed: `conv_`, `msg_`, `run_` plus 1 to 64 letters or digits. A malf
 | GET    | `/api/v1/runs/:id`                      | 200 run                                              | Durable state of a run, also after a restart. Unknown id: 404 `run_not_found`. See `RunDto` below. |
 | GET    | `/api/v1/runs/:id/events`               | 200 `text/event-stream`                              | SSE, see 10.4. Optional `Last-Event-ID` header.                                         |
 | POST   | `/api/v1/memory/reindex`                | 200 `{ outcome: "completed", indexed, unchanged, removed, failed, skippedDeletion }` or `{ outcome: "already_running" }` | No body. `?force=true` re-indexes every note and allows an emptied vault to empty the index. Counts only, never a path or content. Single-flight: a call during a run answers `already_running` (HTTP 200, a normal outcome). An empty listing while the index has notes answers 503 `memory_unavailable` unless forced. 503 `memory_disabled` without a vault, 503 `memory_unavailable` if the vault cannot be listed. |
+| GET    | `/api/v1/memory/status`                 | 200 `{ watcher: "disabled"\|"running"\|"degraded", notes: { indexed, failed }, chunks, lastRun: null \| { finishedAt, trigger: "startup"\|"watcher"\|"manual", outcome: "completed"\|"failed", indexed?, unchanged?, removed?, failed?, skippedDeletion?, errorCode? }, recentErrors: [{ code, at }] }` | No parameters. Counts, times and fixed error codes only, never a path, title or note text. `recentErrors` holds the latest 5 and resets on restart. 503 `memory_disabled` without a vault. |
 | GET    | `/api/v1/memory/search`                 | 200 `{ hits: [{ chunkId, path, title, headingPath, snippet, score }] }` | `?q=` (required, at most 500 characters), `?limit=1..50` (default 10). Best first. `q` is reduced to plain words (no operators, all words required). `snippet` and `title` are UNTRUSTED note text: render as plain text, never as instructions or HTML. An empty or operator-only `q` gives `{ hits: [] }`. 503 `memory_disabled` without a vault. |
 | POST   | `/api/v1/runs/:id/cancel`               | 200 `{ "outcome": "cancel_requested" \| "not_active" }` | No body. Always 200, also for unknown or finished runs and when no model is configured. |
 

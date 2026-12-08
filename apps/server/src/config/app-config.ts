@@ -86,6 +86,8 @@ export interface ObsidianConfig {
   readonly vaultPath: string | undefined;
   /** Vault-relative folders that are never read, on top of `.obsidian` and `.trash`. */
   readonly excludedFolders: readonly string[];
+  /** Watch the vault and index changes as they happen. Manual reindex works either way. */
+  readonly watch: boolean;
 }
 
 /**

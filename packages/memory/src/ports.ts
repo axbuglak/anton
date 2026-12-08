@@ -76,3 +76,32 @@ export interface AnalyzedNote {
 export interface NoteAnalyzer {
   analyze(path: string, text: string): AnalyzedNote;
 }
+
+// --- Change notification (P4-04, ADR-0031) ---------------------------------------------------
+
+export const WATCH_ERROR_CODES = ["watch_failed", "watch_limit"] as const;
+export type WatchErrorCode = (typeof WATCH_ERROR_CODES)[number];
+
+/**
+ * What a change source reports to the watcher. Paths are vault-relative, NFC, `/` separated.
+ * Function-typed properties on purpose (method syntax is compared bivariantly); `apps/server`
+ * asserts that the adapter's copy of this type is identical.
+ */
+export interface VaultChangeListener {
+  /** A readable note file may have been created, changed, renamed or removed. */
+  readonly onNoteChanged: (path: string) => void;
+  /** Events were lost or a folder moved: only a full scan is reliable. */
+  readonly onRescanNeeded: () => void;
+  /** The underlying watch died. The source has released or will release its handles. */
+  readonly onFailure: (code: WatchErrorCode) => void;
+}
+
+/**
+ * Where change events come from. The real implementation (`integrations/obsidian`) applies the
+ * vault policy and drops temp and sync files, so the watcher never re-implements exclusions.
+ * `start` rejects with an error whose `code` is a `WatchErrorCode`. May be started again after `close`.
+ */
+export interface VaultChangeSource {
+  readonly start: (listener: VaultChangeListener) => Promise<void>;
+  readonly close: () => Promise<void>;
+}

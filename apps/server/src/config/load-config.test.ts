@@ -624,7 +624,25 @@ describe("loadConfig context settings", () => {
       expect(loadConfig({ OBSIDIAN_VAULT_PATH: "  ", OBSIDIAN_EXCLUDE: "" }).obsidian).toEqual({
         vaultPath: undefined,
         excludedFolders: [],
+        watch: true,
       });
+    });
+
+    it("watches by default and can be switched off with OBSIDIAN_WATCH", () => {
+      expect(loadConfig({ OBSIDIAN_VAULT_PATH: "/tmp/v" }).obsidian.watch).toBe(true);
+      expect(loadConfig({ OBSIDIAN_WATCH: "false" }).obsidian.watch).toBe(false);
+      for (const [raw, expected] of [
+        ["TRUE", true],
+        ["1", true],
+        ["0", false],
+        [" False ", false],
+        ["", true],
+      ] as const) {
+        expect(loadConfig({ OBSIDIAN_WATCH: raw }).obsidian.watch).toBe(expected);
+      }
+      const error = captureConfigError({ OBSIDIAN_WATCH: "maybe" });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["OBSIDIAN_WATCH"]);
+      expect(error.message).not.toContain("maybe");
     });
 
     it("reads the vault path and a trimmed, de-duplicated exclusion list", () => {
