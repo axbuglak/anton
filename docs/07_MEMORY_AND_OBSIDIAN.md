@@ -100,6 +100,7 @@ Do not introduce a dedicated vector database until:
 4. Skip unchanged content.
 5. Parse frontmatter and Markdown.
 6. Split into chunks while preserving heading/path context.
+   (Steps 5 and 6 are the pure `parseNote` and `chunkNote` in `integrations/obsidian`, see ADR-0029: frontmatter is parsed by a small safe subset parser, chunks follow headings, keep a heading path and exact offsets, and have ids that are identical for identical input; an edit shifts later ids, so the indexer replaces a note's chunks as a set.)
 7. Update FTS index.
 8. Generate/update embeddings if enabled.
 9. Record indexing status and errors.

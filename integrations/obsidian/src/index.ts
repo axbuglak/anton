@@ -19,3 +19,30 @@ export {
   parseRelativePath,
 } from "./vault-policy.js";
 export type { VaultPolicy } from "./vault-policy.js";
+export {
+  DEFAULT_CHUNK_OPTIONS,
+  MAX_ANALYZED_CHARS,
+  MAX_BODY_LINE_CHARS,
+  MAX_CHUNKS,
+  MAX_HEADINGS,
+  MAX_HEADING_TEXT_CHARS,
+  MAX_LINKS,
+  MAX_TAGS,
+  MAX_FRONTMATTER_CHARS,
+  chunkId,
+  chunkNote,
+  parseNote,
+} from "./parse/index.js";
+export type {
+  ChunkOptions,
+  ChunkResult,
+  Frontmatter,
+  FrontmatterValue,
+  NoteChunk,
+  NoteHeading,
+  NoteLink,
+  OffsetRange,
+  ParseWarning,
+  ParseWarningCode,
+  ParsedNote,
+} from "./parse/index.js";

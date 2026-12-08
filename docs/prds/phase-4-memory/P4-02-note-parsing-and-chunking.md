@@ -16,12 +16,12 @@ Indexing (P4-03), embeddings (P4-11).
 
 ## Design
 - Pure functions: `parseNote(text)` and `chunkNote(parsed, options)`. No I/O, so they are easy to test and fuzz.
-- Chunk IDs are derived from path and offsets, and are stable across re-index.
+- Chunk IDs are derived from path and offsets, and are identical for identical input (an edit shifts later ids, so the indexer replaces a note's chunks as a set).
 
 ## Tasks
-- [ ] Implement the parser and chunker.
-- [ ] Table tests with fixture notes (nested headings, code blocks, tables, frontmatter edge cases, non-Latin text).
-- [ ] Property test: concatenated chunks cover the note without loss.
+- [x] Implement the parser and chunker.
+- [x] Table tests with fixture notes (nested headings, code blocks, tables, frontmatter edge cases, non-Latin text).
+- [x] Property test: concatenated chunks cover the note without loss (seeded, no dependency).
 
 ## Acceptance criteria
 - Chunks carry heading path and offsets.
@@ -29,6 +29,6 @@ Indexing (P4-03), embeddings (P4-11).
 - Same input gives identical chunk IDs.
 
 ## Verification
-Unit tests; run the chunker on a sample of the real vault and eyeball chunk sizes (no content is committed).
+Unit tests done. Pending (user): run the chunker on a sample of the real vault and eyeball chunk sizes (no content is committed), see `docs/live-checks.md`.
 
 Spec refs: §7.7 steps 2–6.
