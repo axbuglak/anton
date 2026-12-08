@@ -2,6 +2,8 @@ import {
   cancelRunResponseSchema,
   conversationDtoSchema,
   healthResponseSchema,
+  memoryReindexResponseSchema,
+  memorySearchResponseSchema,
   messageDtoSchema,
   pageSchema,
   sendMessageResponseSchema,
@@ -11,6 +13,8 @@ import {
   conversationPath,
   conversationsPath,
   healthPath,
+  memoryReindexPath,
+  memorySearchPath,
   messagesPath,
   runCancelPath,
   runEventsPath,
@@ -147,6 +151,27 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "POST",
         path: runCancelPath(runId),
         schema: cancelRunResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    searchMemory: (query, searchOptions) =>
+      request(() => {
+        if (typeof query !== "string") {
+          throw new InvalidArgumentError("query");
+        }
+        return {
+          method: "GET",
+          path: memorySearchPath(query, searchOptions?.limit),
+          schema: memorySearchResponseSchema,
+          signal: searchOptions?.signal,
+        };
+      }),
+
+    reindexMemory: (callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: memoryReindexPath(),
+        schema: memoryReindexResponseSchema,
         signal: callOptions?.signal,
       })),
 

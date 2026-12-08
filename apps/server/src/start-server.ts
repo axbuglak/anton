@@ -11,6 +11,8 @@ import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
+import { createSystemClock } from "./clock/system-clock.js";
+import { createMemoryService } from "./memory/index.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
 import { createPinoLogger } from "./logging/create-logger.js";
@@ -129,6 +131,13 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             runResultBudgetChars: config.agent.runResultBudgetChars,
           }),
     });
+    // After the migrations, so the index tables exist. Undefined without a usable vault.
+    const memoryService = await createMemoryService({
+      obsidian: config.obsidian,
+      database,
+      clock: createSystemClock(),
+      logger,
+    });
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptionsFor(config)),
       version: readPackageVersion(),
@@ -137,6 +146,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         port: config.server.port,
         extraOrigins: config.allowedOrigins,
       }),
+      memory: { service: memoryService },
       chatApi: {
         chat: services.chat,
         repositories: services.repositories,

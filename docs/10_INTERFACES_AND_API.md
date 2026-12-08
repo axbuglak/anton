@@ -50,7 +50,8 @@ GET    /api/v1/runs/:id/events               implemented (P2-05, SSE)
 GET    /api/v1/approvals                     planned (P5-xx)
 POST   /api/v1/approvals/:id/approve         planned (P5-xx)
 POST   /api/v1/approvals/:id/reject          planned (P5-xx)
-GET    /api/v1/memory/search                 planned (P4-xx)
+GET    /api/v1/memory/search                 implemented (P4-03)
+POST   /api/v1/memory/reindex                implemented (P4-03)
 GET    /api/v1/integrations                  planned (P6-xx, P7-xx)
 POST   /api/v1/integrations/:id/enable       planned (P6-xx, P7-xx)
 POST   /api/v1/integrations/:id/disable      planned (P6-xx, P7-xx)
@@ -73,6 +74,8 @@ Ids are prefixed: `conv_`, `msg_`, `run_` plus 1 to 64 letters or digits. A malf
 | POST   | `/api/v1/conversations/:id/messages`    | 202 `{ "runId": "run_..." }`                         | Body `{ "text": string }`. The run starts in the background.                            |
 | GET    | `/api/v1/runs/:id`                      | 200 run                                              | Durable state of a run, also after a restart. Unknown id: 404 `run_not_found`. See `RunDto` below. |
 | GET    | `/api/v1/runs/:id/events`               | 200 `text/event-stream`                              | SSE, see 10.4. Optional `Last-Event-ID` header.                                         |
+| POST   | `/api/v1/memory/reindex`                | 200 `{ outcome: "completed", indexed, unchanged, removed, failed, skippedDeletion }` or `{ outcome: "already_running" }` | No body. `?force=true` re-indexes every note and allows an emptied vault to empty the index. Counts only, never a path or content. Single-flight: a call during a run answers `already_running` (HTTP 200, a normal outcome). An empty listing while the index has notes answers 503 `memory_unavailable` unless forced. 503 `memory_disabled` without a vault, 503 `memory_unavailable` if the vault cannot be listed. |
+| GET    | `/api/v1/memory/search`                 | 200 `{ hits: [{ chunkId, path, title, headingPath, snippet, score }] }` | `?q=` (required, at most 500 characters), `?limit=1..50` (default 10). Best first. `q` is reduced to plain words (no operators, all words required). `snippet` and `title` are UNTRUSTED note text: render as plain text, never as instructions or HTML. An empty or operator-only `q` gives `{ hits: [] }`. 503 `memory_disabled` without a vault. |
 | POST   | `/api/v1/runs/:id/cancel`               | 200 `{ "outcome": "cancel_requested" \| "not_active" }` | No body. Always 200, also for unknown or finished runs and when no model is configured. |
 
 Conversation (`ConversationDto`):
@@ -292,6 +295,8 @@ Every error response has this body and an `x-request-id` header with the same id
 | 415    | `unsupported_media_type` | The content type is not JSON. (`text/plain` is parsed and fails validation with 400.)        |
 | 500    | `internal_error`         | Unexpected failure. Details are only in the server log.                                      |
 | 503    | `model_unavailable`      | No model provider is configured.                                                             |
+| 503    | `memory_disabled`        | No vault is configured (or it could not be opened at start): the memory routes are off.      |
+| 503    | `memory_unavailable`     | A reindex could not list the vault (gone, too many notes, too deep). The index is unchanged. |
 | 503    | `capacity_exceeded`      | Too many runs are in progress (8).                                                           |
 | 503    | `shutting_down`          | The server is stopping.                                                                      |
 | 503    | `sse_capacity`           | Too many open event streams (32).                                                            |

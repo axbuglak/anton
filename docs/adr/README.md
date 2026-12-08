@@ -35,3 +35,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0027](0027-tool-activity-ui.md)                                     | Tool activity in the UI                                 | Accepted | 2026-12-07 |
 | [0028](0028-vault-access-and-safe-paths.md)                          | Vault access and safe paths                             | Accepted | 2026-12-08 |
 | [0029](0029-note-parsing-and-chunking.md)                            | Note parsing and chunking                               | Accepted | 2026-12-08 |
+| [0030](0030-fts5-index-and-memory-package.md)                        | FTS5 index and the memory package                       | Accepted | 2026-12-08 |

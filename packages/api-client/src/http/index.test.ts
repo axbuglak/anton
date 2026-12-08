@@ -228,6 +228,45 @@ describe("routes", () => {
     expect(call.init.body).toBeUndefined();
     expect(headersOf(call)["Content-Type"]).toBe("application/json");
   });
+
+  it("searchMemory sends the query URL-encoded and parses the hits", async () => {
+    const hit = {
+      chunkId: "chk_1",
+      path: "a.md",
+      title: null,
+      headingPath: "",
+      snippet: "s",
+      score: 1,
+    };
+    const { fetch, calls } = stubFetch(() => jsonResponse({ hits: [hit] }));
+
+    const result = await createApiClient({ fetch }).searchMemory("a&b=c д", { limit: 5 });
+
+    expect(result.hits).toEqual([hit]);
+    expect(lastCall(calls).url).toBe("/api/v1/memory/search?q=a%26b%3Dc+%D0%B4&limit=5");
+    expect(lastCall(calls).init.method).toBe("GET");
+  });
+
+  it("reindexMemory sends POST and parses both outcomes", async () => {
+    const counts = {
+      outcome: "completed",
+      indexed: 1,
+      unchanged: 2,
+      removed: 0,
+      failed: 0,
+      skippedDeletion: false,
+    };
+    const { fetch, calls } = stubFetch(() => jsonResponse(counts));
+
+    expect(await createApiClient({ fetch }).reindexMemory()).toEqual(counts);
+    expect(lastCall(calls).url).toBe("/api/v1/memory/reindex");
+    expect(lastCall(calls).init.method).toBe("POST");
+
+    const running = stubFetch(() => jsonResponse({ outcome: "already_running" }));
+    expect(await createApiClient({ fetch: running.fetch }).reindexMemory()).toEqual({
+      outcome: "already_running",
+    });
+  });
 });
 
 describe("base URL", () => {

@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import { readCapped, type FileIdentity } from "./read-capped.js";
 import { isInside, isMissing, resolveVaultPath } from "./resolve-vault-path.js";
 import { VaultError } from "./vault-errors.js";
-import type { NoteStat, VaultFs } from "./vault-fs.js";
+import type { NoteListReport, NoteStat, VaultFs } from "./vault-fs.js";
 import { NOTE_EXTENSION, createVaultPolicy, type VaultPolicy } from "./vault-policy.js";
 
 export const DEFAULT_MAX_NOTE_BYTES = 1024 * 1024;
@@ -62,6 +62,14 @@ export async function createLocalVaultFs(options: LocalVaultOptions): Promise<Va
     };
   }
 
+  async function listReport(): Promise<NoteListReport> {
+    const notes: NoteStat[] = [];
+    const progress = { skippedDirectories: 0 };
+    await walk(realRoot, policy, limits, [], notes, progress);
+    notes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    return { notes, skippedDirectories: progress.skippedDirectories };
+  }
+
   return {
     async statNote(path) {
       return (await statResolved(path)).stat;
@@ -76,10 +84,10 @@ export async function createLocalVaultFs(options: LocalVaultOptions): Promise<Va
     },
 
     async listNotes() {
-      const notes: NoteStat[] = [];
-      await walk(realRoot, policy, limits, [], notes);
-      return notes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      return (await listReport()).notes;
     },
+
+    listNotesReport: listReport,
   };
 }
 
@@ -125,6 +133,7 @@ async function walk(
   limits: WalkLimits,
   segments: readonly string[],
   notes: NoteStat[],
+  progress: { skippedDirectories: number },
 ): Promise<void> {
   if (segments.length > limits.maxDepth) {
     throw new VaultError("too_deep");
@@ -133,7 +142,9 @@ async function walk(
   try {
     entries = await readdir(join(realRoot, ...segments), { withFileTypes: true });
   } catch (error) {
-    if (hasCode(error, SKIPPED_DIRECTORY_CODES)) {
+    // The root itself unreadable is a failure, not an empty vault.
+    if (hasCode(error, SKIPPED_DIRECTORY_CODES) && segments.length > 0) {
+      progress.skippedDirectories += 1;
       return;
     }
     throw new VaultError("io_error");
@@ -150,7 +161,7 @@ async function walk(
     }
     if (target.info.isDirectory()) {
       if (!entry.isSymbolicLink()) {
-        await walk(realRoot, policy, limits, entrySegments, notes);
+        await walk(realRoot, policy, limits, entrySegments, notes, progress);
       }
     } else if (target.info.isFile() && isNoteName(entry.name) && isNoteName(target.name)) {
       if (notes.length >= limits.maxNotes) {

@@ -21,9 +21,9 @@ File watching (P4-04), semantic search (P4-11).
 - `SearchService` is an interface, so semantic search can be combined behind it later (**Strategy**).
 
 ## Tasks
-- [ ] Migration, indexer, search service.
-- [ ] Tests: rebuild equals incremental, FTS special characters are safe, Cyrillic search works, ranking is deterministic.
-- [ ] Benchmark script: index and query latency on a generated 5k-note vault. Record the results in the docs.
+- [x] Migration, indexer, search service.
+- [x] Tests: rebuild equals incremental, FTS special characters are safe, Cyrillic search works, ranking is deterministic.
+- [x] Benchmark script: index and query latency on a generated 5k-note vault. Record the results in the docs. (`pnpm memory:bench`, results in ADR-0030: first index 3.5 s, query p50 about 12 ms on an Apple M4.)
 
 ## Acceptance criteria
 - Search returns relevant paths and snippets.
@@ -31,6 +31,6 @@ File watching (P4-04), semantic search (P4-11).
 - A single bad note does not break the run.
 
 ## Verification
-Run reindex on the real vault, try a few real queries in German, Ukrainian and English.
+Run reindex on the real vault, try a few real queries in German, Ukrainian and English. **Pending (user)**: see `docs/live-checks.md`.
 
 Spec refs: FR-005, §4.4, §7.6, §7.7, §17.3 (FTS5 benchmark).

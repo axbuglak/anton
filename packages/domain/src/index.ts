@@ -139,3 +139,20 @@ export type {
   Subscription,
 } from "./event-bus.js";
 export { EventBusError } from "./event-bus.js";
+export {
+  MAX_INDEXED_PATH_CHARS,
+  MAX_INDEXED_TITLE_CHARS,
+  NOTE_INDEX_ERROR_CODES,
+  NOTE_INDEX_STATUSES,
+} from "./note-index.js";
+export type {
+  ChunkSearchHit,
+  IndexedChunk,
+  NoteIndexErrorCode,
+  NoteIndexFailure,
+  NoteIndexRecord,
+  NoteIndexStatus,
+  NoteIndexStore,
+  NoteIndexStoreDeps,
+  NoteIndexWrite,
+} from "./note-index.js";

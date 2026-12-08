@@ -182,6 +182,8 @@ export const API_ERROR_CODES = [
   "capacity_exceeded",
   "shutting_down",
   "model_unavailable",
+  "memory_disabled",
+  "memory_unavailable",
   "invalid_cursor",
   "invalid_page_limit",
   "invalid_title",
@@ -220,3 +222,35 @@ export const healthResponseSchema = z.strictObject({
   uptimeSeconds: z.number().int().min(0),
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
+/** One matching chunk. `snippet` and `title` come from a note: untrusted text, to be shown as plain text only. */
+export const memorySearchHitDtoSchema = z.strictObject({
+  chunkId: z.string(),
+  path: z.string(),
+  title: z.string().nullable(),
+  headingPath: z.string(),
+  snippet: z.string(),
+  score: z.number(),
+});
+export type MemorySearchHitDto = z.infer<typeof memorySearchHitDtoSchema>;
+
+export const memorySearchResponseSchema = z.strictObject({
+  hits: z.array(memorySearchHitDtoSchema),
+});
+export type MemorySearchResponse = z.infer<typeof memorySearchResponseSchema>;
+
+const countSchema = z.number().int().min(0);
+
+/** Counts only, never a path or any note content. */
+export const memoryReindexResponseSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    outcome: z.literal("completed"),
+    indexed: countSchema,
+    unchanged: countSchema,
+    removed: countSchema,
+    failed: countSchema,
+    skippedDeletion: z.boolean(),
+  }),
+  z.strictObject({ outcome: z.literal("already_running") }),
+]);
+export type MemoryReindexResponse = z.infer<typeof memoryReindexResponseSchema>;

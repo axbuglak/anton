@@ -2,6 +2,8 @@ import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } 
 import type { ChatApiDeps } from "../api/chat-api-deps.js";
 import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
+import { registerMemoryRoutes } from "../api/memory-routes.js";
+import type { MemoryService } from "../memory/index.js";
 import { registerMessageRoutes } from "../api/message-routes.js";
 import { registerRunRoutes } from "../api/run-routes.js";
 import { registerSseShutdown } from "../sse/register-sse-shutdown.js";
@@ -53,6 +55,11 @@ export interface AppDependencies {
   readonly access: AccessPolicy;
   /** Absent in tests that only need the health route. The composition root passes it last. */
   readonly chatApi?: ChatApiDeps;
+  /**
+   * Absent without a vault. Passing `memory` (even undefined) registers the memory routes, which
+   * then answer `memory_disabled`; tests that do not pass the key have no memory routes at all.
+   */
+  readonly memory?: { readonly service: MemoryService | undefined };
   /** Only tests pass this, to shorten the defaults. */
   readonly timeouts?: ServerTimeouts;
 }
@@ -94,6 +101,10 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     startedAtMs: dependencies.now(),
     now: dependencies.now,
   });
+
+  if (dependencies.memory !== undefined) {
+    registerMemoryRoutes(app, dependencies.memory.service);
+  }
 
   if (dependencies.chatApi !== undefined) {
     registerConversationRoutes(app, dependencies.chatApi);

@@ -248,6 +248,9 @@ importers:
       '@anton/integration-obsidian':
         specifier: workspace:*
         version: link:../../integrations/obsidian
+      '@anton/memory':
+        specifier: workspace:*
+        version: link:../../packages/memory
       '@anton/model-providers':
         specifier: workspace:*
         version: link:../../packages/model-providers
@@ -332,6 +335,16 @@ importers:
         version: 4.6.7
 
   packages/domain: {}
+
+  packages/memory:
+    dependencies:
+      '@anton/domain':
+        specifier: workspace:*
+        version: link:../domain
+    devDependencies:
+      '@anton/database':
+        specifier: workspace:*
+        version: link:../database
 
   packages/model-providers:
     dependencies:

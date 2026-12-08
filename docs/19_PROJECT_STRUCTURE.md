@@ -65,7 +65,7 @@ Anton/
 - `model-providers`: vendor-specific adapters.
 - `tool-registry`: tool metadata, `defineTool` authoring helper, the registry and the read-only `ToolCatalog` (no execution, no policy).
 - `policy`: authorization and approvals.
-- `memory`: retrieval and memory workflows.
+- `memory`: retrieval and memory workflows. Today: the note indexer, the FTS5 query sanitizer and the `SearchService` (ADR-0030). It owns the `NoteSource` and `NoteAnalyzer` ports, so it never imports an integration; `apps/server` wires the vault and the parser to them.
 - `database`: schema, migrations and repositories.
 - `jobs`: scheduler and durable queue.
 - `voice`: speech adapters and voice session contracts.

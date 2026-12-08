@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { RepositoryError } from "@anton/domain";
+import { MemoryIndexError } from "@anton/memory";
 import { resolveApiError } from "../api/error-mapping.js";
 import type { ValidationField } from "../api/validation.js";
 import { SendMessageError } from "../application/index.js";
@@ -81,7 +82,8 @@ export type DirectErrorCode =
   | "run_not_found"
   | "replay_gap"
   | "sse_capacity"
-  | "model_unavailable";
+  | "model_unavailable"
+  | "memory_disabled";
 
 /**
  * For errors a route detects before it hijacks the response. Same body as the error handler.
@@ -99,7 +101,11 @@ export function sendErrorResponse(
 
 // An application error with a code this version does not know still must not log its message.
 function describeUnexpectedError(error: FastifyError): LogFields {
-  if (error instanceof RepositoryError || error instanceof SendMessageError) {
+  if (
+    error instanceof RepositoryError ||
+    error instanceof SendMessageError ||
+    error instanceof MemoryIndexError
+  ) {
     return describeError(error);
   }
   return { err: error };

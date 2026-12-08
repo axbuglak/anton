@@ -66,6 +66,7 @@ describe("migration 0003 tool_executions", () => {
       { version: 1, name: "conversations_and_messages" },
       { version: 2, name: "runs" },
       { version: 3, name: "tool_executions" },
+      { version: 4, name: "note_index" },
     ]);
     const names = schemaSnapshot(db).map((entry) => (entry as { name: string }).name);
     expect(names).toEqual(

@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts",
     "provider:ask": "pnpm --filter @anton/server provider:ask",
+    "memory:bench": "pnpm --filter @anton/server memory:bench",
     "dev:fake": "pnpm --filter @anton/server dev:fake"
   },
   "devDependencies": {

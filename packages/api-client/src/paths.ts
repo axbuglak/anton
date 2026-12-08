@@ -48,6 +48,18 @@ export function messagesPath(conversationId: string, query: ListQueryParams = {}
   return withQuery(`${conversationPath(conversationId)}/messages`, query);
 }
 
+export function memoryReindexPath(): string {
+  return `${API_PREFIX}/memory/reindex`;
+}
+
+export function memorySearchPath(query: string, limit?: number): string {
+  const params = new URLSearchParams({ q: query });
+  if (limit !== undefined) {
+    params.set("limit", String(limit));
+  }
+  return `${API_PREFIX}/memory/search?${params.toString()}`;
+}
+
 export function runCancelPath(runId: string): string {
   return `${API_PREFIX}/runs/${pathSegment(runIdSchema, "runId", runId)}/cancel`;
 }

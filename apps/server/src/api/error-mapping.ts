@@ -1,5 +1,6 @@
 import { RepositoryError, type RepositoryErrorCode } from "@anton/domain";
 import type { ApiErrorCode } from "@anton/shared";
+import { MemoryIndexError } from "@anton/memory";
 import { SendMessageError, type SendMessageErrorCode } from "../application/index.js";
 import { RequestValidationError, type ValidationField } from "./validation.js";
 
@@ -88,6 +89,12 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   corrupt_row: INTERNAL_ERROR_MAPPING,
 };
 
+const MEMORY_UNAVAILABLE_MAPPING: ApiErrorMapping = {
+  status: 503,
+  code: "memory_unavailable",
+  message: "The notes could not be indexed right now.",
+};
+
 const SERVER_ERROR_STATUS = 500;
 
 function resolveFromMapping(mapping: ApiErrorMapping | undefined): ResolvedApiError | undefined {
@@ -124,6 +131,10 @@ export function resolveApiError(error: unknown): ResolvedApiError | undefined {
   }
   if (error instanceof SendMessageError) {
     return resolveFromMapping(lookup(SEND_MESSAGE_ERROR_MAPPING, error.code));
+  }
+  if (error instanceof MemoryIndexError) {
+    // Every run-level code (vault gone, too many notes, too deep) is "try again after fixing the vault".
+    return resolveFromMapping(MEMORY_UNAVAILABLE_MAPPING);
   }
   if (error instanceof RepositoryError) {
     return resolveFromMapping(lookup(REPOSITORY_ERROR_MAPPING, error.code));

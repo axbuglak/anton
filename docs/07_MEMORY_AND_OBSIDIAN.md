@@ -107,6 +107,8 @@ Do not introduce a dedicated vector database until:
 
 Index must be rebuildable. The vault remains the source of truth.
 
+Implemented by P4-03 ([ADR-0030](adr/0030-fts5-index-and-memory-package.md)): tables `notes`, `note_chunks` and the FTS5 table `note_chunks_fts` (migration 0004), `Indexer.indexNote` and `rebuildAll` in `packages/memory`, and `POST /api/v1/memory/reindex` plus `GET /api/v1/memory/search`. Reindexing is manual until the watcher (P4-04). Search is lexical: tokenizer `unicode61 remove_diacritics 2` (case-insensitive for Latin and Cyrillic, `a` matches `ä`, `ss` does not match `ß`, no stemming), all terms required, user text is reduced to plain words and every term is quoted, so a query can never act as FTS syntax. Snippets are untrusted note text. Benchmark on a generated 5,000-note vault (Apple M4): first index 3.5 s, query p50 about 12 ms (details in the ADR).
+
 ## 7.8 Memory write policy
 
 Do not save every conversation detail automatically.

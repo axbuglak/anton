@@ -4,6 +4,8 @@ import type {
   ConversationDto,
   CreateConversationRequest,
   HealthResponse,
+  MemoryReindexResponse,
+  MemorySearchResponse,
   MessageDto,
   Page,
   SendMessageResponse,
@@ -36,6 +38,10 @@ export interface CallOptions {
 export interface ListOptions extends CallOptions {
   readonly limit?: number;
   readonly cursor?: string;
+}
+
+export interface MemorySearchOptions extends CallOptions {
+  readonly limit?: number;
 }
 
 export interface ReconnectInfo {
@@ -76,5 +82,8 @@ export interface ApiClient {
     options?: CallOptions,
   ): Promise<SendMessageResponse>;
   cancelRun(runId: string, options?: CallOptions): Promise<CancelRunResponse>;
+  /** Hits hold untrusted note text: show it as plain text only. */
+  searchMemory(query: string, options?: MemorySearchOptions): Promise<MemorySearchResponse>;
+  reindexMemory(options?: CallOptions): Promise<MemoryReindexResponse>;
   streamRunEvents(runId: string, options?: StreamOptions): AsyncGenerator<AntonEvent, void, void>;
 }

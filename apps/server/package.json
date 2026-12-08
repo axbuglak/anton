@@ -7,6 +7,7 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts",
+    "memory:bench": "tsx src/cli/memory-benchmark.ts",
     "dev:fake": "tsx --env-file-if-exists=../../.env src/dev/fake-model-server.ts"
   },
   "dependencies": {
@@ -14,6 +15,7 @@
     "@anton/database": "workspace:*",
     "@anton/domain": "workspace:*",
     "@anton/integration-obsidian": "workspace:*",
+    "@anton/memory": "workspace:*",
     "@anton/model-providers": "workspace:*",
     "@anton/shared": "workspace:*",
     "@anton/tool-registry": "workspace:*",

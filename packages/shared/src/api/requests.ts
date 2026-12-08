@@ -43,3 +43,25 @@ export const listQuerySchema = z.strictObject({
   cursor: z.string().max(MAX_CURSOR_LENGTH).optional(),
 });
 export type ListQuery = z.infer<typeof listQuerySchema>;
+
+export const MAX_MEMORY_QUERY_LENGTH = 500;
+export const DEFAULT_MEMORY_SEARCH_LIMIT = 10;
+export const MAX_MEMORY_SEARCH_LIMIT = 50;
+
+// `q` is free text. The server turns it into plain words and never puts it into search syntax, so
+// the only rules here are a size bound and a limit range.
+export const memorySearchQuerySchema = z.strictObject({
+  q: z.string().max(MAX_MEMORY_QUERY_LENGTH),
+  limit: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(MAX_MEMORY_SEARCH_LIMIT))
+    .optional(),
+});
+export const memoryReindexQuerySchema = z.strictObject({
+  force: z.enum(["true", "false"]).optional(),
+});
+export type MemoryReindexQuery = z.infer<typeof memoryReindexQuerySchema>;
+
+export type MemorySearchQuery = z.infer<typeof memorySearchQuerySchema>;

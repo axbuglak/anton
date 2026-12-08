@@ -71,7 +71,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 |---|---|---|
 | [P4-01](phase-4-memory/P4-01-vault-access-and-safe-paths.md) | Vault access and safe paths (done, generated-vault tests only; real vault path pending) | M |
 | [P4-02](phase-4-memory/P4-02-note-parsing-and-chunking.md) | Note parsing and chunking (done, synthetic fixtures only; real-vault chunk check pending) | M |
-| [P4-03](phase-4-memory/P4-03-fts5-index-and-rebuild.md) | FTS5 index and rebuild | M |
+| [P4-03](phase-4-memory/P4-03-fts5-index-and-rebuild.md) | FTS5 index and rebuild (done, generated-vault verified only; real-vault queries pending) | M |
 | [P4-04](phase-4-memory/P4-04-vault-watcher-incremental-indexing.md) | Watcher and incremental indexing | M |
 | [P4-05](phase-4-memory/P4-05-obsidian-read-search-tools.md) | Obsidian search/read tools | S |
 | [P4-06](phase-4-memory/P4-06-controlled-note-creation.md) | Controlled note creation | M |

@@ -41,6 +41,8 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
   },
   shutting_down: { message: "Anton is restarting. Try again in a moment.", retryable: true },
   model_unavailable: { message: "The model service is not available right now.", retryable: true },
+  memory_disabled: { message: "Notes search is not set up.", retryable: false },
+  memory_unavailable: { message: "Notes search is not available right now.", retryable: true },
   invalid_cursor: { message: "The history could not be loaded.", retryable: false },
   invalid_page_limit: { message: "The history could not be loaded.", retryable: false },
   invalid_title: { message: "That title is not valid.", retryable: false },

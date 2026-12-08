@@ -10,6 +10,11 @@ export interface NoteContent extends NoteStat {
   readonly content: string;
 }
 
+export interface NoteListReport {
+  readonly notes: readonly NoteStat[];
+  readonly skippedDirectories: number;
+}
+
 /**
  * Read-only access to the Obsidian vault. Every method takes vault-relative paths and throws
  * `VaultError`. Implementations must route every path through `resolveVaultPath`.
@@ -17,6 +22,11 @@ export interface NoteContent extends NoteStat {
 export interface VaultFs {
   /** Markdown notes the policy allows, sorted by path. Never reads note bodies. */
   listNotes(): Promise<readonly NoteStat[]>;
+  /**
+   * Like `listNotes`, plus how many directories could not be read and were skipped. A caller that
+   * deletes things for notes it did not see must not do so when this is above zero.
+   */
+  listNotesReport(): Promise<NoteListReport>;
   statNote(path: string): Promise<NoteStat>;
   readNote(path: string): Promise<NoteContent>;
 }

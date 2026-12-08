@@ -25,6 +25,8 @@ export function createFakeApiClient(
     listMessages: unexpected("listMessages"),
     sendMessage: unexpected("sendMessage"),
     cancelRun: unexpected("cancelRun"),
+    searchMemory: unexpected("searchMemory"),
+    reindexMemory: unexpected("reindexMemory"),
     streamRunEvents: unexpected("streamRunEvents"),
     ...overrides,
   };
