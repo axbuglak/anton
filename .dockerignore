@@ -1,0 +1,20 @@
+# Secrets and local state must never enter an image.
+.env
+.env.*
+!.env.example
+storage/
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Host-platform artifacts; the image installs its own.
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+*.tsbuildinfo
+
+.git/
+.claude/

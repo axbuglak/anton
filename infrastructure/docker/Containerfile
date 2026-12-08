@@ -1,0 +1,29 @@
+# Development image: backend + web dev server in ONE container.
+# The backend refuses any non-loopback ANTON_HOST until auth exists (P5-06), so it stays on
+# 127.0.0.1 inside the container and the Vite dev server (which proxies /api to it) is the only
+# thing published. This is not the Phase 10 deployment image.
+#
+# Build from the repo root:  podman build -f infrastructure/docker/Containerfile -t anton-dev .
+FROM node:24-bookworm-slim
+
+ENV CI=true
+WORKDIR /app
+
+# Honors the "packageManager" pin in package.json.
+RUN corepack enable
+
+COPY . .
+RUN pnpm install --frozen-lockfile
+
+# The server imports workspace packages through their built dist/ (excluded by .dockerignore).
+RUN pnpm exec tsc -b tsconfig.build.json
+
+COPY infrastructure/docker/entrypoint.sh /usr/local/bin/anton-entrypoint
+RUN chmod +x /usr/local/bin/anton-entrypoint
+
+# Run as the unprivileged "node" user; /data holds the SQLite file in real mode.
+RUN mkdir -p /data && chown -R node:node /app /data
+USER node
+
+EXPOSE 5173
+ENTRYPOINT ["anton-entrypoint"]

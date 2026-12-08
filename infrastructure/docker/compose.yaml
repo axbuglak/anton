@@ -1,0 +1,30 @@
+# Run from the repo root:
+#   podman compose -f infrastructure/docker/compose.yaml up --build     (or: docker compose ...)
+# Then open http://localhost:5173
+#
+# Fake model (default, no credentials):  ANTON_MODE=fake
+# Real gateway:  ANTON_MODE=real, with the gateway settings from .env.example in a local .env
+#   ANTON_MODE=real podman compose -f infrastructure/docker/compose.yaml up --build
+name: anton
+
+services:
+  anton:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Containerfile
+    image: anton-dev
+    environment:
+      ANTON_MODE: ${ANTON_MODE:-fake}
+    # Optional: the real gateway settings. Never baked into the image (.dockerignore excludes .env).
+    env_file:
+      - path: ../../.env
+        required: false
+    # Host loopback only. There is no authentication yet, so never publish on 0.0.0.0.
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - anton-data:/data
+    restart: "no"
+
+volumes:
+  anton-data:

@@ -38,6 +38,12 @@ Status: early build. Phase 0 is done (tooling, config and logging, a server with
 
 `VITE_ANTON_API_BASE_URL` is optional and must be non-secret (everything `VITE_*` ends up in the bundle). Leave it empty: the app then calls relative URLs, which is what the dev proxy and the production server expect. If set, it must be an absolute http(s) URL on the same origin as the page, without a `/api/v1` suffix, because the server sends no CORS headers. `vite preview` uses port 4173, which is not in the default `ANTON_ALLOWED_ORIGINS`.
 
+## Run in Podman or Docker (development)
+
+`podman compose -f infrastructure/docker/compose.yaml up --build` (or `docker compose`), then open `http://localhost:5173`. It runs the backend and the web dev server in one container with the scripted fake model, no credentials needed. For the real gateway, put the settings from `.env.example` in a local `.env` and set `ANTON_MODE=real`; the database then lives on the `anton-data` volume.
+
+The backend refuses non-loopback hosts until auth exists (P5-06), so it stays on loopback inside the container. Only the web port is published, on the host's `127.0.0.1`. This is a development setup, not the Phase 10 deployment image. Checked with podman only: the fake mode builds, serves the UI and answers `/api/v1/health` through the proxy. Real mode and Docker are untested.
+
 ## Phase 2 manual checklist
 
 Nothing below has been run in a real browser or against the real gateway yet: the automated tests cover the same flows in jsdom and against the server, not in a browser. The detailed P2-07 and P2-08 lists are in the PRDs ([P2-07](docs/prds/phase-2-chat/P2-07-chat-ui-streaming.md), [P2-08](docs/prds/phase-2-chat/P2-08-conversation-history-ui.md)). Phase 3 can start on the fake provider while you do this.
