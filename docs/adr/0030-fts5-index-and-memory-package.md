@@ -97,6 +97,8 @@ Measured with `node:sqlite` on German, Russian, Ukrainian and English samples (t
 
 ## Benchmark (spec 17.3)
 
+Run `pnpm exec tsc -b tsconfig.build.json` first: the script runs from source, but workspace packages load through their built `dist/`, which Vitest does not use (it aliases to `src`), so a stale `dist/` fails with `listing_failed`.
+
 `pnpm memory:bench 5000` (`apps/server/src/cli/memory-benchmark.ts`): generated vault of 5,000 notes (13.8 million characters, 25,000 chunks, mixed German, Ukrainian, Russian and English words, 4 sections per note), temp database, run once on an Apple M4 (10 cores, 16 GB), Node 24.21, SQLite 3.53.4, internal SSD, no other load. Caveat: this is a development Mac, not the deploy target (mini-PC or Raspberry Pi), and the vault is synthetic.
 
 | Measure                                    | Result                    |
