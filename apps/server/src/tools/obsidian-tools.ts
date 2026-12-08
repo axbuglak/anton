@@ -1,0 +1,51 @@
+import type { Permission } from "@anton/domain";
+import type { ToolRegistry } from "@anton/tool-registry";
+import type { MemoryService } from "../memory/index.js";
+import { createObsidianReadTool } from "./obsidian-read.js";
+import { createObsidianSearchTool } from "./obsidian-search.js";
+
+/**
+ * Registers the vault tools. Call it only when a vault is configured and opened: without one the
+ * tools are absent, so the model is never offered a tool that can only fail. Call it before the
+ * chat services are created (they decide on `search_tools` from the registry's contents).
+ */
+export function registerObsidianTools(
+  registry: ToolRegistry,
+  memory: Pick<MemoryService, "search" | "notes">,
+): void {
+  // Throws duplicate_tool_id when called twice on one registry: call it once per registry.
+  registry.register(createObsidianSearchTool(memory));
+  registry.register(createObsidianReadTool(memory.notes));
+}
+
+const MEMORY_READ: Permission = "memory.read";
+
+/**
+ * Registers the vault tools when there is a vault and a registry, and returns what every run is
+ * granted: exactly `memory.read` then, nothing otherwise. The result is a copy that cannot be
+ * changed afterwards (a frozen Set still accepts `add`, so its mutators throw).
+ */
+export function registerVaultToolsAndGrants(
+  registry: ToolRegistry | undefined,
+  memory: Pick<MemoryService, "search" | "notes"> | undefined,
+): ReadonlySet<Permission> {
+  const granted = new Set<Permission>();
+  if (registry !== undefined && memory !== undefined) {
+    registerObsidianTools(registry, memory);
+    granted.add(MEMORY_READ);
+  }
+  return lockedCopy(granted);
+}
+
+function lockedCopy(values: ReadonlySet<Permission>): ReadonlySet<Permission> {
+  const copy = new Set(values);
+  const refuse = (): never => {
+    throw new TypeError("The granted permissions cannot be changed.");
+  };
+  Object.defineProperties(copy, {
+    add: { value: refuse },
+    delete: { value: refuse },
+    clear: { value: refuse },
+  });
+  return Object.freeze(copy);
+}

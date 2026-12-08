@@ -12,6 +12,7 @@ import type {
   IdGenerator,
   NewMessage,
   NewRun,
+  Permission,
   Run,
   RunChange,
   StatusChange,
@@ -82,6 +83,8 @@ export interface ChatHarnessOptions {
    * executor needs the repositories that only exist inside the harness). Wins over the two above.
    */
   readonly toolStack?: (parts: ToolStackParts) => ToolStack;
+  /** Permissions every run holds. Absent: none, like the composition root without a vault. */
+  readonly grantedPermissions?: ReadonlySet<Permission>;
   /** Overrides on top of the harness defaults (no transient retry, so scripted errors fail once). */
   readonly agentLimits?: Partial<AgentLimits>;
   /** Replaces the retry delay timer, so a test fires it by hand. */
@@ -185,6 +188,9 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
     ...(toolCatalog === undefined ? {} : { toolCatalog }),
     ...(toolExecutor === undefined ? {} : { toolExecutor }),
     ...(options.toolSelector === undefined ? {} : { toolSelector: options.toolSelector }),
+    ...(options.grantedPermissions === undefined
+      ? {}
+      : { grantedPermissions: options.grantedPermissions }),
     ...(options.runResultBudgetChars === undefined
       ? {}
       : { runResultBudgetChars: options.runResultBudgetChars }),

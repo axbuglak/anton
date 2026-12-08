@@ -17,6 +17,7 @@ function indexer(overrides: Partial<Indexer> = {}): Indexer {
 
 const base = {
   search: { search: () => [] },
+  notes: { readNote: () => Promise.reject(new Error("unused")) },
   clock: { now: () => NOW },
   stats: () => ({ indexedNotes: 1, failedNotes: 0, chunks: 2 }),
 };

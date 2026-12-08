@@ -72,6 +72,10 @@ Keep tools narrow. Avoid generic tools such as `execute_any_command` or unrestri
 
 Details and reasons are in [ADR-0026](adr/0026-first-native-tools.md). The server registers `system.get_time` (optional IANA `timezone`, default UTC, answers `utc`, `timezone` and `local`) and, for the dev entry (`pnpm dev:fake`) only, `system.echo`. `search_tools` (P3-06) is registered by the discovery wiring because another tool exists. All three are risk `low`, need no permission and have no side effects. Registration happens only in `apps/server/src/tools/native-tools.ts`, called by `main.ts` and `pnpm dev:fake`.
 
+#### Vault tools (P4-05)
+
+[ADR-0032](adr/0032-obsidian-search-and-read-tools.md). `obsidian.search` (query, limit: path, title, heading path, snippet, score) and `obsidian.read` (path, optional heading or line range: frontmatter separated, body text capped at 8000 characters (counted as sent to the model) with a `next` range, including a character offset for very long lines, to continue with) are risk `low`, permission `memory.read`, and carry `trust: "user-authored note"`. They are registered by `registerObsidianTools` in `apps/server/src/tools/obsidian-tools.ts` only when a vault is configured and opened. Without a vault they do not exist. A refused read is a normal result with a fixed code, never the path; an excluded folder and a missing note give the identical `not_found` result. No `memory.search` or `memory.read` aliases exist: two names for one implementation double the schema tokens and blur selection.
+
 #### How to add a tool
 
 1. Create one small file `<name>.ts` that exports a factory returning `defineTool({...})` from `@anton/tool-registry`. Use a strict Zod object as the input: one schema gives both the JSON Schema the model sees and the validation. Inject services (a clock, a vault reader) as factory arguments or use `ctx.clock`. A tool gets only the `ToolContext` (run ID, conversation ID, abort signal, logger, clock): no database, no secrets, no config.

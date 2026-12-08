@@ -91,6 +91,7 @@ export async function createMemoryService(
   return assembleMemoryService({
     indexer,
     search: createSearchService(store),
+    notes: vault,
     clock: deps.clock,
     stats: () => store.stats(),
     createWatcher: deps.obsidian.watch

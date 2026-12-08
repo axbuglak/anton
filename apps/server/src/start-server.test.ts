@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import type { ModelProvider } from "@anton/model-providers";
 import { createToolRegistry, defineTool } from "@anton/tool-registry";
 import { z } from "zod";
 import type { ToolRegistry } from "@anton/tool-registry";
+import { createNativeToolRegistry } from "./tools/native-tools.js";
 import { createSystemEchoTool } from "./tools/system-echo.js";
 import { textScript } from "./application/chat-test-harness.js";
 import { loadConfig } from "./config/load-config.js";
@@ -418,5 +419,78 @@ describe("startServer context warning", () => {
       runResultBudgetChars: 2_000_000,
       assumedWindowTokens: 200_000,
     });
+  });
+});
+
+describe("startServer vault tools", () => {
+  function vaultDirectory(): string {
+    const directory = mkdtempSync(join(tmpdir(), "anton-start-vault-"));
+    directories.push(directory);
+    writeFileSync(join(directory, "Note.md"), "# Note\n\nhello");
+    return directory;
+  }
+
+  async function offeredTools(env: Record<string, string>): Promise<readonly string[]> {
+    const provider = new FakeProvider().enqueue(textScript("ok"));
+    const { baseUrl } = await start({
+      withModel: true,
+      provider,
+      toolRegistry: createNativeToolRegistry("test"),
+      env,
+    });
+    await sendAndWait(baseUrl, "hello");
+    return (provider.requests[0]?.tools ?? []).map((tool) => tool.name).sort();
+  }
+
+  it("offers the vault tools when a vault is configured", async () => {
+    const names = await offeredTools({
+      OBSIDIAN_VAULT_PATH: vaultDirectory(),
+      OBSIDIAN_WATCH: "false",
+    });
+    expect(names).toEqual(["obsidian.read", "obsidian.search", "system.get_time"]);
+  });
+
+  it("has no vault tools without a vault, and still starts", async () => {
+    expect(await offeredTools({})).toEqual(["system.get_time"]);
+  });
+
+  it("has no vault tools when the configured vault cannot be opened", async () => {
+    const missing = join(tmpdir(), "anton-no-such-vault-dir");
+    expect(await offeredTools({ OBSIDIAN_VAULT_PATH: missing })).toEqual(["system.get_time"]);
+  });
+
+  it("releases the database and the vault when start-up fails after the vault opened", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "anton-start-fail-"));
+    directories.push(directory);
+    const databasePath = join(directory, "anton.sqlite");
+    // The port is taken, so listen fails after the memory service and the chat services exist.
+    const blocker = createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, LOOPBACK_HOST, resolve));
+    const { port } = blocker.address() as AddressInfo;
+    try {
+      const config = loadConfig({
+        NODE_ENV: "test",
+        ANTON_HOST: LOOPBACK_HOST,
+        ANTON_PORT: String(port),
+        ANTON_DATABASE_PATH: databasePath,
+        ANTON_LOG_LEVEL: "silent",
+        OBSIDIAN_VAULT_PATH: vaultDirectory(),
+        OBSIDIAN_WATCH: "true",
+      });
+      await expect(
+        startServer({
+          config,
+          modelProvider: undefined,
+          logger: createLogger(loggerOptionsFor(config)),
+          systemPrompt: TEST_SYSTEM_PROMPT,
+          toolRegistry: createNativeToolRegistry("test"),
+        }),
+      ).rejects.toThrow();
+      // The database was closed (its -wal file is gone). The watcher starts only after listen,
+      // so a listen failure never opens one: nothing is left running.
+      expect(existsSync(`${databasePath}-wal`)).toBe(false);
+    } finally {
+      await new Promise((resolve) => blocker.close(resolve));
+    }
   });
 });

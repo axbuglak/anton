@@ -14,6 +14,7 @@ import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createMemoryService } from "./memory/index.js";
 import type { MemoryService } from "./memory/index.js";
+import { registerVaultToolsAndGrants } from "./tools/obsidian-tools.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
 import { createPinoLogger } from "./logging/create-logger.js";
@@ -113,6 +114,17 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   let services: ChatServices | undefined;
   let memoryService: MemoryService | undefined;
   try {
+    // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
+    // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
+    memoryService = await createMemoryService({
+      obsidian: config.obsidian,
+      database,
+      clock: createSystemClock(),
+      logger,
+    });
+    // Read-only and low risk. Until per-run grants (P5) the server grants exactly this, and only
+    // when the vault tools exist.
+    const grantedPermissions = registerVaultToolsAndGrants(options.toolRegistry, memoryService);
     // Reconciles interrupted runs here, before the server listens.
     services = createChatServices({
       database,
@@ -122,6 +134,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       modelId: options.modelId ?? null,
       contextBudgetTokens: config.context.budgetTokens,
       redactor: createConfiguredRedactor(config),
+      grantedPermissions,
       // The run bounds apply with or without tools, so they are never conditional.
       agentLimits: toAgentLimits(config.agent),
       ...(options.toolRegistry === undefined
@@ -132,13 +145,6 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             maxToolResultChars: config.agent.maxToolResultChars,
             runResultBudgetChars: config.agent.runResultBudgetChars,
           }),
-    });
-    // After the migrations, so the index tables exist. Undefined without a usable vault.
-    memoryService = await createMemoryService({
-      obsidian: config.obsidian,
-      database,
-      clock: createSystemClock(),
-      logger,
     });
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptionsFor(config)),

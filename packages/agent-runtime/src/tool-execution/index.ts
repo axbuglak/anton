@@ -7,7 +7,7 @@ export { createToolExecutor } from "./create-tool-executor.js";
 export type { ToolExecutorOptions } from "./create-tool-executor.js";
 export { createDefaultPolicyGate } from "./default-policy-gate.js";
 export { createResultBudget } from "./result-budget.js";
-export { frameToolResult } from "./frame-tool-result.js";
+export { escapeForFrame, frameToolResult } from "./frame-tool-result.js";
 export { rejectionText } from "./rejection-texts.js";
 export { runSteps } from "./run-steps.js";
 export type {

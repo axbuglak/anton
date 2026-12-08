@@ -33,6 +33,11 @@ export interface ChatServicesDeps {
   readonly ids?: IdGenerator;
   /** Absent means no tools and no executor: one model call per run (P2 behaviour). */
   readonly toolCatalog?: ToolRegistry;
+  /**
+   * Permissions every run holds, until per-run grants arrive (P5). Default: none. The composition
+   * root grants only what the registered tools need (ADR-0032: `memory.read` with a vault).
+   */
+  readonly grantedPermissions?: ReadonlySet<Permission>;
   /** Cap on tool schemas per model request, `search_tools` included (P3-06). */
   readonly maxOfferedTools?: number;
   /** Bounds of one agent run. They apply with or without tools: the caller owns the config. */
@@ -80,7 +85,7 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
   reconcileInterruptedRuns(repositories, logger);
 
   // Empty means default deny: nothing is granted until the permission model (P5).
-  const grantedPermissions: ReadonlySet<Permission> = new Set();
+  const grantedPermissions: ReadonlySet<Permission> = deps.grantedPermissions ?? new Set();
   const toolSelector = createSelector(deps, grantedPermissions);
   const toolExecutor = createExecutor(deps, { repositories, clock, ids });
   const chat =

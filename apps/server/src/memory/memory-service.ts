@@ -1,4 +1,5 @@
 import type { Clock, NoteIndexStats } from "@anton/domain";
+import type { VaultFs } from "@anton/integration-obsidian";
 import { MemoryIndexError } from "@anton/memory";
 import type {
   IndexSummary,
@@ -45,6 +46,8 @@ export interface MemoryService {
   /** Single-flight: a call while a manual run is going does not start a second one. */
   reindex(options?: RunOptions): Promise<ReindexResult>;
   search(query: string, limit?: number): readonly SearchHit[];
+  /** Read-only note access for the model tools. Every path decision stays in the vault (ADR-0028). */
+  readonly notes: Pick<VaultFs, "readNote">;
   status(): MemoryStatus;
   /** Starts the catch-up scan and, when enabled, the watcher. Never rejects. Call once, after the server is wired. */
   start(): Promise<void>;
@@ -57,6 +60,7 @@ export const MAX_RECENT_ERRORS = 5;
 export interface MemoryServiceDeps {
   readonly indexer: Indexer;
   readonly search: SearchService;
+  readonly notes: Pick<VaultFs, "readNote">;
   readonly clock: Clock;
   readonly stats: () => NoteIndexStats;
   /** Absent when the watcher is disabled. */
@@ -116,6 +120,8 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
     },
 
     search: (query, limit) => deps.search.search(query, limit),
+
+    notes: deps.notes,
 
     status: () => ({
       watcher: watcher?.state() ?? "disabled",

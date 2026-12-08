@@ -73,7 +73,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P4-02](phase-4-memory/P4-02-note-parsing-and-chunking.md) | Note parsing and chunking (done, synthetic fixtures only; real-vault chunk check pending) | M |
 | [P4-03](phase-4-memory/P4-03-fts5-index-and-rebuild.md) | FTS5 index and rebuild (done, generated-vault verified only; real-vault queries pending) | M |
 | [P4-04](phase-4-memory/P4-04-vault-watcher-incremental-indexing.md) | Watcher and incremental indexing (done, generated-vault and temp-filesystem verified on macOS only; real Obsidian edit check pending) | M |
-| [P4-05](phase-4-memory/P4-05-obsidian-read-search-tools.md) | Obsidian search/read tools | S |
+| [P4-05](phase-4-memory/P4-05-obsidian-read-search-tools.md) | Obsidian search/read tools (done, fake provider and generated vault verified only; real vault and gateway check pending) | S |
 | [P4-06](phase-4-memory/P4-06-controlled-note-creation.md) | Controlled note creation | M |
 | [P4-07](phase-4-memory/P4-07-memory-records-and-provenance.md) | Memory records, provenance, review queue | M |
 | [P4-08](phase-4-memory/P4-08-retrieval-into-context.md) | Retrieval into agent context | M |

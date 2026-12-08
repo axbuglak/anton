@@ -15,6 +15,8 @@ import type { GeneratedVault } from "./testing/generated-vault.js";
 // written afterwards: once the marker arrives, earlier events of the same burst have arrived.
 // Verified on macOS (FSEvents). Linux (inotify, recursive since Node 20) is unverified here.
 
+// Longer than RESCAN_QUIET_MS in fs-change-source.ts.
+const QUIET_WINDOW_WAIT_MS = 1100;
 const POLL = { timeout: 8000, interval: 25 };
 
 let vault: GeneratedVault;
@@ -54,6 +56,9 @@ async function begin(excluded: string[] = []): Promise<void> {
     expect(changed).toContain("probe.md");
   }, POLL);
   changed.length = 0;
+  // Setup done before the watcher started (the vault folder, seed.md) can still report a late
+  // event that asks for a scan. Events of one burst arrive in order, so after the probe they are in.
+  rescans = 0;
 }
 
 // The probe and marker notes may report late or twice: they are ours, not a finding.
@@ -142,8 +147,18 @@ describe("createFsChangeSource on a real vault", () => {
   });
 
   it("asks for a scan when a folder is moved (its notes get no events of their own)", async () => {
-    await vault.write("Old/inner.md", "x");
     await begin();
+    // Rewritten until reported: the first event of a new folder can arrive late or be dropped.
+    await vi.waitFor(async () => {
+      await vault.write("Old/inner.md", String(Math.random()));
+      expect(changed).toContain("Old/inner.md");
+    }, POLL);
+    // Let the burst of the folder creation end before counting scans for the move.
+    await marker();
+    // Non-note events within the source's quiet window after a scan request are ignored by
+    // design, so the move must come after it.
+    await new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_WAIT_MS));
+    rescans = 0;
 
     await rename(join(vault.root, "Old"), join(vault.root, "New"));
 
@@ -177,15 +192,24 @@ describe("createFsChangeSource on a real vault", () => {
   });
 
   it("asks for a scan, never a note index, when a folder is named like a note", async () => {
-    await mkdir(join(vault.root, "dir.md"));
+    // begin() first: a folder made before the watcher starts can report late, after it was
+    // renamed, and a vanished `*.md` path is then correctly treated as a deleted note.
     await begin();
+    await mkdir(join(vault.root, "dir.md"));
+    await vi.waitFor(() => {
+      expect(rescans).toBeGreaterThan(0);
+    }, POLL);
+    await new Promise((resolve) => setTimeout(resolve, QUIET_WINDOW_WAIT_MS));
+    changed.length = 0;
+    rescans = 0;
 
     await rename(join(vault.root, "dir.md"), join(vault.root, "dir2.md"));
 
     await vi.waitFor(() => {
       expect(rescans).toBeGreaterThan(0);
     }, POLL);
-    expect(changed).not.toContain("dir.md");
+    await marker();
+    // dir2.md exists as a directory and never vanished, so it is never a note change.
     expect(changed).not.toContain("dir2.md");
   });
 

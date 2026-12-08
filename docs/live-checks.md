@@ -335,3 +335,12 @@ The follow-ups depend on your results, and none is done yet:
 - If the streamed tool-call shape differs from the synthetic one: the stream mapper and the synthetic fixtures are corrected from your reviewed samples.
 - Reviewed, sanitized samples become real fixtures.
 - ADR-0007 to ADR-0010 get a note for each closed open item, and the Phase 1 gate in `docs/prds/README.md` is marked passed only after the two basic requests above have succeeded.
+
+## P4-05 vault tools
+
+P4-05 ([ADR-0032](adr/0032-obsidian-search-and-read-tools.md)): the tools were verified with the fake provider and generated vaults only. The real gateway has never been offered `obsidian.search` or `obsidian.read`.
+
+| Check                         | How                                                                                                                                                | Expected                                                                                                                                                                               | Observed | Date |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- |
+| Chat against the real vault   | With the vault configured and the real gateway, ask "what do my notes say about X?" (X a topic you know) in English, German, Ukrainian or Russian. | The model calls `obsidian.search`, then `obsidian.read`, and answers with the note path as citation. The tool cards show both calls. Record whether the model picks the tools unaided. |          |      |
+| Excluded folder and long note | Ask about something that lives only in an `OBSIDIAN_EXCLUDE` folder, and ask for a note longer than 8000 characters.                               | The excluded content is never quoted. For the long note the model reads it in pieces following the truncation notice, or says it is cut.                                               |          |      |
