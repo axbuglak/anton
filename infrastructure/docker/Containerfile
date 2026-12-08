@@ -24,6 +24,8 @@ RUN chmod +x /usr/local/bin/anton-entrypoint
 # Run as the unprivileged "node" user; /data holds the SQLite file in real mode.
 RUN mkdir -p /data && chown -R node:node /app /data
 USER node
+# Corepack caches per user: fetch the pinned pnpm now so the container does not download it at start.
+RUN corepack prepare --activate && pnpm --version
 
 EXPOSE 5173
 ENTRYPOINT ["anton-entrypoint"]

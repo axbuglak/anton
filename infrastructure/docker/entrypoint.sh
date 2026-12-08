@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # Starts the backend and the web dev server, and stops the container if either one exits.
-#   ANTON_MODE=fake  (default) scripted fake model, temporary database, no credentials.
-#   ANTON_MODE=real  the configured gateway; needs the gateway settings in the environment
-#                    (see .env.example) and keeps the database on the /data volume.
+#   fake  scripted fake model, temporary database, no credentials.
+#   real  the configured gateway; needs the gateway settings in the environment (see
+#         .env.example) and keeps the database on the /data volume.
+# Chosen from ANTON_MODE if set, else real when MODEL_PROVIDER is set, else fake.
 set -euo pipefail
 
-mode="${ANTON_MODE:-fake}"
+# Explicit ANTON_MODE wins; otherwise a configured provider means the real backend.
+if [ -n "${ANTON_MODE:-}" ]; then
+  mode="$ANTON_MODE"
+elif [ -n "${MODEL_PROVIDER:-}" ]; then
+  mode=real
+else
+  mode=fake
+fi
+echo "anton entrypoint: mode=$mode" >&2
 
 case "$mode" in
   fake) backend=(pnpm dev:fake) ;;

@@ -2,9 +2,8 @@
 #   podman compose -f infrastructure/docker/compose.yaml up --build     (or: docker compose ...)
 # Then open http://localhost:5173
 #
-# Fake model (default, no credentials):  ANTON_MODE=fake
-# Real gateway:  ANTON_MODE=real, with the gateway settings from .env.example in a local .env
-#   ANTON_MODE=real podman compose -f infrastructure/docker/compose.yaml up --build
+# Real gateway: put MODEL_PROVIDER=ibm-gateway and the IBM_GATEWAY_* settings in the repo-root .env.
+# Fake model: leave MODEL_PROVIDER blank (or force it with ANTON_MODE=fake in .env).
 name: anton
 
 services:
@@ -13,9 +12,9 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/Containerfile
     image: anton-dev
-    environment:
-      ANTON_MODE: ${ANTON_MODE:-fake}
-    # Optional: the real gateway settings. Never baked into the image (.dockerignore excludes .env).
+    # No ANTON_MODE here on purpose: a value set here would override .env. The entrypoint picks
+    # the real backend when MODEL_PROVIDER is set in .env, and the fake one otherwise.
+    # The real gateway settings. Never baked into the image (.dockerignore excludes .env).
     env_file:
       - path: ../../.env
         required: false
