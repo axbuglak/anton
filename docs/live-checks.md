@@ -307,6 +307,16 @@ Plus the two basic requests of section 1 (`pnpm provider:ask` with and without `
 | Plain text request    | `pnpm provider:ask "Say hello in five words"`          | Exit 0, an answer on stdout, a summary with tokens on stderr. |          |      |
 | Streamed text request | `pnpm provider:ask --stream "Say hello in five words"` | Exit 0, text arrives incrementally, a summary on stderr.      |          |      |
 
+Assumptions made by P4-01 ([ADR-0028](adr/0028-vault-access-and-safe-paths.md)). The vault layer was tested on generated temp vaults only. Nothing has touched your real vault, and the server does not use it yet (that starts at P4-05). Do this when you are ready, with a read-only mindset: nothing here writes.
+
+Setup: put the absolute path in your local `.env` as `OBSIDIAN_VAULT_PATH`, and list private folders (finance, health, ...) in `OBSIDIAN_EXCLUDE`, comma-separated and relative to the vault.
+
+| Check                       | How                                                                                                                                      | Expected                                                                                                                                       | Observed | Date |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---- |
+| Vault path and exclusions   | Provide the vault path and the private folders (your input, needed from P4-01).                                                          | `pnpm dev` still starts. A relative path or a bad exclusion is refused with the variable name and no value.                                    |          |      |
+| Listing on the real vault   | A throwaway script that calls `createLocalVaultFs({ rootPath, excludedFolders })` and prints only `listNotes()` paths. Do not commit it. | Only `.md` notes, none under `.obsidian/`, `.trash/` or an excluded folder. Folder names with accents or other case look right.                |          |      |
+| iCloud, links and big notes | If the vault is synced (iCloud, Dropbox) or contains symlinks or very large notes, list and read one of each.                            | Links inside the vault work, links out are refused, a note over 1 MiB gives `too_large`. Record how placeholder (not downloaded) files behave. |          |      |
+
 ## What happens next
 
 The follow-ups depend on your results, and none is done yet:

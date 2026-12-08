@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
-import { workspaceSourceAlias } from "../../vitest.config.ts";
+import { workspaceSourceAliases } from "../../vitest.config.ts";
 import { resolveDevProxyTarget } from "./config/dev-proxy-target.ts";
 import { devServerFs } from "./config/dev-server-fs.ts";
 
@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
-    resolve: { alias: [workspaceSourceAlias] },
+    resolve: { alias: workspaceSourceAliases },
     server: {
       host: "127.0.0.1",
       port: DEV_PORT,

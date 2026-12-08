@@ -23,10 +23,11 @@ Parsing, indexing, writing (P4-02+).
 - The vault is a real user directory. Tests use a generated temp vault, never the real one. The real vault is never committed.
 
 ## Tasks
-- [ ] Write the ADR for the default policy above. Ask the user for the vault path and for any private folders to exclude.
-- [ ] Implement `resolveVaultPath` and `VaultFs`.
-- [ ] Security tests: `../`, encoded traversal, absolute path, symlink out, symlink within the vault (allowed), non-readable folder, oversized file, unicode normalization.
-- [ ] Startup check that the vault path exists and is a directory, with a clear error.
+- [x] Write the ADR for the default policy above (ADR-0028). Asking the user for the vault path and private folders is still pending (`docs/live-checks.md`).
+- [x] Implement `resolveVaultPath` and `VaultFs`.
+- [x] Security tests (generated temp vaults only): `../`, encoded traversal, absolute path, symlink out, symlink within the vault (allowed), non-readable folder, oversized file, unicode normalization.
+- [x] Startup check that the vault path exists and is a directory, with a clear error (`createLocalVaultFs` throws `vault_unavailable`; the server does not call it until P4-05).
+- [ ] Verification on the real vault: pending, needs the user (`docs/live-checks.md`).
 
 ## Acceptance criteria
 - All traversal and escape attempts are rejected with a typed error.

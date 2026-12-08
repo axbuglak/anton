@@ -70,7 +70,7 @@ Anton/
 - `jobs`: scheduler and durable queue.
 - `voice`: speech adapters and voice session contracts.
 - `api-client`: typed client for web/mobile/desktop.
-- `integrations`: external service adapters.
+- `integrations`: external service adapters. `integrations/obsidian` (`@anton/integration-obsidian`) is the read-only, path-safe vault access (ADR-0028).
 
 Avoid creating a package for every tiny utility. A package should represent a meaningful boundary.
 

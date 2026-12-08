@@ -245,6 +245,9 @@ importers:
       '@anton/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@anton/integration-obsidian':
+        specifier: workspace:*
+        version: link:../../integrations/obsidian
       '@anton/model-providers':
         specifier: workspace:*
         version: link:../../packages/model-providers
@@ -295,6 +298,8 @@ importers:
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.10)(esbuild@0.28.2)(tsx@4.23.15)
+
+  integrations/obsidian: {}
 
   packages/agent-runtime:
     dependencies:

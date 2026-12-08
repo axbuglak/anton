@@ -81,6 +81,13 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   maxOfferedTools: DEFAULT_MAX_OFFERED_TOOLS,
 };
 
+export interface ObsidianConfig {
+  /** Absolute path of the vault. Undefined means the Obsidian integration is off. */
+  readonly vaultPath: string | undefined;
+  /** Vault-relative folders that are never read, on top of `.obsidian` and `.trash`. */
+  readonly excludedFolders: readonly string[];
+}
+
 /**
  * Validated, immutable configuration. Built once at startup by `loadConfig` and passed down
  * by the composition root. Modules never read `process.env` themselves.
@@ -105,4 +112,5 @@ export interface AppConfig {
   readonly gateway: GatewayConfig;
   readonly agent: AgentConfig;
   readonly context: ContextConfig;
+  readonly obsidian: ObsidianConfig;
 }

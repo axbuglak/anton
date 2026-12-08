@@ -612,4 +612,48 @@ describe("loadConfig context settings", () => {
       expect(error.message).not.toContain("literal-secret-0000");
     });
   });
+
+  describe("Obsidian vault", () => {
+    it("is disabled when no vault path is set", () => {
+      const config = loadConfig({});
+      expect(config.obsidian.vaultPath).toBeUndefined();
+      expect(config.obsidian.excludedFolders).toEqual([]);
+    });
+
+    it("treats a blank placeholder as unset", () => {
+      expect(loadConfig({ OBSIDIAN_VAULT_PATH: "  ", OBSIDIAN_EXCLUDE: "" }).obsidian).toEqual({
+        vaultPath: undefined,
+        excludedFolders: [],
+      });
+    });
+
+    it("reads the vault path and a trimmed, de-duplicated exclusion list", () => {
+      const config = loadConfig({
+        OBSIDIAN_VAULT_PATH: "/tmp/anton-test-vault",
+        OBSIDIAN_EXCLUDE: " Finance, Health/Private ,Finance,",
+      });
+      expect(config.obsidian.vaultPath).toBe("/tmp/anton-test-vault");
+      expect(config.obsidian.excludedFolders).toEqual(["Finance", "Health/Private"]);
+      expect(Object.isFrozen(config.obsidian)).toBe(true);
+    });
+
+    it("rejects a relative vault path without echoing it", () => {
+      const error = captureConfigError({ OBSIDIAN_VAULT_PATH: "relative/FAKE-PRIVATE-DIR" });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["OBSIDIAN_VAULT_PATH"]);
+      expect(error.message).not.toContain("FAKE-PRIVATE-DIR");
+    });
+
+    it.each(["../Outside", "/abs/folder", "Notes\\..\\x", "a/../b"])(
+      "rejects the exclusion %s without echoing it",
+      (entry) => {
+        const error = captureConfigError({
+          OBSIDIAN_VAULT_PATH: "/tmp/v",
+          OBSIDIAN_EXCLUDE: `Good,${entry}`,
+        });
+        expect(error.issues.map((issue) => issue.variable)).toEqual(["OBSIDIAN_EXCLUDE"]);
+        expect(error.message).not.toContain(entry);
+        expect(error.message).not.toContain("Good");
+      },
+    );
+  });
 });

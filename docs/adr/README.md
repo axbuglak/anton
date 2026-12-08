@@ -33,3 +33,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0025](0025-tool-discovery.md)                                       | Deterministic tool discovery                            | Accepted | 2026-12-04 |
 | [0026](0026-first-native-tools.md)                                   | First native tools and the tool contract helper         | Accepted | 2026-12-07 |
 | [0027](0027-tool-activity-ui.md)                                     | Tool activity in the UI                                 | Accepted | 2026-12-07 |
+| [0028](0028-vault-access-and-safe-paths.md)                          | Vault access and safe paths                             | Accepted | 2026-12-08 |

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "vitest/config";
 import { LIVE_NOT_RUN_NOTICE, parseLiveFlag } from "./infrastructure/scripts/live-flag.mjs";
-import { workspaceSourceAlias } from "./vitest.config.ts";
+import { workspaceSourceAliases } from "./vitest.config.ts";
 
 const LIVE_TEST_TIMEOUT_MS = 180_000;
 const ENV_FILE = new URL("./.env", import.meta.url);
@@ -21,7 +21,7 @@ if (parseLiveFlag(process.env["ANTON_LIVE_TESTS"]) === "skip") {
 }
 
 export default defineConfig({
-  resolve: { alias: [workspaceSourceAlias] },
+  resolve: { alias: workspaceSourceAliases },
   test: {
     include: ["{apps,packages,integrations}/*/src/**/*.live.test.ts"],
     // Real requests share one gateway key and rate limit, so files run one at a time.

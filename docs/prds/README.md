@@ -69,7 +69,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 ## Phase 4 — Obsidian and memory
 | ID | Title | Size |
 |---|---|---|
-| [P4-01](phase-4-memory/P4-01-vault-access-and-safe-paths.md) | Vault access and safe paths | M |
+| [P4-01](phase-4-memory/P4-01-vault-access-and-safe-paths.md) | Vault access and safe paths (done, generated-vault tests only; real vault path pending) | M |
 | [P4-02](phase-4-memory/P4-02-note-parsing-and-chunking.md) | Note parsing and chunking | M |
 | [P4-03](phase-4-memory/P4-03-fts5-index-and-rebuild.md) | FTS5 index and rebuild | M |
 | [P4-04](phase-4-memory/P4-04-vault-watcher-incremental-indexing.md) | Watcher and incremental indexing | M |

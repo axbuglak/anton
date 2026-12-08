@@ -54,4 +54,4 @@ P3-05 (context builder, ADR-0024, decisions/context-builder) is done, verified w
 - [Tool definition and registry (P3-02)](../decisions/tool-definition-and-registry.md): P3-02 is done and recorded here.
 - [Tool execution pipeline (P3-03)](../decisions/tool-execution-pipeline.md): P3-03 is done and recorded here.
 - [Context builder, system prompt and request redaction (P3-05)](../decisions/context-builder.md): P3-05 is done (mock and fake only).
-- [Deterministic tool discovery (P3-06)](../decisions/tool-discovery.md): P3-06 is done (mock and fake only). P3-07 (first native tools, ADR-0026, decisions/first-native-tools) is done (fake and mock only); P3-08 is next.
+- [Deterministic tool discovery (P3-06)](../decisions/tool-discovery.md): P3-06 is done (mock and fake only). P3-07 (first native tools, ADR-0026, decisions/first-native-tools) is done (fake and mock only); P3-08 is next. P4-01 (vault access and safe paths, ADR-0028, decisions/vault-access-and-safe-paths) is done on generated temp vaults only; the real vault path is a pending user item and nothing is wired into the server yet.

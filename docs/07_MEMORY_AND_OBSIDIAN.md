@@ -64,6 +64,8 @@ Initial capabilities:
 - Rebuild indexes.
 - Preserve Markdown formatting and frontmatter.
 
+Configuration: `OBSIDIAN_VAULT_PATH` (absolute, optional: unset disables the integration) and `OBSIDIAN_EXCLUDE` (comma-separated vault-relative folders). Readable: the whole vault except `.obsidian/`, `.trash/` and the excluded folders. Writable: only `Anton/`. Exclusions are spelling-based (excluding a symlinked folder does not exclude its real target), a note name containing `%2f`, a backslash or NUL is unreadable by design, hardlinks are not detected, and nothing calls the vault layer until P4-05. Details and attack cases: [ADR-0028](adr/0028-vault-access-and-safe-paths.md).
+
 Use safe path resolution:
 - Resolve requested paths against the configured vault root.
 - Reject path traversal.

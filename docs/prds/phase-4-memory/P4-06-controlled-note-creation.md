@@ -33,3 +33,6 @@ Updating or deleting existing notes. A later PRD may add `obsidian.append` under
 Ask Anton to save a note, check the file in Obsidian, ask it to create the same title again, and confirm that a second file appears.
 
 Spec refs: FR-005, §7.5, §9.4, §15 Phase 4.
+
+## Inherited from P4-01
+`canWrite` in `integrations/obsidian` is lexical only. This PRD must `realpath` the parent directory, require it to be inside `<realRoot>/Anton` (exact case), and create files with `O_NOFOLLOW|O_EXCL`, refusing symlink and hardlink targets (nlink 1). `canWrite` already denies `.obsidian` and `.trash` segments below `Anton/`.

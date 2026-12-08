@@ -6,6 +6,7 @@ import {
   TOOL_DISCOVERY_LIMITS,
 } from "@anton/agent-runtime";
 import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
+import { VaultError, parseExcludedFolder } from "@anton/integration-obsidian";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
 import {
@@ -21,6 +22,7 @@ import {
   type AppConfig,
   type ContextConfig,
   type GatewayConfig,
+  type ObsidianConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
 import { isExactHttpOrigin } from "./exact-origin.js";
@@ -126,6 +128,46 @@ const redactionLiterals = z
     error: "no value may be part of a redaction marker",
   });
 
+const MAX_EXCLUDED_FOLDERS = 50;
+
+function isValidExcludedFolder(entry: string): boolean {
+  try {
+    parseExcludedFolder(entry);
+    return true;
+  } catch (error) {
+    if (error instanceof VaultError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+// The vault is the user's own directory, so a relative path would depend on the working directory.
+const vaultPath = z
+  .string()
+  .trim()
+  .refine((value) => !value.includes("\0"), { error: "must be a valid directory path" })
+  .refine((value) => isAbsolute(value), { error: "must be an absolute path" });
+
+// Each entry goes through the same parser as every runtime path, so what is accepted here cannot
+// later fail or mean something else. The messages are fixed: folder names can be private.
+const excludedFolders = z
+  .string()
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    ),
+  ])
+  .refine((entries) => entries.length <= MAX_EXCLUDED_FOLDERS, {
+    error: `must list at most ${String(MAX_EXCLUDED_FOLDERS)} folders`,
+  })
+  .refine((entries) => entries.every(isValidExcludedFolder), {
+    error: "must be comma-separated folder paths relative to the vault, without .. or a leading /",
+  });
+
 const gatewayBaseUrl = z.string().superRefine((value, context) => {
   // The same rules the adapter enforces itself. The problem text is fixed, never the value.
   const problem = findBaseUrlProblem(value);
@@ -200,6 +242,9 @@ const envObjectSchema = z.object({
     MAX_CONTEXT_BUDGET_TOKENS,
   ).default(DEFAULT_CONTEXT_CONFIG.budgetTokens),
   ANTON_REDACTION_LITERALS: redactionLiterals.optional(),
+  // Unset disables the Obsidian integration. Nothing else depends on it.
+  OBSIDIAN_VAULT_PATH: vaultPath.optional(),
+  OBSIDIAN_EXCLUDE: excludedFolders.optional(),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -258,6 +303,13 @@ function buildContextConfig(values: EnvValues): ContextConfig {
   };
 }
 
+function buildObsidianConfig(values: EnvValues): ObsidianConfig {
+  return {
+    vaultPath: values.OBSIDIAN_VAULT_PATH,
+    excludedFolders: Object.freeze(values.OBSIDIAN_EXCLUDE ?? []),
+  };
+}
+
 function resolveAllowedOrigins(values: EnvValues): readonly string[] {
   if (values.ANTON_ALLOWED_ORIGINS !== undefined) {
     return Object.freeze(values.ANTON_ALLOWED_ORIGINS);
@@ -306,5 +358,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     gateway: Object.freeze(buildGatewayConfig(values)),
     agent: Object.freeze(buildAgentConfig(values)),
     context: Object.freeze(buildContextConfig(values)),
+    obsidian: Object.freeze(buildObsidianConfig(values)),
   });
 }

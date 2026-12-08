@@ -13,6 +13,7 @@
     { "path": "../../packages/database/tsconfig.build.json" },
     { "path": "../../packages/agent-runtime/tsconfig.build.json" },
     { "path": "../../packages/tool-registry/tsconfig.build.json" },
+    { "path": "../../integrations/obsidian/tsconfig.build.json" },
     { "path": "../../packages/domain/tsconfig.build.json" }
   ]
 }
