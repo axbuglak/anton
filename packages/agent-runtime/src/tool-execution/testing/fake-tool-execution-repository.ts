@@ -50,6 +50,7 @@ export function createFakeToolExecutionRepository(): FakeToolExecutionRepository
         argumentsHash: input.argumentsHash,
         resultChars: null,
         truncated: false,
+        policy: input.policy ?? null,
         startedAt: FIXED_TIME,
         completedAt: null,
       });
@@ -68,6 +69,7 @@ export function createFakeToolExecutionRepository(): FakeToolExecutionRepository
         argumentsHash: input.argumentsHash,
         resultChars: null,
         truncated: false,
+        policy: input.policy ?? null,
         startedAt: FIXED_TIME,
         completedAt: FIXED_TIME,
       });

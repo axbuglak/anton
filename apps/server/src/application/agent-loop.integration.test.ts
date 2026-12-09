@@ -1,9 +1,5 @@
-import {
-  ToolPipelineError,
-  createDefaultPolicyGate,
-  createRealScheduler,
-  createToolExecutor,
-} from "@anton/agent-runtime";
+import { ToolPipelineError, createRealScheduler, createToolExecutor } from "@anton/agent-runtime";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import type { ToolExecutor } from "@anton/agent-runtime";
 import type { AntonEvent, JsonValue, StoredMessage, ToolCall } from "@anton/domain";
 import { AuthError, IbmGatewayProvider, UnavailableError } from "@anton/model-providers";
@@ -99,7 +95,7 @@ function buildToolStack(
   const executor = createToolExecutor({
     catalog: registry,
     executions: parts.repositories.toolExecutions,
-    policy: createDefaultPolicyGate(),
+    policy: createTestPolicy(),
     clock: parts.clock,
     ids: parts.ids,
     logger: parts.logger,

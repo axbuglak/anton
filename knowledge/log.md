@@ -1,3 +1,7 @@
+## 2026-12-09
+* **Creation** [2026-12-09T14:00:00Z]: Documented concept `decisions/policy-engine.md` (Policy engine and approval hard stop (P5-01)). — P5-01 done: pure policy engine, reason codes on tool_executions, require_approval as a hard stop until P5-03
+* **Update** [2026-12-09T14:00:00Z]: Updated concept `architecture/tool-execution-pipeline.md`. — The stub policy gate is replaced by the injected policy engine
+
 ## 2026-12-04
 * **Update** [2026-12-04T18:49:12Z]: Updated concept `plan/prd-roadmap.md`. — P3-06 done (mock and fake only); P3-07 is next
 * **Relate** [2026-12-04T18:48:41Z]: Linked `plan/prd-roadmap.md` to `decisions/tool-discovery.md` (P3-06 is done (mock and fake only); P3-07 is next.).

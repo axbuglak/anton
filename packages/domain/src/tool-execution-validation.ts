@@ -2,6 +2,7 @@ import { RepositoryError } from "./repository-errors.js";
 import type { NewTerminalToolExecution, NewToolExecution } from "./tool-execution-repository.js";
 import type { ToolExecutionFinish } from "./tool-execution-repository.js";
 import { TOOL_FAILURE_CODES, TOOL_REJECTION_REASONS } from "./tool-execution.js";
+import { isConsistentPolicyOutcome } from "./tool-policy.js";
 
 // Callers can cross a JS boundary, so every check below treats its input as unknown.
 // A mistake is `invalid_tool_execution` with a fixed text, never a raw SQLite constraint
@@ -78,6 +79,20 @@ function isArgumentsHash(value: unknown): boolean {
   return isMatchingText(value, ARGUMENTS_HASH_PATTERN, ARGUMENTS_HASH_LENGTH);
 }
 
+/** An absent policy is fine. A present one is exactly `{ decision, reason }` from the closed lists. */
+function assertValidPolicy(candidate: Loose, allowedDecisions: readonly string[]): void {
+  const policy = candidate?.["policy"];
+  if (policy === undefined) return;
+  if (
+    !isObject(policy) ||
+    !hasOnlyKeys(policy, ["decision", "reason"]) ||
+    !isConsistentPolicyOutcome(policy["decision"], policy["reason"]) ||
+    !allowedDecisions.includes(policy["decision"] as string)
+  ) {
+    reject();
+  }
+}
+
 /** Throws `invalid_tool_execution` when the ids, key, tool ID or hash of a started call are not storable. */
 export function assertValidNewToolExecution(input: NewToolExecution): void {
   const candidate = input as unknown as Loose;
@@ -85,6 +100,8 @@ export function assertValidNewToolExecution(input: NewToolExecution): void {
   if (!isToolId(candidate?.["toolId"]) || !isArgumentsHash(candidate?.["argumentsHash"])) {
     reject();
   }
+  // A call that starts running was allowed: nothing else may be recorded for it.
+  assertValidPolicy(candidate, ["allow"]);
 }
 
 function assertValidTerminalOutcome(outcome: unknown): asserts outcome is Loose & object {
@@ -108,6 +125,11 @@ export function assertValidNewTerminalToolExecution(input: NewTerminalToolExecut
   assertValidIdentity(candidate);
   const outcome = candidate?.["outcome"];
   assertValidTerminalOutcome(outcome);
+  // A `deny` or `require_approval` call is rejected; a cancelled one may have been allowed.
+  assertValidPolicy(
+    candidate,
+    outcome["status"] === "rejected" ? ["allow", "deny", "require_approval"] : ["allow"],
+  );
   const toolId = candidate?.["toolId"];
   const argumentsHash = candidate?.["argumentsHash"];
   if (outcome["status"] === "cancelled") {

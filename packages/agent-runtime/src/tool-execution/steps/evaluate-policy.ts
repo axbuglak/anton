@@ -1,6 +1,7 @@
-import type { JsonObject } from "@anton/domain";
+import { isPolicyDecisionKind, isPolicyReasonCode } from "@anton/domain";
+import type { JsonObject, PolicyOutcome } from "@anton/domain";
 import type { ToolLogger } from "@anton/tool-registry";
-import type { PolicyDecision, PolicyGate, Step } from "../contracts.js";
+import type { ExecutionDraft, PolicyGate, Step, StepResult } from "../contracts.js";
 import { readErrorClass } from "../error-class.js";
 import { requireParsed } from "./require-draft-fields.js";
 
@@ -8,25 +9,23 @@ const POLICY_FAILED_MESSAGE = "The policy gate failed, so the call was denied";
 const POLICY_JUNK_MESSAGE = "The policy gate returned no valid decision, so the call was denied";
 // A fixed label: what the gate returned is never logged, because it is not under our control.
 const JUNK_DECISION_CLASS = "InvalidPolicyDecision";
-
-/**
- * Every decision kind the application knows. A `Record` keyed by the union makes the compiler
- * refuse a new kind (P5-01 `require_approval`) until it is listed here and handled below.
- */
-const KNOWN_DECISION_KINDS: Record<PolicyDecision["decision"], true> = { allow: true, deny: true };
+const FAIL_CLOSED: PolicyOutcome = { decision: "deny", reason: "policy_error" };
 
 function assertNever(value: never): never {
   // Reachable only through a typing bug, never through gate output (that is validated first).
   throw new Error(`Unhandled policy decision kind: ${JSON.stringify(value)}`);
 }
 
-/** Anything that is not a known decision kind is `undefined`, so the caller can deny it. */
-function asKnownDecision(raw: unknown): PolicyDecision | undefined {
+/**
+ * Accepts exactly a known decision with a known reason code and returns a fresh copy of those two
+ * fields. Anything else is `undefined`, so the caller denies it. Reading the fields can throw
+ * (a hostile getter): the caller treats that as a failed gate.
+ */
+function asKnownOutcome(raw: unknown): PolicyOutcome | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const kind: unknown = (raw as { decision?: unknown }).decision;
-  if (typeof kind !== "string" || !Object.hasOwn(KNOWN_DECISION_KINDS, kind)) return undefined;
-  // The kind is one of the keys above, and the policy step never reads any other field.
-  return raw as PolicyDecision;
+  const { decision, reason } = raw as { decision?: unknown; reason?: unknown };
+  if (!isPolicyDecisionKind(decision) || !isPolicyReasonCode(reason)) return undefined;
+  return { decision, reason };
 }
 
 /**
@@ -50,27 +49,23 @@ export interface EvaluatePolicyDeps {
 
 /**
  * Step 5. Asks the policy gate. Fail closed: a gate that throws, rejects, or returns anything
- * that is not exactly a known decision is a denial. Logged by sanitized class or a fixed label
- * only, never by the content of what the gate said.
+ * that is not exactly a known decision with a known reason is a denial recorded as
+ * `policy_error`. Logged by sanitized class or a fixed label only, never by the content of what
+ * the gate said.
  *
- * P5-01 adds `require_approval` to `PolicyDecision`. `KNOWN_DECISION_KINDS` and the
- * `assertNever` default then stop the build, which is the place that must pause the run for
- * approval.
+ * `require_approval` is a HARD STOP until the approval flow exists (P5-02, P5-03): the call is
+ * rejected, never runs, and the row records the decision. P5-03 replaces that branch with the
+ * approval step.
  */
 export function createEvaluatePolicyStep(deps: EvaluatePolicyDeps): Step {
-  const deny = (
-    draft: Parameters<Step>[0],
-    toolId: string,
-    errorClass: string,
-    message: string,
-  ) => {
+  const deny = (draft: ExecutionDraft, toolId: string, errorClass: string, message: string) => {
     deps.logger.error({ runId: draft.scope.runId, toolId, errorClass }, message);
-    return { kind: "reject", reason: "policy_denied" } as const;
+    return { kind: "reject", reason: "policy_denied", policy: FAIL_CLOSED } as const;
   };
 
-  return async (draft) => {
+  return async (draft): Promise<StepResult> => {
     const { tool, input, argumentsHash } = requireParsed(draft);
-    let decision: PolicyDecision | undefined;
+    let outcome: PolicyOutcome | undefined;
     try {
       const raw: unknown = await deps.policy.evaluate({
         tool,
@@ -79,20 +74,21 @@ export function createEvaluatePolicyStep(deps: EvaluatePolicyDeps): Step {
         runId: draft.scope.runId,
         conversationId: draft.scope.conversationId,
       });
-      decision = asKnownDecision(raw);
+      outcome = asKnownOutcome(raw);
     } catch (error) {
       return deny(draft, tool.id, readErrorClass(error), POLICY_FAILED_MESSAGE);
     }
-    if (decision === undefined) {
+    if (outcome === undefined) {
       return deny(draft, tool.id, JUNK_DECISION_CLASS, POLICY_JUNK_MESSAGE);
     }
-    switch (decision.decision) {
+    switch (outcome.decision) {
       case "allow":
-        return { kind: "continue", draft };
+        return { kind: "continue", draft: { ...draft, policy: outcome } };
       case "deny":
-        return { kind: "reject", reason: "policy_denied" };
+      case "require_approval":
+        return { kind: "reject", reason: "policy_denied", policy: outcome };
       default:
-        return assertNever(decision);
+        return assertNever(outcome.decision);
     }
   };
 }

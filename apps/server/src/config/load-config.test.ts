@@ -780,3 +780,23 @@ describe("loadConfig context settings", () => {
     );
   });
 });
+
+describe("loadConfig policy file", () => {
+  it("is unset by default", () => {
+    expect(loadConfig({}).policyFile).toBeUndefined();
+    expect(loadConfig({ ANTON_POLICY_FILE: "  " }).policyFile).toBeUndefined();
+  });
+
+  it("takes an absolute path", () => {
+    expect(loadConfig({ ANTON_POLICY_FILE: "/etc/anton/policy.json" }).policyFile).toBe(
+      "/etc/anton/policy.json",
+    );
+  });
+
+  it("refuses a relative path without echoing it", () => {
+    const error = captureConfigError({ ANTON_POLICY_FILE: "policy-SECRET.json" });
+
+    expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_POLICY_FILE"]);
+    expect(error.message).not.toContain("policy-SECRET");
+  });
+});

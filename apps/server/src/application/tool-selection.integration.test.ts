@@ -1,9 +1,6 @@
 import { createToolDiscovery } from "./tool-discovery.js";
-import {
-  createDefaultPolicyGate,
-  createRealScheduler,
-  createToolExecutor,
-} from "@anton/agent-runtime";
+import { createRealScheduler, createToolExecutor } from "@anton/agent-runtime";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import type { ToolSelectionQuery, ToolSelector } from "@anton/agent-runtime";
 import type { ToolCall } from "@anton/domain";
 import type { FakeScript } from "@anton/model-providers";
@@ -39,7 +36,7 @@ function stackFor(registry: ToolRegistry, parts: ToolStackParts) {
   const executor = createToolExecutor({
     catalog: registry,
     executions: parts.repositories.toolExecutions,
-    policy: createDefaultPolicyGate(),
+    policy: createTestPolicy(),
     clock: parts.clock,
     ids: parts.ids,
     logger: parts.logger,

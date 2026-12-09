@@ -12,8 +12,23 @@ export type {
 } from "./messages.js";
 export { assistantMessage, systemMessage, toolResultMessage, userMessage } from "./messages.js";
 export type { Usage } from "./usage.js";
-export type { Permission, RiskLevel } from "./tool-policy.js";
-export { PERMISSIONS, RISK_LEVELS } from "./tool-policy.js";
+export type {
+  Permission,
+  PolicyDecisionKind,
+  PolicyOutcome,
+  PolicyReasonCode,
+  RiskLevel,
+} from "./tool-policy.js";
+export {
+  PERMISSIONS,
+  POLICY_DECISIONS,
+  POLICY_REASON_CODES,
+  POLICY_REASON_DECISION,
+  RISK_LEVELS,
+  isConsistentPolicyOutcome,
+  isPolicyDecisionKind,
+  isPolicyReasonCode,
+} from "./tool-policy.js";
 export type { Conversation, ConversationPatch, NewConversation } from "./conversation.js";
 export { DEFAULT_CONVERSATION_TITLE, MAX_TITLE_LENGTH, normalizeTitle } from "./conversation.js";
 export type { Page, PageRequest } from "./pagination.js";

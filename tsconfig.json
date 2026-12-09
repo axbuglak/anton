@@ -14,6 +14,9 @@
       "path": "packages/tool-registry"
     },
     {
+      "path": "packages/policy"
+    },
+    {
       "path": "packages/agent-runtime"
     },
     {

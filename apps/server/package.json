@@ -19,6 +19,7 @@
     "@anton/integration-obsidian": "workspace:*",
     "@anton/memory": "workspace:*",
     "@anton/model-providers": "workspace:*",
+    "@anton/policy": "workspace:*",
     "@anton/shared": "workspace:*",
     "@anton/tool-registry": "workspace:*",
     "fastify": "^5.12.8",

@@ -1,8 +1,5 @@
-import {
-  createDefaultPolicyGate,
-  createRealScheduler,
-  createToolExecutor,
-} from "@anton/agent-runtime";
+import { createRealScheduler, createToolExecutor } from "@anton/agent-runtime";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import { assistantMessage, toolResultMessage, userMessage } from "@anton/domain";
 import type { Message, StoredMessage, ToolCall } from "@anton/domain";
 import { IbmGatewayProvider } from "@anton/model-providers";
@@ -44,7 +41,7 @@ function buildToolStack(parts: ToolStackParts, resultBody: string = "plain resul
   const executor = createToolExecutor({
     catalog: registry,
     executions: parts.repositories.toolExecutions,
-    policy: createDefaultPolicyGate(),
+    policy: createTestPolicy(),
     clock: parts.clock,
     ids: parts.ids,
     logger: parts.logger,

@@ -22,7 +22,8 @@ async function parsedDraft(
   if (resolved.kind !== "continue") throw new Error("setup failed");
   const parsed = await parseArguments(resolved.draft);
   if (parsed.kind !== "continue") throw new Error("setup failed");
-  return parsed.draft;
+  // What the policy step leaves on a draft it allowed. The guard refuses a draft without it.
+  return { ...parsed.draft, policy: { decision: "allow", reason: "low_risk_allowed" } };
 }
 
 function guardDeps(harness: ReturnType<typeof createExecutorHarness>) {
@@ -206,4 +207,35 @@ describe("runFinalGuard", () => {
 
     expect(result).not.toBeInstanceOf(Promise);
   });
+
+  it.each([
+    ["no policy outcome", undefined],
+    [
+      "a require_approval outcome",
+      { decision: "require_approval", reason: "medium_risk_needs_approval" },
+    ],
+    ["a deny outcome", { decision: "deny", reason: "folder_not_allowed" }],
+  ] as const)(
+    "refuses to start a call with %s and records it as rejected",
+    async (_name, policy) => {
+      const harness = createExecutorHarness();
+      const parsed = await parsedDraft(harness);
+      const withoutPolicy: ExecutionDraft = { ...parsed };
+      delete (withoutPolicy as { policy?: unknown }).policy;
+      const draft: ExecutionDraft =
+        policy === undefined ? withoutPolicy : { ...withoutPolicy, policy };
+
+      const result = runFinalGuard(guardDeps(harness), draft);
+
+      expect(result.kind).toBe("rejected");
+      expect(result.kind === "rejected" && result.reason).toBe("policy_denied");
+      expect(harness.repository.rows).toHaveLength(1);
+      expect(harness.repository.rows[0]).toMatchObject({
+        status: "rejected",
+        rejectionReason: "policy_denied",
+        policy: policy ?? { decision: "deny", reason: "policy_error" },
+      });
+      expect(harness.repository.rows.some((row) => row.status === "running")).toBe(false);
+    },
+  );
 });

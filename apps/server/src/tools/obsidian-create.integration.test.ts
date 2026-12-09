@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import {
-  createDefaultPolicyGate,
-  createRealScheduler,
-  createToolExecutor,
-} from "@anton/agent-runtime";
+import { createRealScheduler, createToolExecutor } from "@anton/agent-runtime";
 import type { PolicyGate } from "@anton/agent-runtime";
 import type { JsonObject, Permission } from "@anton/domain";
+import { parsePolicyConfig } from "@anton/policy";
 import { afterEach, describe, expect, it } from "vitest";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import { textScript, useChatHarness } from "../application/chat-test-harness.js";
 import type { ToolStackParts } from "../application/chat-test-harness.js";
 import { createToolDiscovery } from "../application/tool-discovery.js";
@@ -18,12 +16,16 @@ import type { VaultFixture } from "./obsidian-fixtures.test-support.js";
 import { registerObsidianTools, registerVaultToolsAndGrants } from "./obsidian-tools.js";
 
 // Real chat service, loop, pipeline, SQLite, search index and a generated vault. Only the model is
-// scripted. The default policy denies medium risk (P5-01 is not built), so the tests that need a
-// write use a TEST-ONLY gate that allows it, to prove the write path end to end.
+// scripted. The real policy engine (P5-01) answers `require_approval` for this tool by default and
+// there is no approval path yet, so the default install cannot write. The tests that prove the
+// write path end to end use the one legitimate way past it: a policy FILE the user wrote that sets
+// `tools["obsidian.create"] = "allow"`. No approval is faked.
 
 const createHarness = useChatHarness();
 const READ_AND_WRITE: ReadonlySet<Permission> = new Set<Permission>(["memory.read", "files.write"]);
-const ALLOW_MEDIUM_GATE: PolicyGate = { evaluate: () => ({ decision: "allow" }) };
+const USER_ALLOWS_CREATE: PolicyGate = createTestPolicy({
+  config: parsePolicyConfig('{"version":1,"tools":{"obsidian.create":"allow"}}'),
+});
 
 const USER_NOTES = {
   "Garden.md": "# Garden\n\nTomatoes need sun.\n",
@@ -110,7 +112,7 @@ const CREATE_ARGS = {
 describe("obsidian.create registration", () => {
   it("is absent without the write switches, and the default install cannot write", async () => {
     const { registry, vault } = await setup({
-      gate: createDefaultPolicyGate(),
+      gate: createTestPolicy(),
       granted: new Set<Permission>(["memory.read"]),
       writes: false,
     });
@@ -119,7 +121,7 @@ describe("obsidian.create registration", () => {
   });
 
   it("is registered with both switches, with risk medium and files.write", async () => {
-    const { registry } = await setup({ gate: createDefaultPolicyGate(), granted: READ_AND_WRITE });
+    const { registry } = await setup({ gate: createTestPolicy(), granted: READ_AND_WRITE });
     const tool = registry.list().find((entry) => entry.id === "obsidian.create");
     expect(tool).toMatchObject({ risk: "medium", permissions: ["files.write"], enabled: true });
   });
@@ -134,7 +136,7 @@ describe("obsidian.create registration", () => {
   });
 
   it("is not offered to a run without the files.write grant", async () => {
-    const { selector } = await setup({ gate: createDefaultPolicyGate(), granted: READ_AND_WRITE });
+    const { selector } = await setup({ gate: createTestPolicy(), granted: READ_AND_WRITE });
     const offered = selector.select({
       runId: "run_a",
       userText: "save a note",
@@ -145,9 +147,9 @@ describe("obsidian.create registration", () => {
 });
 
 describe("obsidian.create through the real pipeline", () => {
-  it("is DENIED by the default policy even when the run holds the grant", async () => {
+  it("is a hard stop under the default policy even when the run holds the grant", async () => {
     const { harness, vault } = await setup({
-      gate: createDefaultPolicyGate(),
+      gate: createTestPolicy(),
       granted: READ_AND_WRITE,
     });
     const before = hashTree(vault.root);
@@ -157,13 +159,22 @@ describe("obsidian.create through the real pipeline", () => {
 
     const executions = harness.storage.toolExecutions.listByRun(runId);
     expect(executions).toHaveLength(1);
-    expect(executions[0]?.status).not.toBe("succeeded");
+    expect(executions[0]).toMatchObject({
+      status: "rejected",
+      rejectionReason: "policy_denied",
+      policy: { decision: "require_approval", reason: "medium_risk_needs_approval" },
+    });
     expect(hashTree(vault.root)).toEqual(before);
+    const toolMessage = JSON.stringify(
+      harness.provider.requests[1]?.messages.find((message) => message.role === "tool"),
+    );
+    expect(toolMessage).toContain("approval");
+    expect(toolMessage).not.toContain("Berlin");
   });
 
   it("is denied by the permission check when the run holds no files.write grant", async () => {
     const { harness, vault } = await setup({
-      gate: ALLOW_MEDIUM_GATE,
+      gate: USER_ALLOWS_CREATE,
       granted: new Set<Permission>(["memory.read"]),
     });
     const before = hashTree(vault.root);
@@ -175,7 +186,7 @@ describe("obsidian.create through the real pipeline", () => {
   });
 
   it("writes the note, finds it immediately, and stores hashes and sizes only", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     const userBefore = hashTree(vault.root);
     harness.provider.enqueue([...call("call_1", "obsidian.create", CREATE_ARGS)]);
     harness.provider.enqueue(textScript("Saved."));
@@ -218,7 +229,7 @@ describe("obsidian.create through the real pipeline", () => {
   });
 
   it("creates a second file for the same title and never overwrites", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     harness.provider.enqueue([...call("call_1", "obsidian.create", CREATE_ARGS)]);
     harness.provider.enqueue([
       ...call("call_2", "obsidian.create", { ...CREATE_ARGS, body: "second body Quittenbrot" }),
@@ -242,26 +253,28 @@ describe("obsidian.create through the real pipeline", () => {
     ]);
   });
 
-  it("returns a fixed error result for a folder outside the allowlist and writes nothing", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+  it("is denied by the policy for any folder outside the allowlist, and writes nothing", async () => {
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     const before = hashTree(vault.root);
-    for (const folder of ["Notes", "Anton/Other", "Anton/../Notes", "../x", "/etc"]) {
+    const folders = ["Notes", "Anton/Other", "Anton/../Notes", "../x", "/etc", "anton/inbox"];
+    const runIds: string[] = [];
+    for (const [index, folder] of folders.entries()) {
       harness.provider.enqueue([
-        ...call(`call_${String(folder.length)}`, "obsidian.create", { ...CREATE_ARGS, folder }),
+        ...call(`call_${String(index)}`, "obsidian.create", { ...CREATE_ARGS, folder }),
       ]);
       harness.provider.enqueue(textScript("refused"));
-      await ask(harness, "save");
-      const message = JSON.stringify(
-        harness.provider.requests.at(-1)?.messages.find((entry) => entry.role === "tool"),
-      );
-      expect(message).toMatch(/invalid_folder|folder_not_allowed/);
-      expect(message).not.toContain(vault.root);
+      runIds.push(await ask(harness, "save"));
+    }
+    for (const runId of runIds) {
+      const [row] = harness.storage.toolExecutions.listByRun(runId);
+      expect(row).toMatchObject({ status: "rejected", rejectionReason: "policy_denied" });
+      expect(["folder_not_allowed", "folder_argument_invalid"]).toContain(row?.policy?.reason);
     }
     expect(hashTree(vault.root)).toEqual(before);
   });
 
   it("keeps a hostile title, body and tags out of the Anton frontmatter", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     harness.provider.enqueue([
       ...call("call_1", "obsidian.create", {
         folder: "Anton/Inbox",
@@ -282,7 +295,7 @@ describe("obsidian.create through the real pipeline", () => {
   });
 
   it("rejects an invalid tag or an oversized body at validation, before anything runs", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     const before = hashTree(vault.root);
     harness.provider.enqueue([...call("c1", "obsidian.create", { ...CREATE_ARGS, tags: ["a b"] })]);
     harness.provider.enqueue([
@@ -297,7 +310,7 @@ describe("obsidian.create through the real pipeline", () => {
   });
 
   it("survives a full reindex and a second reindex without duplication", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     harness.provider.enqueue([...call("call_1", "obsidian.create", CREATE_ARGS)]);
     harness.provider.enqueue(textScript("Saved."));
     await ask(harness, "save");
@@ -310,7 +323,7 @@ describe("obsidian.create through the real pipeline", () => {
   });
 
   it("stops after five creates in one run with a fixed typed error", async () => {
-    const { harness, vault } = await setup({ gate: ALLOW_MEDIUM_GATE, granted: READ_AND_WRITE });
+    const { harness, vault } = await setup({ gate: USER_ALLOWS_CREATE, granted: READ_AND_WRITE });
     for (let index = 1; index <= 6; index += 1) {
       harness.provider.enqueue([
         ...call(`call_${String(index)}`, "obsidian.create", {

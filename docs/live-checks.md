@@ -387,3 +387,14 @@ P4-09 ([ADR-0036](adr/0036-memory-browser-ui.md)): the knowledge screens were ve
 | Browser walkthrough    | Items 1 to 12 of the README Phase 4 checklist, in a real browser.                                   | Every step behaves as described. Record anything that differs, and the browser and OS.                |          |      |
 | Real vault in the UI   | Search and reindex with your real vault path (read-only: nothing here writes).                      | Readable hits, a plausible count, watcher Running, no layout break from long paths or odd characters. |          |      |
 | Chips with the gateway | Ask a vault question through the real gateway and look at the "Used:" row, then `GET /api/v1/runs`. | The row lists the same paths as `sources`. Recorded: whether reloading loses it (expected, ADR-0036). |          |      |
+
+## P5-01 policy engine
+
+P5-01 ([ADR-0037](adr/0037-policy-engine.md)): the engine, the folder rules and the hard stop were verified with the fake provider, generated vaults and temp SQLite only. The real gateway has never been offered `obsidian.create` or `memory.remember`, and no real policy file has been used.
+
+| Check              | How                                                                                                                         | Expected                                                                                                                            | Done |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Approval hard stop | With a vault, `OBSIDIAN_WRITE_ENABLED=true` and `OBSIDIAN_WRITABLE_FOLDERS=Anton/Inbox`, ask the real model to save a note. | No file is created. The model says it needs approval that is not available yet. `GET /api/v1/runs/<id>` shows a rejected execution. |      |
+| Stored decision    | Look at the `tool_executions` row of that call (read-only).                                                                 | `policy_decision` is `require_approval`, `policy_reason` is `medium_risk_needs_approval`, no argument text anywhere.                |      |
+| Bad policy file    | Set `ANTON_POLICY_FILE` to a file with a typo in a key, then start.                                                         | The server does not start and prints the key path, not the value.                                                                   |      |
+| Policy file works  | Write `{"version":1,"mediumRisk":"deny"}`, restart, ask for a note.                                                         | The model is told the action was denied. Nothing written.                                                                           |      |

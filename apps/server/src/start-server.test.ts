@@ -13,6 +13,7 @@ import type { ModelProvider } from "@anton/model-providers";
 import { createToolRegistry, defineTool } from "@anton/tool-registry";
 import { z } from "zod";
 import type { ToolRegistry } from "@anton/tool-registry";
+import { PolicyConfigError } from "@anton/policy";
 import { createNativeToolRegistry } from "./tools/native-tools.js";
 import { createSystemEchoTool } from "./tools/system-echo.js";
 import { textScript } from "./application/chat-test-harness.js";
@@ -507,5 +508,45 @@ describe("startServer vault tools", () => {
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }
+  });
+});
+
+describe("startServer policy file", () => {
+  function writePolicy(content: string): string {
+    const directory = mkdtempSync(join(tmpdir(), "anton-start-policy-"));
+    directories.push(directory);
+    const path = join(directory, "policy.json");
+    writeFileSync(path, content);
+    return path;
+  }
+
+  it("starts with a valid policy file", async () => {
+    const { baseUrl } = await start({
+      withModel: true,
+      env: { ANTON_POLICY_FILE: writePolicy('{"version":1,"mediumRisk":"deny"}') },
+    });
+
+    expect((await fetch(`${baseUrl}/api/v1/health`)).status).toBe(200);
+  });
+
+  it.each([
+    ["a missing file", () => join(tmpdir(), "anton-no-such-start-policy.json")],
+    ["invalid JSON", () => writePolicy("{")],
+    ["an unknown key", () => writePolicy('{"version":1,"typo":1}')],
+  ])("refuses to start with %s and leaves nothing listening", async (_name, makePath) => {
+    const port = await findFreePort();
+
+    await expect(
+      start({ withModel: true, env: { ANTON_POLICY_FILE: makePath(), ANTON_PORT: String(port) } }),
+    ).rejects.toBeInstanceOf(PolicyConfigError);
+    await expect(fetch(`http://${LOOPBACK_HOST}:${String(port)}/api/v1/health`)).rejects.toThrow();
+  });
+
+  it("registers no tool the model could use to read or change policy", () => {
+    const ids = createNativeToolRegistry("production")
+      .list()
+      .map((tool) => tool.id);
+
+    expect(ids.filter((id) => /polic|permission|approv/i.test(id))).toEqual([]);
   });
 });

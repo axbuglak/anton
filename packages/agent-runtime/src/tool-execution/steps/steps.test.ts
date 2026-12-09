@@ -251,6 +251,8 @@ describe("checkPermissions step", () => {
   });
 });
 
+const FAIL_CLOSED = { decision: "deny", reason: "policy_error" } as const;
+
 describe("evaluatePolicy step", () => {
   async function parsedDraft() {
     const { draft } = await resolved();
@@ -260,7 +262,9 @@ describe("evaluatePolicy step", () => {
   }
 
   it("passes the tool, parsed input, hash and run IDs to the gate", async () => {
-    const evaluate = vi.fn<PolicyGate["evaluate"]>().mockReturnValue({ decision: "allow" });
+    const evaluate = vi
+      .fn<PolicyGate["evaluate"]>()
+      .mockReturnValue({ decision: "allow", reason: "low_risk_allowed" });
     const draft = await parsedDraft();
 
     const result = await createEvaluatePolicyStep({
@@ -280,14 +284,14 @@ describe("evaluatePolicy step", () => {
 
   it("rejects a denial as policy_denied", async () => {
     const policy: PolicyGate = {
-      evaluate: () => Promise.resolve({ decision: "deny", reason: "risk_not_allowed" }),
+      evaluate: () => Promise.resolve({ decision: "deny", reason: "medium_risk_denied" }),
     };
 
     const result = await createEvaluatePolicyStep({ policy, logger: createRecordingLogger() })(
       await parsedDraft(),
     );
 
-    expect(result).toEqual({ kind: "reject", reason: "policy_denied" });
+    expect(result).toMatchObject({ kind: "reject", reason: "policy_denied" });
   });
 
   it("denies and logs the class name only when the gate throws", async () => {
@@ -300,7 +304,7 @@ describe("evaluatePolicy step", () => {
 
     const result = await createEvaluatePolicyStep({ policy, logger })(await parsedDraft());
 
-    expect(result).toEqual({ kind: "reject", reason: "policy_denied" });
+    expect(result).toMatchObject({ kind: "reject", reason: "policy_denied" });
     expect(logger.lines).toHaveLength(1);
     expect(logger.lines[0]?.fields).toMatchObject({ errorClass: "TypeError", toolId: "test.echo" });
     expect(JSON.stringify(logger.lines)).not.toContain(SENTINEL);
@@ -318,7 +322,7 @@ describe("evaluatePolicy step", () => {
 
     const result = await createEvaluatePolicyStep({ policy, logger })(await parsedDraft());
 
-    expect(result).toEqual({ kind: "reject", reason: "policy_denied" });
+    expect(result).toEqual({ kind: "reject", reason: "policy_denied", policy: FAIL_CLOSED });
     expect(logger.lines[0]?.fields).toMatchObject({ errorClass: "Error" });
     expect(JSON.stringify(logger.lines)).not.toContain("SECRET-NOTE-BODY");
   });
@@ -330,9 +334,17 @@ describe("evaluatePolicy step", () => {
       ["null", () => null],
       ["a string", () => JUNK_MARKER],
       ["an empty object", () => ({})],
-      ["an unknown decision", () => ({ decision: "require_approval", note: JUNK_MARKER })],
+      [
+        "an unknown decision",
+        () => ({ decision: "maybe", reason: "low_risk_allowed", note: JUNK_MARKER }),
+      ],
+      ["a known decision without a reason", () => ({ decision: "allow" })],
+      [
+        "a known decision with an unknown reason",
+        () => ({ decision: "allow", reason: JUNK_MARKER }),
+      ],
       ["a number as decision", () => ({ decision: 1 })],
-      ["an array", () => [{ decision: "allow" }]],
+      ["an array", () => [{ decision: "allow", reason: "low_risk_allowed" }]],
       [
         "a throwing decision getter",
         () => ({
@@ -368,13 +380,13 @@ describe("evaluatePolicy step", () => {
 
       const result = await createEvaluatePolicyStep({ policy, logger })(await parsedDraft());
 
-      expect(result).toEqual({ kind: "reject", reason: "policy_denied" });
+      expect(result).toMatchObject({ kind: "reject", reason: "policy_denied" });
       expect(JSON.stringify(logger.lines)).not.toContain(JUNK_MARKER);
     });
 
     it("allows a decision with an extra field", async () => {
       const policy = {
-        evaluate: () => ({ decision: "allow", extra: 1 }),
+        evaluate: () => ({ decision: "allow", reason: "low_risk_allowed", extra: 1 }),
       } as unknown as PolicyGate;
 
       const result = await createEvaluatePolicyStep({ policy, logger: createRecordingLogger() })(
@@ -391,7 +403,7 @@ describe("evaluatePolicy step", () => {
     const policy: PolicyGate = {
       evaluate: (query) => {
         seen = query.input;
-        return { decision: "allow" };
+        return { decision: "allow", reason: "low_risk_allowed" };
       },
     };
 

@@ -79,6 +79,7 @@ describe("migration 0002 runs", () => {
       { version: 4, name: "note_index" },
       { version: 5, name: "memories" },
       { version: 6, name: "retrieval" },
+      { version: 7, name: "policy_decisions" },
     ]);
     const names = schemaSnapshot(db).map((entry) => (entry as { name: string }).name);
     expect(names).toEqual(

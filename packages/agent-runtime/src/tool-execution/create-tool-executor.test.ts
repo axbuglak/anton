@@ -5,6 +5,7 @@ import { ToolPipelineError } from "./contracts.js";
 import type { PolicyGate, ToolCallScope } from "./contracts.js";
 import type { LimitedExecutionResult } from "./execute-with-limits.js";
 import { createResultBudget } from "./result-budget.js";
+import { APPROVAL_NOT_AVAILABLE_TEXT } from "./rejection-texts.js";
 import { callOf, createExecutorHarness, defineEchoTool } from "./testing/executor-harness.js";
 import type { ExecutorHarness, HarnessOptions } from "./testing/executor-harness.js";
 
@@ -335,7 +336,7 @@ describe("createToolExecutor: rejection table", () => {
       evaluate: async () => {
         await Promise.resolve();
         disableLater.disable?.();
-        return { decision: "allow" };
+        return { decision: "allow", reason: "low_risk_allowed" };
       },
     };
     const scriptedRun = scripted({ kind: "value", value: 1 });
@@ -350,6 +351,62 @@ describe("createToolExecutor: rejection table", () => {
     expect(result.outcome).toEqual({ status: "rejected", reason: "disabled" });
     expect(onlyRow(harness)).toMatchObject({ status: "rejected", rejectionReason: "disabled" });
     expect(onlyRow(harness)?.argumentsHash).not.toBeNull();
+  });
+
+  describe("policy decisions are persisted and require_approval is a hard stop", () => {
+    const APPROVAL_GATE: PolicyGate = {
+      evaluate: () => ({ decision: "require_approval", reason: "medium_risk_needs_approval" }),
+    };
+
+    it("never executes a call that needs approval, stores the outcome and tells the model", async () => {
+      const { harness, runLimited } = harnessWith(
+        { kind: "value", value: 1 },
+        { policy: APPROVAL_GATE },
+      );
+
+      const result = await harness.executor.execute(callOf("test.echo"), harness.scope());
+
+      expect(runLimited).not.toHaveBeenCalled();
+      expect(result.outcome).toEqual({ status: "rejected", reason: "policy_denied" });
+      expect(onlyRow(harness)).toMatchObject({
+        status: "rejected",
+        rejectionReason: "policy_denied",
+        policy: { decision: "require_approval", reason: "medium_risk_needs_approval" },
+      });
+      expect(JSON.stringify(result.message)).toContain(APPROVAL_NOT_AVAILABLE_TEXT);
+    });
+
+    it("stores a denial with its reason code", async () => {
+      const policy: PolicyGate = {
+        evaluate: () => ({ decision: "deny", reason: "folder_not_allowed" }),
+      };
+      const { harness } = harnessWith({ kind: "value", value: 1 }, { policy });
+
+      await harness.executor.execute(callOf("test.echo"), harness.scope());
+
+      expect(onlyRow(harness)?.policy).toEqual({ decision: "deny", reason: "folder_not_allowed" });
+    });
+
+    it("stores the allow decision on the row of a call that ran", async () => {
+      const { harness } = harnessWith({ kind: "value", value: 1 });
+
+      await harness.executor.execute(callOf("test.echo"), harness.scope());
+
+      expect(onlyRow(harness)?.policy).toEqual({ decision: "allow", reason: "low_risk_allowed" });
+    });
+
+    it("records a throwing gate as policy_error", async () => {
+      const policy: PolicyGate = {
+        evaluate: () => {
+          throw new Error("gate down");
+        },
+      };
+      const { harness } = harnessWith({ kind: "value", value: 1 }, { policy });
+
+      await harness.executor.execute(callOf("test.echo"), harness.scope());
+
+      expect(onlyRow(harness)?.policy).toEqual({ decision: "deny", reason: "policy_error" });
+    });
   });
 
   it("denies and never executes when the policy gate throws", async () => {
@@ -371,7 +428,8 @@ describe("createToolExecutor: rejection table", () => {
     ["null", null],
     ["a string", "allow"],
     ["an empty object", {}],
-    ["an unknown decision", { decision: "require_approval" }],
+    ["an unknown decision", { decision: "maybe", reason: "low_risk_allowed" }],
+    ["a decision without a reason", { decision: "allow" }],
   ])("denies and records a row when the policy gate returns %s", async (_label, junk) => {
     const policy = { evaluate: () => junk } as unknown as PolicyGate;
     const { harness, runLimited } = harnessWith({ kind: "value", value: 1 }, { policy });
@@ -425,7 +483,7 @@ describe("createToolExecutor: rejection table", () => {
         } catch {
           // A frozen copy refuses the write, which is the point.
         }
-        return { decision: "allow" };
+        return { decision: "allow", reason: "low_risk_allowed" };
       },
     };
     const harness = createExecutorHarness({ tools: [tool], policy });
@@ -457,7 +515,7 @@ describe("createToolExecutor: rejection table", () => {
       evaluate: async () => {
         await Promise.resolve();
         if (retained !== undefined) retained["text"] = "swapped during the gate";
-        return { decision: "allow" };
+        return { decision: "allow", reason: "low_risk_allowed" };
       },
     };
     const { harness, runLimited } = harnessWith(
@@ -540,7 +598,7 @@ describe("createToolExecutor: rejection table", () => {
       evaluate: async () => {
         await Promise.resolve();
         disableLater.disable?.();
-        return { decision: "allow" };
+        return { decision: "allow", reason: "low_risk_allowed" };
       },
     };
     const { harness, runLimited } = harnessWith({ kind: "value", value: 1 }, { policy });

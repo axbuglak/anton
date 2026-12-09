@@ -65,6 +65,7 @@ export function createInMemoryToolExecutionRepository(
       argumentsHash: input.argumentsHash,
       resultChars: null,
       truncated: false,
+      policy: input.policy ?? null,
       startedAt: nowIso(),
       completedAt: null,
     });
@@ -85,6 +86,7 @@ export function createInMemoryToolExecutionRepository(
       argumentsHash: input.argumentsHash,
       resultChars: null,
       truncated: false,
+      policy: input.policy ?? null,
       startedAt: now,
       completedAt: now,
     });

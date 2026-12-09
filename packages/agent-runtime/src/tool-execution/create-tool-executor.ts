@@ -1,5 +1,6 @@
 import { toolResultMessage } from "@anton/domain";
 import type {
+  PolicyOutcome,
   ToolCall,
   ToolExecutionFinish,
   ToolExecutionOutcome,
@@ -63,7 +64,8 @@ export function createToolExecutor(
     checkEnabled,
     checkPermissions,
     createEvaluatePolicyStep({ policy: deps.policy, logger: deps.logger }),
-    // P5-03: the approval step goes here, after policy and before the final guard.
+    // P5-03: the approval step goes here, after policy and before the final guard. Until then a
+    // `require_approval` decision is a hard stop inside the policy step.
   ];
 
   async function execute(call: ToolCall, scope: ToolCallScope): Promise<ToolExecutionResult> {
@@ -71,7 +73,11 @@ export function createToolExecutor(
     const idempotencyKey = idempotencyKeyFor(scope.runId, scope.callOrdinal);
     const checked = await runSteps(steps, { call, scope });
     if (checked.kind === "reject") {
-      return rejectCall(call, scope, idempotencyKey, checked.draft, checked.reason, checked.issues);
+      return rejectCall(call, scope, idempotencyKey, checked.draft, {
+        reason: checked.reason,
+        issues: checked.issues,
+        policy: checked.policy,
+      });
     }
 
     // No `await` from here to `runLimited`: the late `enabled` re-check must stay adjacent to
@@ -118,9 +124,13 @@ export function createToolExecutor(
     scope: ToolCallScope,
     idempotencyKey: string,
     draft: ExecutionDraft,
-    reason: ToolRejectionReason,
-    issues: readonly ToolInputIssue[] | undefined,
+    refusal: {
+      readonly reason: ToolRejectionReason;
+      readonly issues: readonly ToolInputIssue[] | undefined;
+      readonly policy: PolicyOutcome | undefined;
+    },
   ): ToolExecutionResult {
+    const { reason, issues, policy } = refusal;
     const executionId = deps.ids.next("exec");
     const recorded = recordTerminalCall(deps.executions, {
       id: executionId,
@@ -129,6 +139,7 @@ export function createToolExecutor(
       toolId: draft.tool?.id ?? null,
       argumentsHash: draft.argumentsHash ?? null,
       outcome: { status: "rejected", reason },
+      ...(policy === undefined ? {} : { policy }),
     });
     if (recorded.kind === "duplicate") {
       return answerRejected(call, executionId, "duplicate_call", draft);
@@ -138,6 +149,7 @@ export function createToolExecutor(
       reason,
       ...(draft.tool === undefined ? {} : { toolId: draft.tool.id }),
       ...(issues === undefined ? {} : { issues }),
+      ...(policy === undefined ? {} : { policy }),
     });
     return toResult(call, executionId, {
       outcome: { status: "rejected", reason },

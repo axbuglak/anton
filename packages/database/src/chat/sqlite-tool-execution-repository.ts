@@ -6,6 +6,7 @@ import {
   type ChatRepositoryDeps,
   type NewTerminalToolExecution,
   type NewToolExecution,
+  type PolicyOutcome,
   type ToolExecution,
   type ToolExecutionCompletion,
   type ToolExecutionFinish,
@@ -56,6 +57,7 @@ interface NewRow {
   readonly status: ToolExecutionStatus;
   readonly rejectionReason: string | null;
   readonly argumentsHash: string | null;
+  readonly policy: PolicyOutcome | null;
   readonly startedAt: string;
   readonly completedAt: string | null;
 }
@@ -74,8 +76,8 @@ export function createSqliteToolExecutionRepository(
   const insertRow = db.prepare(
     `INSERT INTO tool_executions (
        id, run_id, idempotency_key, tool_id, status, rejection_reason,
-       arguments_hash, started_at, completed_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       arguments_hash, policy_decision, policy_reason, started_at, completed_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const selectById = db.prepare(
     `SELECT ${TOOL_EXECUTION_COLUMNS} FROM tool_executions WHERE id = ?`,
@@ -122,6 +124,8 @@ export function createSqliteToolExecutionRepository(
         row.status,
         row.rejectionReason,
         row.argumentsHash,
+        row.policy?.decision ?? null,
+        row.policy?.reason ?? null,
         row.startedAt,
         row.completedAt,
       );
@@ -141,6 +145,7 @@ export function createSqliteToolExecutionRepository(
       status: "running",
       rejectionReason: null,
       argumentsHash: input.argumentsHash,
+      policy: input.policy ?? null,
       startedAt: nowIso(),
       completedAt: null,
     });
@@ -158,6 +163,7 @@ export function createSqliteToolExecutionRepository(
       status: outcome.status,
       rejectionReason: outcome.status === "rejected" ? outcome.reason : null,
       argumentsHash: input.argumentsHash,
+      policy: input.policy ?? null,
       startedAt: now,
       completedAt: now,
     });

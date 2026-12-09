@@ -1,4 +1,4 @@
-import type { ToolRejectionReason } from "@anton/domain";
+import type { PolicyOutcome, ToolRejectionReason } from "@anton/domain";
 import type { ToolInputIssue } from "@anton/tool-registry";
 
 /**
@@ -21,6 +21,13 @@ const FIXED_REJECTION_TEXTS: Record<Exclude<ToolRejectionReason, "invalid_argume
   duplicate_call: "This tool call was already processed.",
 };
 
+/**
+ * `require_approval` has no approval path until P5-02 and P5-03, so it is a hard stop: the call
+ * never ran. The text says so and tells the model not to claim otherwise or retry.
+ */
+export const APPROVAL_NOT_AVAILABLE_TEXT =
+  "This action needs the user's approval, which is not available yet. It was not run. Tell the user it could not be done and do not retry it.";
+
 /** Every failure code gets this text: the code is for the audit row, not for the model. */
 export const FAILED_TEXT = "The tool failed. No result is available.";
 export const TIMED_OUT_TEXT =
@@ -32,6 +39,7 @@ export interface RejectionTextInput {
   /** The registry ID, known once the tool was resolved. */
   readonly toolId?: string;
   readonly issues?: readonly ToolInputIssue[];
+  readonly policy?: PolicyOutcome;
 }
 
 /**
@@ -39,6 +47,9 @@ export interface RejectionTextInput {
  * not our code, so each path and message is reduced to a safe charset and cut short.
  */
 export function rejectionText(input: RejectionTextInput): string {
+  if (input.reason === "policy_denied" && input.policy?.decision === "require_approval") {
+    return APPROVAL_NOT_AVAILABLE_TEXT;
+  }
   if (input.reason !== "invalid_arguments") return FIXED_REJECTION_TEXTS[input.reason];
   const lines = safeIssueLines(input.issues);
   return [`Invalid arguments for \`${input.toolId ?? "unknown"}\`:`, ...lines].join("\n");

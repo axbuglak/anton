@@ -7,6 +7,7 @@ import { createSqliteChatRepositories, createSqliteMemoryRepository } from "@ant
 import type { MemoryRepository, Permission } from "@anton/domain";
 import { createKeywordRetriever, createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
+import type { PolicyEngine } from "@anton/policy";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
 import type { ChatServices, RetrievalSettings, SystemPrompt } from "./application/index.js";
@@ -17,6 +18,7 @@ import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
+import { createServerPolicy } from "./policy/create-policy.js";
 import { createMemoryService } from "./memory/index.js";
 import type { MemoryService } from "./memory/index.js";
 import { createIdGenerator } from "./ids/create-id-generator.js";
@@ -119,6 +121,14 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     "database ready",
   );
 
+  // Read once, before anything else opens: an unusable policy file stops the start (fail closed).
+  let policy: PolicyEngine;
+  try {
+    policy = createServerPolicy(config);
+  } catch (error) {
+    if (database.isOpen) database.close();
+    throw error;
+  }
   let services: ChatServices | undefined;
   let memoryService: MemoryService | undefined;
   try {
@@ -166,6 +176,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       contextBudgetTokens: config.context.budgetTokens,
       redactor: createConfiguredRedactor(config),
       grantedPermissions,
+      policy,
       ...(retrieval === undefined ? {} : { retrieval }),
       // The run bounds apply with or without tools, so they are never conditional.
       agentLimits: toAgentLimits(config.agent),

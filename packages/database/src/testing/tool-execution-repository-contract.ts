@@ -167,6 +167,7 @@ export function runToolExecutionRepositoryContract(
           argumentsHash: HASH,
           resultChars: null,
           truncated: false,
+          policy: null,
           startedAt: fixture.clock.now().toISOString(),
           completedAt: null,
         });
@@ -464,6 +465,81 @@ export function runToolExecutionRepositoryContract(
         });
         expect(done.startedAt).toBe(started.startedAt);
         expect(fixture.repos.toolExecutions.get(started.id)).toEqual(done);
+      });
+
+      describe("policy outcome", () => {
+        it("stores the allow decision on a started call and returns it from get", () => {
+          const fixture = setup();
+          const run = createRun(fixture);
+          const policy = { decision: "allow", reason: "low_risk_allowed" } as const;
+
+          const stored = fixture.repos.toolExecutions.begin({ ...newExecution(run), policy });
+
+          expect(stored.policy).toEqual(policy);
+          expect(fixture.repos.toolExecutions.get(stored.id)?.policy).toEqual(policy);
+        });
+
+        it("stores a require_approval decision on a rejected call", () => {
+          const fixture = setup();
+          const run = createRun(fixture);
+          const policy = {
+            decision: "require_approval",
+            reason: "medium_risk_needs_approval",
+          } as const;
+
+          const stored = fixture.repos.toolExecutions.recordTerminal({
+            id: `exec_${nextNumber()}`,
+            runId: run.id,
+            idempotencyKey: `${run.id}:1`,
+            toolId: TOOL_ID,
+            argumentsHash: HASH,
+            outcome: { status: "rejected", reason: "policy_denied" },
+            policy,
+          });
+
+          expect(stored).toMatchObject({ status: "rejected", policy });
+        });
+
+        it("keeps the policy when a started call completes", () => {
+          const fixture = setup();
+          const run = createRun(fixture);
+          const policy = { decision: "allow", reason: "override_allowed" } as const;
+          const started = fixture.repos.toolExecutions.begin({ ...newExecution(run), policy });
+
+          const done = updatedExecution(
+            fixture.repos.toolExecutions.complete(started.id, { status: "timed_out" }),
+          );
+
+          expect(done.policy).toEqual(policy);
+        });
+
+        it.each([
+          [
+            "a deny on a call that starts running",
+            "begin",
+            { decision: "deny", reason: "policy_error" },
+          ],
+          [
+            "a require_approval on a call that starts running",
+            "begin",
+            { decision: "require_approval", reason: "medium_risk_needs_approval" },
+          ],
+          ["an unknown reason", "begin", { decision: "allow", reason: "free text" }],
+          ["an extra field", "begin", { decision: "allow", reason: "low_risk_allowed", path: "x" }],
+          ["a missing reason", "begin", { decision: "allow" }],
+        ])("refuses %s", (_name, _method, policy) => {
+          const fixture = setup();
+          const run = createRun(fixture);
+
+          expectCode(
+            () =>
+              fixture.repos.toolExecutions.begin({
+                ...newExecution(run),
+                policy,
+              } as unknown as Parameters<typeof fixture.repos.toolExecutions.begin>[0]),
+            "invalid_tool_execution",
+          );
+        });
       });
 
       it("accepts a result of zero characters", () => {

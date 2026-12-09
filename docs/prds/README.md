@@ -84,7 +84,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 ## Phase 5 — Policy and approvals
 | ID | Title | Size |
 |---|---|---|
-| [P5-01](phase-5-policy/P5-01-permission-and-risk-policy.md) | Permission model and risk policy | M |
+| [P5-01](phase-5-policy/P5-01-permission-and-risk-policy.md) | Permission model and risk policy (done, unit, integration and fake-provider verified only; `require_approval` is a hard stop until P5-03, so the default install still cannot write notes or save memories) | M |
 | [P5-02](phase-5-policy/P5-02-approval-records-and-hashing.md) | Approval records and argument hashing | M |
 | [P5-03](phase-5-policy/P5-03-run-pause-and-resume.md) | Run pause and resume on approval | M |
 | [P5-04](phase-5-policy/P5-04-approval-api-and-ui.md) | Approval API and UI | M |

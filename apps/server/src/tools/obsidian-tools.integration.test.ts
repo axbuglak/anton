@@ -1,8 +1,5 @@
-import {
-  createDefaultPolicyGate,
-  createRealScheduler,
-  createToolExecutor,
-} from "@anton/agent-runtime";
+import { createRealScheduler, createToolExecutor } from "@anton/agent-runtime";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import type { JsonObject, Permission } from "@anton/domain";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { afterEach, describe, expect, it } from "vitest";
@@ -44,7 +41,7 @@ async function harnessWithVault() {
       executor: createToolExecutor({
         catalog: registry,
         executions: parts.repositories.toolExecutions,
-        policy: createDefaultPolicyGate(),
+        policy: createTestPolicy(),
         clock: parts.clock,
         ids: parts.ids,
         logger: parts.logger,
@@ -200,7 +197,7 @@ describe("obsidian tools in the chat service", () => {
         executor: createToolExecutor({
           catalog: registry,
           executions: parts.repositories.toolExecutions,
-          policy: createDefaultPolicyGate(),
+          policy: createTestPolicy(),
           clock: parts.clock,
           ids: parts.ids,
           logger: parts.logger,

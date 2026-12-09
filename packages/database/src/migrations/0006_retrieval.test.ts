@@ -48,8 +48,8 @@ function insertSource(overrides: Record<string, string | number | null> = {}): v
 }
 
 describe("migration 0006 retrieval", () => {
-  it("is the sixth migration and a no-op the second time", () => {
-    expect(loadMigrations().map((migration) => migration.version)).toEqual([1, 2, 3, 4, 5, 6]);
+  it("keeps version 6 in the list and is a no-op the second time", () => {
+    expect(loadMigrations().map((migration) => migration.version)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(migrateDatabase(db).applied).toEqual([]);
   });
 

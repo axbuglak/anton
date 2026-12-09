@@ -56,6 +56,47 @@ Suggested initial defaults:
 
 These are defaults, not universal classifications. A tool's actual impact and configuration determine its risk.
 
+### 9.4.1 The policy engine (P5-01, [ADR-0037](adr/0037-policy-engine.md))
+
+One pure function decides every tool call: `evaluate(tool facts, validated arguments)` gives `allow`, `require_approval` or `deny` and one reason code from a closed list. It lives in `packages/policy` and runs as step 5 of the tool pipeline, after the permission check. The model cannot read or change it: no tool exposes it, it is not in any prompt, and the file is read once at startup.
+
+Rules are evaluated in a fixed order and the first answer wins. The order is the precedence: every denying rule comes before every approval rule, and those before every allowing rule. A bad rule, a throwing rule or an unknown risk level is a denial (`policy_error`).
+
+| Situation | Decision | Reason code |
+|---|---|---|
+| Tool holds `system.execute` | deny | `system_execute_denied` |
+| Tool disabled | deny | `tool_disabled` |
+| Declared folder rule: folder missing, malformed or odd spelling | deny | `folder_argument_invalid` |
+| Declared folder rule: folder not in the allowed list | deny | `folder_not_allowed` |
+| Per-tool override `deny` | deny | `override_denied` |
+| Per-permission rule `deny` | deny | `permission_denied` |
+| High risk, switch off (default) | deny | `high_risk_blocked` |
+| High risk, switch on | require_approval | `high_risk_needs_approval` |
+| Per-permission rule `require_approval` | require_approval | `permission_needs_approval` |
+| Per-tool override `require_approval` | require_approval | `override_needs_approval` |
+| Per-tool override `allow` (never for high risk) | allow | `override_allowed` |
+| Low risk | allow | `low_risk_allowed` |
+| Medium risk | per `mediumRisk`: default require_approval | `medium_risk_needs_approval`, `medium_risk_allowed`, `medium_risk_denied` |
+
+Defaults: `obsidian.create` and `memory.remember` are medium risk, so they need approval. `obsidian.create` is also limited by a declared folder rule to `OBSIDIAN_WRITABLE_FOLDERS`, and a path that uses `..`, an absolute or drive path, `\`, any `%`, invisible characters or a different case or Unicode spelling is denied. Folder rules are declared per tool by the server, never guessed from argument names.
+
+**Until P5-02 and P5-03 there is no approval path.** `require_approval` is therefore a hard stop: the call is rejected, never executed, its row stores `policy_decision` and `policy_reason`, and the model is told that the action needs the user's approval, which is not available yet. The default install cannot write notes or save memories.
+
+The policy file (`ANTON_POLICY_FILE`, absolute path, JSON, at most 64 KiB, read once at startup):
+
+```json
+{
+  "version": 1,
+  "mediumRisk": "require_approval",
+  "highRiskEnabled": false,
+  "permissions": { "files.write": "require_approval" },
+  "tools": { "obsidian.create": "require_approval" },
+  "folders": { "obsidian.create": ["Anton/Inbox"] }
+}
+```
+
+Only `version` is required. Unknown keys are errors. `folders` lists intersect with what the server declares (a limit below a declared folder narrows to it, an unrelated limit denies everything). A permission rule can only tighten (`require_approval` or `deny`). `folders` can only narrow what the server declares. An unreadable or invalid file stops the server with a fixed message that prints only fixed key names and array positions (any other key is shown as `<key>`) and never values. The file must be a regular file of at most 64 KiB (bytes); a FIFO or a device is refused. It never falls back to the defaults. Changing the file needs a restart. Executions store the decision and the reason code only, never arguments or folder names.
+
 ## 9.5 Approval integrity
 
 An approval record should bind:

@@ -1,4 +1,4 @@
-import type { ToolRejectionReason } from "@anton/domain";
+import type { PolicyOutcome, ToolRejectionReason } from "@anton/domain";
 import type { ToolInputIssue } from "@anton/tool-registry";
 import type { ExecutionDraft, Step } from "./contracts.js";
 
@@ -8,6 +8,7 @@ export type StepsOutcome =
       readonly kind: "reject";
       readonly reason: ToolRejectionReason;
       readonly issues?: readonly ToolInputIssue[];
+      readonly policy?: PolicyOutcome;
       /** The draft the rejecting step saw, so the caller knows what was resolved by then. */
       readonly draft: ExecutionDraft;
     };
@@ -26,6 +27,7 @@ export async function runSteps(
         reason: result.reason,
         draft,
         ...(result.issues === undefined ? {} : { issues: result.issues }),
+        ...(result.policy === undefined ? {} : { policy: result.policy }),
       };
     }
     draft = result.draft;

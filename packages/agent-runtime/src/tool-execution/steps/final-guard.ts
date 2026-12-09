@@ -32,7 +32,7 @@ export type FinalGuardResult =
       readonly executionId: string;
       readonly reason: Extract<
         ToolRejectionReason,
-        "disabled" | "duplicate_call" | "invalid_arguments"
+        "disabled" | "duplicate_call" | "invalid_arguments" | "policy_denied"
       >;
     }
   | { readonly kind: "cancelled"; readonly executionId: string };
@@ -81,9 +81,31 @@ function inputStillMatchesHash(
  */
 export function runFinalGuard(deps: FinalGuardDeps, draft: ExecutionDraft): FinalGuardResult {
   const { tool, argumentsHash, validated, input } = requireParsed(draft);
+  const policy = draft.policy === undefined ? {} : { policy: draft.policy };
+
   const { scope } = draft;
   const executionId = deps.ids.next("exec");
   const idempotencyKey = idempotencyKeyFor(scope.runId, scope.callOrdinal);
+
+  // Defense in depth: only a call the policy step explicitly allowed may start. A draft that
+  // reaches here without that (a wiring mistake, a future step order change) is refused and
+  // recorded as a policy failure, never run.
+  if (draft.policy?.decision !== "allow") {
+    const recorded = recordTerminalCall(deps.executions, {
+      id: executionId,
+      runId: scope.runId,
+      idempotencyKey,
+      toolId: tool.id,
+      argumentsHash,
+      outcome: { status: "rejected", reason: "policy_denied" },
+      policy: draft.policy ?? { decision: "deny", reason: "policy_error" },
+    });
+    return {
+      kind: "rejected",
+      executionId,
+      reason: recorded.kind === "duplicate" ? "duplicate_call" : "policy_denied",
+    };
+  }
 
   if (!inputStillMatchesHash(tool, input, argumentsHash)) {
     const recorded = recordTerminalCall(deps.executions, {
@@ -93,6 +115,7 @@ export function runFinalGuard(deps: FinalGuardDeps, draft: ExecutionDraft): Fina
       toolId: tool.id,
       argumentsHash,
       outcome: { status: "rejected", reason: "invalid_arguments" },
+      ...policy,
     });
     return {
       kind: "rejected",
@@ -109,6 +132,7 @@ export function runFinalGuard(deps: FinalGuardDeps, draft: ExecutionDraft): Fina
       toolId: tool.id,
       argumentsHash,
       outcome: { status: "cancelled" },
+      ...policy,
     });
     return recorded.kind === "duplicate"
       ? { kind: "rejected", executionId, reason: "duplicate_call" }
@@ -124,6 +148,7 @@ export function runFinalGuard(deps: FinalGuardDeps, draft: ExecutionDraft): Fina
       toolId: tool.id,
       argumentsHash,
       outcome: { status: "rejected", reason: "disabled" },
+      ...policy,
     });
     return {
       kind: "rejected",
@@ -139,6 +164,7 @@ export function runFinalGuard(deps: FinalGuardDeps, draft: ExecutionDraft): Fina
       idempotencyKey,
       toolId: tool.id,
       argumentsHash,
+      ...policy,
     });
   } catch (error) {
     if (error instanceof RepositoryError && error.code === "duplicate_tool_execution") {

@@ -16,7 +16,6 @@ import type {
 } from "../contracts.js";
 import { createToolExecutor } from "../create-tool-executor.js";
 import type { ToolExecutorOptions } from "../create-tool-executor.js";
-import { createDefaultPolicyGate } from "../default-policy-gate.js";
 import { createResultBudget } from "../result-budget.js";
 import { createFakeToolExecutionRepository } from "./fake-tool-execution-repository.js";
 import type { FakeToolExecutionRepository } from "./fake-tool-execution-repository.js";
@@ -125,6 +124,14 @@ export function defineEchoTool(spec: EchoToolSpec = {}): DefinedTool {
   };
 }
 
+/** Test double: low risk runs, anything else is denied. The real engine is `@anton/policy`. */
+export const LOW_RISK_ONLY_GATE: PolicyGate = {
+  evaluate: ({ tool }) =>
+    tool.risk === "low"
+      ? { decision: "allow", reason: "low_risk_allowed" }
+      : { decision: "deny", reason: "medium_risk_denied" },
+};
+
 export interface ExecutorHarness {
   readonly registry: ToolRegistry;
   readonly repository: FakeToolExecutionRepository;
@@ -150,7 +157,7 @@ export function createExecutorHarness(options: HarnessOptions = {}): ExecutorHar
   const deps: ToolExecutorDeps = {
     catalog: registry,
     executions: repository,
-    policy: options.policy ?? createDefaultPolicyGate(),
+    policy: options.policy ?? LOW_RISK_ONLY_GATE,
     clock: createTickingClock(),
     ids: createSequentialIds(),
     logger,

@@ -158,4 +158,9 @@ export interface AppConfig {
   readonly obsidian: ObsidianConfig;
   readonly memory: MemoryConfig;
   readonly retrieval: RetrievalConfig;
+  /**
+   * Absolute path of the user's policy file (P5-01, ADR-0037), read once at startup. Undefined
+   * means the built-in defaults. A path that cannot be read or validated stops the server.
+   */
+  readonly policyFile: string | undefined;
 }

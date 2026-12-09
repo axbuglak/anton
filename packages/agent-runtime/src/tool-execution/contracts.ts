@@ -3,6 +3,7 @@ import type {
   IdGenerator,
   JsonObject,
   Permission,
+  PolicyOutcome,
   ToolCall,
   ToolExecutionOutcome,
   ToolExecutionRepository,
@@ -87,13 +88,13 @@ export interface PolicyQuery {
   readonly conversationId: string;
 }
 
-export type PolicyDecision =
-  | { readonly decision: "allow" }
-  | { readonly decision: "deny"; readonly reason: "risk_not_allowed" };
-
-/** P3-03 ships a low-risk-only gate. P5-01 replaces it behind this interface. */
+/**
+ * The policy decision point (P5-01, ADR-0037). The pipeline treats anything that is not exactly a
+ * known decision with a known reason code as a denial. `PolicyEngine` from `@anton/policy` fits
+ * this shape, and the composition root passes it in.
+ */
 export interface PolicyGate {
-  evaluate(query: PolicyQuery): PolicyDecision | Promise<PolicyDecision>;
+  evaluate(query: PolicyQuery): PolicyOutcome | Promise<PolicyOutcome>;
 }
 
 /** Schedules `callback` once after `delayMs` and returns a function that cancels it. */
@@ -111,6 +112,8 @@ export interface ExecutionDraft {
   /** The same value as `validated`, read as JSON for policy and hashing. */
   readonly input?: JsonObject;
   readonly argumentsHash?: string;
+  /** Set by the policy step when it allowed the call. The intent row stores it. */
+  readonly policy?: PolicyOutcome;
 }
 
 /** Chain of Responsibility: a step lets the call continue or refuses it. */
@@ -120,6 +123,8 @@ export type StepResult =
       readonly kind: "reject";
       readonly reason: ToolRejectionReason;
       readonly issues?: readonly ToolInputIssue[];
+      /** Set by the policy step: what was decided, stored with the rejection row. */
+      readonly policy?: PolicyOutcome;
     };
 
 export type Step = (draft: ExecutionDraft) => StepResult | Promise<StepResult>;

@@ -15,6 +15,7 @@
     { "path": "../../packages/memory" },
     { "path": "../../packages/agent-runtime" },
     { "path": "../../packages/tool-registry" },
+    { "path": "../../packages/policy" },
     { "path": "../../integrations/obsidian" },
     { "path": "../../packages/domain" }
   ]

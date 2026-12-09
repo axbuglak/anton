@@ -1,10 +1,15 @@
 import {
   DEFAULT_MAX_OFFERED_TOOLS,
-  createDefaultPolicyGate,
   createRealScheduler,
   createToolExecutor,
 } from "@anton/agent-runtime";
-import type { AgentLimits, Redactor, ToolExecutor, ToolSelector } from "@anton/agent-runtime";
+import type {
+  AgentLimits,
+  PolicyGate,
+  Redactor,
+  ToolExecutor,
+  ToolSelector,
+} from "@anton/agent-runtime";
 import { createSqliteChatRepositories } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
 import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from "@anton/domain";
@@ -32,6 +37,11 @@ export interface ChatServicesDeps {
   readonly modelId?: string | null;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
+  /**
+   * The policy decision point (P5-01). Absent means deny everything: a server that built tools
+   * without a policy must not run any of them (fail closed).
+   */
+  readonly policy?: PolicyGate;
   /** Absent means no tools and no executor: one model call per run (P2 behaviour). */
   readonly toolCatalog?: ToolRegistry;
   /**
@@ -118,6 +128,10 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
   };
 }
 
+const DENY_ALL_GATE: PolicyGate = {
+  evaluate: () => ({ decision: "deny", reason: "policy_error" }),
+};
+
 /** No catalog, no executor: a server without tools never builds the tool pipeline. */
 function createExecutor(
   deps: ChatServicesDeps,
@@ -133,8 +147,7 @@ function createExecutor(
   return createToolExecutor({
     catalog: deps.toolCatalog,
     executions: parts.repositories.toolExecutions,
-    // Low risk only, until the real policy engine (P5-01).
-    policy: createDefaultPolicyGate(),
+    policy: deps.policy ?? DENY_ALL_GATE,
     clock: parts.clock,
     ids: parts.ids,
     // The app logger already takes structured fields first, like the ToolLogger contract.

@@ -1,4 +1,5 @@
 import type { ToolExecution, ToolExecutionOutcome } from "./tool-execution.js";
+import type { PolicyOutcome } from "./tool-policy.js";
 
 export interface NewToolExecution {
   readonly id: string;
@@ -7,6 +8,8 @@ export interface NewToolExecution {
   /** Null is not allowed here: an unknown tool is recorded through `recordTerminal`. */
   readonly toolId: string;
   readonly argumentsHash: string;
+  /** The policy decision that let the call run: always `allow`. Omitted by callers without policy. */
+  readonly policy?: PolicyOutcome;
 }
 
 /**
@@ -22,6 +25,8 @@ export interface NewTerminalToolExecution {
   /** Null when the call was refused before its arguments were validated. */
   readonly argumentsHash: string | null;
   readonly outcome: Extract<ToolExecutionOutcome, { status: "rejected" | "cancelled" }>;
+  /** Set when policy had already decided before the call stopped. */
+  readonly policy?: PolicyOutcome;
 }
 
 /** How a running call ends. A rejection never runs, so it is not here. */

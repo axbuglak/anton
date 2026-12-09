@@ -3,6 +3,8 @@
  * hashes, counts and statuses only: never arguments, results or error text (CLAUDE.md).
  */
 
+import type { PolicyOutcome } from "./tool-policy.js";
+
 export const TOOL_EXECUTION_STATUSES = [
   "running",
   "succeeded",
@@ -55,6 +57,12 @@ export interface ToolExecution {
   readonly resultChars: number | null;
   /** True when the result was cut to fit the size cap. */
   readonly truncated: boolean;
+  /**
+   * What the policy engine decided and why (reason code only, never arguments). Null for a call
+   * refused before policy ran, and for rows written before migration 0007. Only a row with
+   * decision `allow` ever ran: `require_approval` and `deny` are always `rejected` rows.
+   */
+  readonly policy: PolicyOutcome | null;
   /** UTC ISO string. */
   readonly startedAt: string;
   /** UTC ISO string. Set exactly when the status is not `running`. */

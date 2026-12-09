@@ -4,6 +4,7 @@ import { EventBusError, userMessage } from "@anton/domain";
 import type { AntonEvent, AntonEventInput } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
 import type * as AgentRuntime from "@anton/agent-runtime";
+import type { PolicyGate } from "@anton/agent-runtime";
 import { createToolRegistry, defineTool } from "@anton/tool-registry";
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -399,14 +400,37 @@ describe("createChatServices tool composition", () => {
     expect(spies.executorDeps[0]).toMatchObject({ catalog: toolCatalog, maxResultChars: 123 });
   });
 
-  it("uses the default policy gate: low risk runs, anything else is denied", () => {
+  it("denies every call when no policy was injected (fail closed)", () => {
     setupWithCatalog();
     const { policy } = spies.executorDeps[0] as {
       policy: { evaluate(query: { tool: { risk: string } }): unknown };
     };
 
-    expect(policy.evaluate({ tool: { risk: "low" } })).toEqual({ decision: "allow" });
-    expect(policy.evaluate({ tool: { risk: "medium" } })).toMatchObject({ decision: "deny" });
+    for (const risk of ["low", "medium", "high"]) {
+      expect(policy.evaluate({ tool: { risk } })).toEqual({
+        decision: "deny",
+        reason: "policy_error",
+      });
+    }
+  });
+
+  it("uses the injected policy as the executor's gate", () => {
+    const injected: PolicyGate = {
+      evaluate: () => ({ decision: "allow", reason: "low_risk_allowed" }),
+    };
+    const created = createChatServices({
+      systemPrompt: TEST_SYSTEM_PROMPT,
+      contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
+      redactor: testRedactor,
+      database: createMigratedDatabase(),
+      provider: new FakeProvider(),
+      logger: createCapturingLogger().logger,
+      toolCatalog: createToolRegistry(),
+      policy: injected,
+    });
+    services.push(created);
+
+    expect(spies.executorDeps.at(-1)).toMatchObject({ policy: injected });
   });
 
   it("hands the chat service the catalog, executor, limits and an empty granted set", () => {

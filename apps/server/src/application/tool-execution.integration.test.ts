@@ -4,9 +4,9 @@ import { join } from "node:path";
 import {
   DEFAULT_RUN_RESULT_BUDGET_CHARS,
   ToolPipelineError,
-  createDefaultPolicyGate,
   createToolExecutor,
 } from "@anton/agent-runtime";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import type {
   ResultBudget,
   Scheduler,
@@ -158,7 +158,7 @@ function createHarness(options: { executionsOverride?: ChatRepositories["toolExe
   const executor = createToolExecutor({
     catalog: registry,
     executions: options.executionsOverride ?? repositories.toolExecutions,
-    policy: createDefaultPolicyGate(),
+    policy: createTestPolicy(),
     clock,
     ids,
     logger,

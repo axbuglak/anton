@@ -1,6 +1,7 @@
 // Entry point: reads the config, creates the real provider and starts the server.
 import { DatabaseError } from "@anton/database";
 import { SystemPromptError, loadSystemPrompt } from "./application/index.js";
+import { PolicyConfigError } from "@anton/policy";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
@@ -57,6 +58,12 @@ main().catch((error: unknown) => {
     // Fixed text, never the path or the content.
     console.error(`System prompt failed to load (${error.code}): ${error.message}`);
     process.exit(EXIT_CODE_STARTUP_FAILURE);
+  }
+  if (error instanceof PolicyConfigError) {
+    // Fixed text and key paths only, never the file content.
+    const where = error.paths.length === 0 ? "" : ` (${error.paths.join(", ")})`;
+    console.error(`Policy file refused (${error.code}): ${error.message}${where}`);
+    process.exit(EXIT_CODE_INVALID_CONFIG);
   }
   if (error instanceof DatabaseError) {
     // Database error messages are fixed text plus a migration version or name, never SQL or rows.

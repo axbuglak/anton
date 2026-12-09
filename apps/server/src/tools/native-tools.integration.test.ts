@@ -1,8 +1,5 @@
-import {
-  createDefaultPolicyGate,
-  createRealScheduler,
-  createToolExecutor,
-} from "@anton/agent-runtime";
+import { createRealScheduler, createToolExecutor } from "@anton/agent-runtime";
+import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { describe, expect, it } from "vitest";
 import { textScript, useChatHarness } from "../application/chat-test-harness.js";
@@ -19,7 +16,7 @@ function stackFor(registry: ToolRegistry, parts: ToolStackParts) {
   const executor = createToolExecutor({
     catalog: registry,
     executions: parts.repositories.toolExecutions,
-    policy: createDefaultPolicyGate(),
+    policy: createTestPolicy(),
     clock: parts.clock,
     ids: parts.ids,
     logger: parts.logger,

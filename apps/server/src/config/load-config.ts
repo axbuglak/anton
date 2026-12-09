@@ -308,6 +308,8 @@ const envObjectSchema = z.object({
     MAX_CONTEXT_BUDGET_TOKENS,
   ).default(DEFAULT_CONTEXT_CONFIG.budgetTokens),
   ANTON_REDACTION_LITERALS: redactionLiterals.optional(),
+  // Unset: the built-in policy. The file is the user's, the model can neither read nor change it.
+  ANTON_POLICY_FILE: vaultPath.optional(),
   // Unset disables the Obsidian integration. Nothing else depends on it.
   OBSIDIAN_VAULT_PATH: vaultPath.optional(),
   OBSIDIAN_EXCLUDE: excludedFolders.optional(),
@@ -466,5 +468,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     obsidian: Object.freeze(buildObsidianConfig(values)),
     memory: Object.freeze(buildMemoryConfig(values)),
     retrieval: Object.freeze(buildRetrievalConfig(values)),
+    policyFile: values.ANTON_POLICY_FILE,
   });
 }

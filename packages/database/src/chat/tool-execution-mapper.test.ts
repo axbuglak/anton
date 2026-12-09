@@ -16,6 +16,8 @@ const RUNNING_ROW = {
   arguments_hash: HASH,
   result_chars: null,
   truncated: 0,
+  policy_decision: null,
+  policy_reason: null,
   started_at: AT,
   completed_at: null,
 };
@@ -42,9 +44,38 @@ describe("mapToolExecutionRow", () => {
       argumentsHash: HASH,
       resultChars: null,
       truncated: false,
+      policy: null,
       startedAt: AT,
       completedAt: null,
     });
+  });
+
+  it("maps a stored policy decision and reason", () => {
+    const row = {
+      ...RUNNING_ROW,
+      status: "rejected",
+      rejection_reason: "policy_denied",
+      completed_at: AT,
+      policy_decision: "require_approval",
+      policy_reason: "medium_risk_needs_approval",
+    };
+
+    expect(mapToolExecutionRow(row).policy).toEqual({
+      decision: "require_approval",
+      reason: "medium_risk_needs_approval",
+    });
+  });
+
+  it.each([
+    ["a decision without a reason", { policy_decision: "allow", policy_reason: null }],
+    ["a reason without a decision", { policy_decision: null, policy_reason: "low_risk_allowed" }],
+    ["an unknown reason", { policy_decision: "allow", policy_reason: "made_up" }],
+    [
+      "a deny on a row that is not rejected",
+      { policy_decision: "deny", policy_reason: "medium_risk_denied" },
+    ],
+  ])("reports %s as corrupt", (_name, overrides) => {
+    expect(() => mapToolExecutionRow({ ...RUNNING_ROW, ...overrides })).toThrow(CorruptRowError);
   });
 
   it("maps a succeeded row, turning the stored 0 or 1 into a boolean", () => {

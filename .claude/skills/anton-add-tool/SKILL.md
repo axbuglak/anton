@@ -30,6 +30,7 @@ export const getTime = defineTool({
 - `high`: sends, deletes, buys, unlocks, controls devices. Approval is always required.
 - Pick the narrowest permission from the list in the spec (`memory.read`, `files.write`, `email.send`, `homeassistant.control`, ...). Never add `system.execute` tools.
 - Risk can depend on arguments (a door unlock is high, a light is medium). Put that rule in the policy engine, not in the tool.
+- A tool that takes a path or folder and writes (any `files.write` tool) MUST declare a folder rule in `apps/server/src/policy/create-policy.ts` (`createFolderRules`: tool ID, the argument that holds the folder, the allowed folders). The engine never guesses path arguments, so a tool without a declared rule is not folder-restricted by policy. `folder-rule-coverage.test.ts` fails when a registered `files.write` tool has none (ADR-0037).
 
 ## Rules for the implementation
 

@@ -69,6 +69,7 @@ describe("migration 0003 tool_executions", () => {
       { version: 4, name: "note_index" },
       { version: 5, name: "memories" },
       { version: 6, name: "retrieval" },
+      { version: 7, name: "policy_decisions" },
     ]);
     const names = schemaSnapshot(db).map((entry) => (entry as { name: string }).name);
     expect(names).toEqual(
@@ -108,6 +109,9 @@ describe("migration 0003 tool_executions", () => {
       "truncated",
       "started_at",
       "completed_at",
+      // Added by 0007: ADD COLUMN appends.
+      "policy_decision",
+      "policy_reason",
     ]);
   });
 
