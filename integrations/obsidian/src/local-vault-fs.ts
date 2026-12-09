@@ -1,21 +1,37 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import { NODE_WRITE_OPS, createNoteFile, type WriteOps } from "./create-file.js";
 import { readCapped, type FileIdentity } from "./read-capped.js";
 import { isInside, isMissing, resolveVaultPath } from "./resolve-vault-path.js";
 import { VaultError } from "./vault-errors.js";
 import type { NoteListReport, NoteStat, VaultFs } from "./vault-fs.js";
-import { NOTE_EXTENSION, createVaultPolicy, type VaultPolicy } from "./vault-policy.js";
+import {
+  NOTE_EXTENSION,
+  createVaultPolicy,
+  parseWritableFolder,
+  type VaultPolicy,
+} from "./vault-policy.js";
 
 export const DEFAULT_MAX_NOTE_BYTES = 1024 * 1024;
 /** A listing is held in memory, so a runaway vault (or a link loop) must stop somewhere. */
 export const MAX_LISTED_NOTES = 100_000;
 export const MAX_DIRECTORY_DEPTH = 32;
+/** Largest text `createFile` accepts, in bytes. */
+export const DEFAULT_MAX_CREATE_BYTES = 128 * 1024;
 
 export interface LocalVaultOptions {
   readonly rootPath: string;
   /** Extra folders, relative to the vault, on top of `.obsidian` and `.trash`. */
   readonly excludedFolders?: readonly string[];
   readonly maxNoteBytes?: number;
+  /**
+   * Folders `createFile` may write to, each at or below `Anton/` (checked here, so a bad entry
+   * fails at startup with `invalid_path`). Empty or absent: the vault is read-only.
+   */
+  readonly writableFolders?: readonly string[];
+  readonly maxCreateBytes?: number;
+  /** Test seam to fail single filesystem steps. Not for production use. */
+  readonly writeOps?: WriteOps;
   /** Listing limits, injectable for tests. */
   readonly maxListedNotes?: number;
   readonly maxDirectoryDepth?: number;
@@ -37,6 +53,7 @@ export async function createLocalVaultFs(options: LocalVaultOptions): Promise<Va
   const maxNoteBytes = options.maxNoteBytes ?? DEFAULT_MAX_NOTE_BYTES;
   const policy = createVaultPolicy(options.excludedFolders);
   const realRoot = await resolveRoot(options.rootPath);
+  const writableFolders = (options.writableFolders ?? []).map(parseWritableFolder);
 
   const limits: WalkLimits = {
     maxNotes: options.maxListedNotes ?? MAX_LISTED_NOTES,
@@ -88,6 +105,18 @@ export async function createLocalVaultFs(options: LocalVaultOptions): Promise<Va
     },
 
     listNotesReport: listReport,
+
+    createFile: (request) =>
+      createNoteFile(
+        {
+          realRoot,
+          policy,
+          writableFolders,
+          maxBytes: options.maxCreateBytes ?? DEFAULT_MAX_CREATE_BYTES,
+          ops: options.writeOps ?? NODE_WRITE_OPS,
+        },
+        request,
+      ),
   };
 }
 

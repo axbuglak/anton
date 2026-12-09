@@ -35,3 +35,6 @@ Approval records and UI (P5-02+). Role-based multi-user policy.
 Unit tests, plus a manual run where the model asks to create a note and the pipeline returns `require_approval` (the UI comes in P5-04).
 
 Spec refs: §9.3, §9.4, §6.5 steps 4–6, FR-004.
+
+## Inherited from P4-06
+`obsidian.create` (risk `medium`, permission `files.write`, ADR-0033) is built but cannot run: the P3-03 stub denies medium risk and the server does not grant `files.write`. This PRD must (1) make the engine return `require_approval` for it by default, restricted to the configured `OBSIDIAN_WRITABLE_FOLDERS` (an argument-aware deny for any other folder), (2) grant `files.write` per approved call only, never in a blanket grant, (3) replace the test-only allow gate in `apps/server/src/tools/obsidian-create.integration.test.ts` with the real engine plus an approved record, and (4) keep a test that the default install still cannot write.

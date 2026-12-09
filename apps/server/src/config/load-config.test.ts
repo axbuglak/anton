@@ -625,6 +625,8 @@ describe("loadConfig context settings", () => {
         vaultPath: undefined,
         excludedFolders: [],
         watch: true,
+        writeEnabled: false,
+        writableFolders: [],
       });
     });
 
@@ -643,6 +645,42 @@ describe("loadConfig context settings", () => {
       const error = captureConfigError({ OBSIDIAN_WATCH: "maybe" });
       expect(error.issues.map((issue) => issue.variable)).toEqual(["OBSIDIAN_WATCH"]);
       expect(error.message).not.toContain("maybe");
+    });
+
+    it("keeps writes off by default and validates the writable folders", () => {
+      const off = loadConfig({ OBSIDIAN_VAULT_PATH: "/tmp/v" }).obsidian;
+      expect(off.writeEnabled).toBe(false);
+      expect(off.writableFolders).toEqual([]);
+      const on = loadConfig({
+        OBSIDIAN_VAULT_PATH: "/tmp/v",
+        OBSIDIAN_WRITE_ENABLED: "true",
+        OBSIDIAN_WRITABLE_FOLDERS: " Anton/Inbox, Anton/Inbox ,Anton/Ideas",
+      }).obsidian;
+      expect(on.writeEnabled).toBe(true);
+      expect(on.writableFolders).toEqual(["Anton/Inbox", "Anton/Ideas"]);
+      expect(Object.isFrozen(on.writableFolders)).toBe(true);
+    });
+
+    it.each([
+      "Notes",
+      "anton/Inbox",
+      "Anton2",
+      "../Anton",
+      "/Anton",
+      "Anton/.obsidian",
+      "Anton/../x",
+    ])("rejects the writable folder %s without echoing it", (entry) => {
+      const error = captureConfigError({
+        OBSIDIAN_VAULT_PATH: "/tmp/v",
+        OBSIDIAN_WRITABLE_FOLDERS: `Anton/Good,${entry}`,
+      });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["OBSIDIAN_WRITABLE_FOLDERS"]);
+      expect(error.message).not.toContain(entry === "Notes" ? "Notes," : entry);
+    });
+
+    it("rejects a malformed write switch", () => {
+      const error = captureConfigError({ OBSIDIAN_WRITE_ENABLED: "yes" });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["OBSIDIAN_WRITE_ENABLED"]);
     });
 
     it("reads the vault path and a trimmed, de-duplicated exclusion list", () => {

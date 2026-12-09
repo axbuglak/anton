@@ -1,5 +1,6 @@
 import type { Clock, NoteIndexStats } from "@anton/domain";
-import type { VaultFs } from "@anton/integration-obsidian";
+import { VaultError } from "@anton/integration-obsidian";
+import type { CreateFileRequest, CreatedFile, VaultFs } from "@anton/integration-obsidian";
 import { MemoryIndexError } from "@anton/memory";
 import type {
   IndexSummary,
@@ -48,11 +49,21 @@ export interface MemoryService {
   search(query: string, limit?: number): readonly SearchHit[];
   /** Read-only note access for the model tools. Every path decision stays in the vault (ADR-0028). */
   readonly notes: Pick<VaultFs, "readNote">;
+  /**
+   * Present only when note creation is configured (opt-in switch and a writable folder, ADR-0033).
+   * Creates a new note and indexes it right away. Throws `VaultError`; never overwrites.
+   */
+  readonly createNote: ((request: CreateFileRequest) => Promise<CreatedNote>) | undefined;
   status(): MemoryStatus;
   /** Starts the catch-up scan and, when enabled, the watcher. Never rejects. Call once, after the server is wired. */
   start(): Promise<void>;
   /** Stops the watcher and waits for work in flight. Safe to call twice. */
   close(): Promise<void>;
+}
+
+export interface CreatedNote extends CreatedFile {
+  /** False when the note exists but the index update failed: a later scan picks it up. */
+  readonly indexed: boolean;
 }
 
 export const MAX_RECENT_ERRORS = 5;
@@ -61,6 +72,8 @@ export interface MemoryServiceDeps {
   readonly indexer: Indexer;
   readonly search: SearchService;
   readonly notes: Pick<VaultFs, "readNote">;
+  /** Absent unless note creation is configured. */
+  readonly writer?: Pick<VaultFs, "createFile"> | undefined;
   readonly clock: Clock;
   readonly stats: () => NoteIndexStats;
   /** Absent when the watcher is disabled. */
@@ -75,6 +88,23 @@ export interface MemoryServiceDeps {
 
 function errorCodeOf(error: unknown): MemoryStatusErrorCode {
   return error instanceof MemoryIndexError ? error.code : "scan_failed";
+}
+
+function createNote(deps: MemoryServiceDeps, isClosed: () => boolean): MemoryService["createNote"] {
+  const writer = deps.writer;
+  if (writer === undefined) return undefined;
+  return async (request) => {
+    // After close() the index and watcher are gone: no new writes.
+    if (isClosed()) throw new VaultError("vault_unavailable");
+    const created = await writer.createFile(request);
+    // The note is on disk and complete from here on. Indexing goes through the same queue as the
+    // watcher, which shares one call for a path that is still waiting. A failure only delays
+    // searchability until the next scan, so it is not an error of the creation.
+    const outcome = await deps.indexer
+      .indexNote(created.path, { keepIfGone: true })
+      .catch(() => "failed" as const);
+    return { ...created, indexed: outcome === "indexed" || outcome === "unchanged" };
+  };
 }
 
 export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
@@ -122,6 +152,8 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
     search: (query, limit) => deps.search.search(query, limit),
 
     notes: deps.notes,
+
+    createNote: createNote(deps, () => closed),
 
     status: () => ({
       watcher: watcher?.state() ?? "disabled",

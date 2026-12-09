@@ -1,6 +1,7 @@
 import type { Permission } from "@anton/domain";
 import type { ToolRegistry } from "@anton/tool-registry";
 import type { MemoryService } from "../memory/index.js";
+import { createObsidianCreateTool } from "./obsidian-create.js";
 import { createObsidianReadTool } from "./obsidian-read.js";
 import { createObsidianSearchTool } from "./obsidian-search.js";
 
@@ -11,23 +12,31 @@ import { createObsidianSearchTool } from "./obsidian-search.js";
  */
 export function registerObsidianTools(
   registry: ToolRegistry,
-  memory: Pick<MemoryService, "search" | "notes">,
+  memory: Pick<MemoryService, "search" | "notes" | "createNote">,
 ): void {
   // Throws duplicate_tool_id when called twice on one registry: call it once per registry.
   registry.register(createObsidianSearchTool(memory));
   registry.register(createObsidianReadTool(memory.notes));
+  // Only with both write switches on (ADR-0033). Registered is not runnable: `files.write` is
+  // never part of the grant below, and the default policy denies medium risk. Both must change
+  // (P5-01) before this tool can run, and the model is not offered a tool whose permission the
+  // run does not hold.
+  const { createNote } = memory;
+  if (createNote !== undefined) {
+    registry.register(createObsidianCreateTool({ createNote }));
+  }
 }
 
 const MEMORY_READ: Permission = "memory.read";
 
 /**
  * Registers the vault tools when there is a vault and a registry, and returns what every run is
- * granted: exactly `memory.read` then, nothing otherwise. The result is a copy that cannot be
+ * granted: exactly `memory.read` then (never `files.write`, ADR-0033), nothing otherwise. The result is a copy that cannot be
  * changed afterwards (a frozen Set still accepts `add`, so its mutators throw).
  */
 export function registerVaultToolsAndGrants(
   registry: ToolRegistry | undefined,
-  memory: Pick<MemoryService, "search" | "notes"> | undefined,
+  memory: Pick<MemoryService, "search" | "notes" | "createNote"> | undefined,
 ): ReadonlySet<Permission> {
   const granted = new Set<Permission>();
   if (registry !== undefined && memory !== undefined) {

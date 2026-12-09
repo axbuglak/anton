@@ -94,3 +94,16 @@ export function createVaultPolicy(configuredExclusions: readonly string[] = []):
       !segments.some((segment) => ALWAYS_EXCLUDED_FOLDERS.includes(fold(segment))),
   };
 }
+
+/**
+ * One entry of the writable-folder allowlist: a folder at or below `Anton/` (exact spelling), never
+ * under `.obsidian` or `.trash`. Throws `invalid_path` otherwise, so a bad setting fails at startup.
+ */
+export function parseWritableFolder(entry: string): string[] {
+  const segments = parseExcludedFolder(entry).map((segment) => segment.normalize("NFC"));
+  const hidden = segments.some((segment) => ALWAYS_EXCLUDED_FOLDERS.includes(fold(segment)));
+  if (segments[0] !== WRITABLE_FOLDER || hidden) {
+    throw new VaultError("invalid_path");
+  }
+  return segments;
+}

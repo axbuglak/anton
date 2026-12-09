@@ -88,6 +88,14 @@ export interface ObsidianConfig {
   readonly excludedFolders: readonly string[];
   /** Watch the vault and index changes as they happen. Manual reindex works either way. */
   readonly watch: boolean;
+  /**
+   * Explicit opt-in for note creation (P4-06, ADR-0033). False by default. With it on, the
+   * `obsidian.create` tool is registered, but it cannot run before the approval policy (P5-01)
+   * grants `files.write`.
+   */
+  readonly writeEnabled: boolean;
+  /** Folders note creation may use, each at or below `Anton/`. Empty means no writes. */
+  readonly writableFolders: readonly string[];
 }
 
 /**

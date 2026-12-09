@@ -70,7 +70,13 @@ try {
   const database = openDatabase({ path: join(directory, "bench.sqlite") });
   migrateDatabase(database);
   const service = await createMemoryService({
-    obsidian: { vaultPath, excludedFolders: [], watch: false },
+    obsidian: {
+      vaultPath,
+      excludedFolders: [],
+      watch: false,
+      writeEnabled: false,
+      writableFolders: [],
+    },
     database,
     clock: { now: () => new Date() },
     logger: createLogger({ level: "silent", secretValues: [] }),

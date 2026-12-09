@@ -50,13 +50,25 @@ type WatchTimings = Partial<
 export async function createMemoryService(
   deps: MemoryServiceDeps,
 ): Promise<MemoryService | undefined> {
-  const { vaultPath, excludedFolders } = deps.obsidian;
+  const { vaultPath, excludedFolders, writeEnabled, writableFolders } = deps.obsidian;
+  // Both switches, or no write path exists at all: the vault is opened read-only (ADR-0033).
+  if (writeEnabled && writableFolders.length === 0) {
+    deps.logger.warn(
+      { code: "write_enabled_without_folders" },
+      "note creation is switched on but no writable folder is set, writes stay off",
+    );
+  }
+  const writes = writeEnabled && writableFolders.length > 0;
   if (vaultPath === undefined) {
     return undefined;
   }
   let vault;
   try {
-    vault = await createLocalVaultFs({ rootPath: vaultPath, excludedFolders });
+    vault = await createLocalVaultFs({
+      rootPath: vaultPath,
+      excludedFolders,
+      writableFolders: writes ? writableFolders : [],
+    });
   } catch (error) {
     deps.logger.warn(
       { errorCode: error instanceof VaultError ? error.code : "unknown" },
@@ -92,6 +104,7 @@ export async function createMemoryService(
     indexer,
     search: createSearchService(store),
     notes: vault,
+    writer: writes ? vault : undefined,
     clock: deps.clock,
     stats: () => store.stats(),
     createWatcher: deps.obsidian.watch

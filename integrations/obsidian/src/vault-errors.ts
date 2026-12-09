@@ -8,6 +8,8 @@ export type VaultErrorCode =
   | "too_large"
   | "too_many_notes"
   | "too_deep"
+  | "name_unavailable"
+  | "invalid_content"
   | "vault_unavailable"
   | "io_error";
 
@@ -23,6 +25,8 @@ const FIXED_MESSAGES: Record<VaultErrorCode, string> = {
   too_large: "The note is larger than the allowed size.",
   too_many_notes: "The vault has more notes than the listing limit.",
   too_deep: "The vault has folders nested deeper than the listing limit.",
+  invalid_content: "The note content is not valid.",
+  name_unavailable: "No free file name was found for the new note.",
   vault_unavailable: "The configured vault path does not exist or is not a directory.",
   io_error: "The vault could not be read.",
 };

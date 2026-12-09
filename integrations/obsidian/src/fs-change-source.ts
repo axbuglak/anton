@@ -1,3 +1,4 @@
+import { IGNORED_NAME } from "./ignored-names.js";
 import { watch as fsWatch, type FSWatcher } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
@@ -30,8 +31,7 @@ export interface FsChangeSourceOptions {
 // Names that are editor, OS or sync-tool leftovers and never a note worth indexing on their own.
 // A note that matches one of these is still found by the next full scan, which is the only place
 // that decides what the vault contains.
-const SYNC_CONFLICT =
-  /\.sync-conflict-|\(conflicted copy|\.icloud$|\.tmp$|~$|^\.#|^~\$|\.sw[pxo]$|^\.sb-|^\.~lock\.|^\.goutputstream|\.tmp-|^\.tmp-/i;
+const SYNC_CONFLICT = IGNORED_NAME;
 // vim probes a directory with a numeric file (4913) and removes it at once.
 const NUMERIC_NAME = /^\d+$/;
 // A vanished name that ends like a file extension was a file, not a folder.

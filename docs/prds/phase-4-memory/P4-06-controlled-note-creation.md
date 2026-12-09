@@ -20,14 +20,17 @@ Updating or deleting existing notes. A later PRD may add `obsidian.append` under
 - A note created by Anton is marked, so the index and UI can tell it apart from user-authored notes.
 
 ## Tasks
-- [ ] Implement `createFile` and the tool.
-- [ ] Tests: collision gives a suffix, traversal rejected, outside the allowlist rejected, a crash between write and rename leaves no partial note, filename sanitization (slashes, dots, long titles, unicode).
-- [ ] Mark the tool for approval in P5-01 (a recorded TODO until then).
+- [x] Implement `createFile` and the tool.
+- [x] Tests: collision gives a suffix, traversal rejected, outside the allowlist rejected, a crash between write and rename leaves no partial note, filename sanitization (slashes, dots, long titles, unicode).
+- [x] Mark the tool for approval in P5-01 (a recorded TODO until then, see "Inherited from P4-06" in the P5-01 PRD).
 
 ## Acceptance criteria
 - An existing file is never overwritten.
 - Writes outside writable folders fail.
 - The created note is searchable immediately.
+
+## Status
+Done (ADR-0033), verified on generated vaults and the fake provider only. The tool is built, registered only with `OBSIDIAN_WRITE_ENABLED=true` and `OBSIDIAN_WRITABLE_FOLDERS`, and **cannot run in production until P5-01**: the policy stub denies medium risk and `files.write` is not granted. Tests use a test-only allow gate. The verification below is a pending user item (`docs/live-checks.md`) and needs P5.
 
 ## Verification
 Ask Anton to save a note, check the file in Obsidian, ask it to create the same title again, and confirm that a second file appears.

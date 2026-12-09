@@ -80,6 +80,8 @@ const VAULT_TO_READ_ERROR: Record<VaultErrorCode, ReadErrorCode> = {
   too_large: "too_large",
   too_many_notes: "unavailable",
   too_deep: "unavailable",
+  name_unavailable: "unavailable",
+  invalid_content: "invalid_path",
   vault_unavailable: "unavailable",
   io_error: "unavailable",
 };

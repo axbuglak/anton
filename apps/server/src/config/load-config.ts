@@ -6,7 +6,7 @@ import {
   TOOL_DISCOVERY_LIMITS,
 } from "@anton/agent-runtime";
 import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
-import { VaultError, parseExcludedFolder } from "@anton/integration-obsidian";
+import { VaultError, parseExcludedFolder, parseWritableFolder } from "@anton/integration-obsidian";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
 import {
@@ -129,6 +129,7 @@ const redactionLiterals = z
   });
 
 const MAX_EXCLUDED_FOLDERS = 50;
+const MAX_WRITABLE_FOLDERS = 10;
 
 function isValidExcludedFolder(entry: string): boolean {
   try {
@@ -175,6 +176,37 @@ const excludedFolders = z
   .refine((entries) => entries.every(isValidExcludedFolder), {
     error: "must be comma-separated folder paths relative to the vault, without .. or a leading /",
   });
+
+// Same parser the vault uses at startup, so a setting accepted here cannot fail there. Each entry
+// must be at or below `Anton/`: there is no setting that widens writes beyond it (ADR-0028).
+const writableFolders = z
+  .string()
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    ),
+  ])
+  .refine((entries) => entries.length <= MAX_WRITABLE_FOLDERS, {
+    error: `must list at most ${String(MAX_WRITABLE_FOLDERS)} folders`,
+  })
+  .refine(
+    (entries) =>
+      entries.every((entry) => {
+        try {
+          parseWritableFolder(entry);
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    {
+      error:
+        "must be comma-separated folders at or below Anton/ (exact spelling), without .., .obsidian or .trash",
+    },
+  );
 
 const gatewayBaseUrl = z.string().superRefine((value, context) => {
   // The same rules the adapter enforces itself. The problem text is fixed, never the value.
@@ -255,6 +287,9 @@ const envObjectSchema = z.object({
   OBSIDIAN_EXCLUDE: excludedFolders.optional(),
   // Default on: it only does anything when a vault is configured.
   OBSIDIAN_WATCH: switchValue.default(true),
+  // Both are needed for note creation, and both are off by default (ADR-0033).
+  OBSIDIAN_WRITE_ENABLED: switchValue.default(false),
+  OBSIDIAN_WRITABLE_FOLDERS: writableFolders.optional(),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -318,6 +353,8 @@ function buildObsidianConfig(values: EnvValues): ObsidianConfig {
     vaultPath: values.OBSIDIAN_VAULT_PATH,
     excludedFolders: Object.freeze(values.OBSIDIAN_EXCLUDE ?? []),
     watch: values.OBSIDIAN_WATCH,
+    writeEnabled: values.OBSIDIAN_WRITE_ENABLED,
+    writableFolders: Object.freeze(values.OBSIDIAN_WRITABLE_FOLDERS ?? []),
   };
 }
 

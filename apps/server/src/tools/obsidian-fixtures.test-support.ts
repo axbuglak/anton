@@ -18,6 +18,7 @@ export interface VaultFixture {
 export async function createVaultFixture(
   notes: Record<string, string>,
   excludedFolders: string[] = [],
+  writableFolders: string[] = [],
 ): Promise<VaultFixture> {
   const root = mkdtempSync(join(tmpdir(), "anton-obsidian-tools-"));
   for (const [path, content] of Object.entries(notes)) {
@@ -28,7 +29,13 @@ export async function createVaultFixture(
   const database: SqliteDatabase = openDatabase({ path: ":memory:" });
   migrateDatabase(database);
   const memory = await createMemoryService({
-    obsidian: { vaultPath: root, excludedFolders, watch: false },
+    obsidian: {
+      vaultPath: root,
+      excludedFolders,
+      watch: false,
+      writeEnabled: writableFolders.length > 0,
+      writableFolders,
+    },
     database,
     clock: { now: () => new Date() },
     logger: createLogger({ level: "silent", secretValues: [] }),

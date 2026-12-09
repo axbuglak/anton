@@ -15,6 +15,8 @@ const CODE_MAP: Record<VaultErrorCode, NoteSourceErrorCode> = {
   too_large: "too_large",
   too_many_notes: "too_many_notes",
   too_deep: "too_deep",
+  name_unavailable: "read_failed",
+  invalid_content: "read_failed",
   vault_unavailable: "unavailable",
   io_error: "read_failed",
 };

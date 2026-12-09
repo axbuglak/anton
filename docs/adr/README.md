@@ -38,3 +38,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0030](0030-fts5-index-and-memory-package.md)                        | FTS5 index and the memory package                       | Accepted | 2026-12-08 |
 | [0031](0031-vault-watcher-and-status.md)                             | Vault watcher, catch-up scan and index status           | Accepted | 2026-12-08 |
 | [0032](0032-obsidian-search-and-read-tools.md)                       | Obsidian search and read tools                          | Accepted | 2026-12-09 |
+| [0033](0033-controlled-note-creation.md)                             | Controlled note creation                                | Accepted | 2026-12-09 |

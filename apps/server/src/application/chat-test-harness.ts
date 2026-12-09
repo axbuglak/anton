@@ -138,7 +138,8 @@ export interface ChatHarness {
   rawStoredText(): string;
   waitUntil(predicate: () => boolean): Promise<void>;
   /** Resolves once the run published its terminal event and its slot is released. */
-  waitForRun(runId: string): Promise<void>;
+  /** `maxTicks` is for tests with real disk or index work. */
+  waitForRun(runId: string, maxTicks?: number): Promise<void>;
   dispose(): void;
 }
 
@@ -218,9 +219,10 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
     rawStoredText: () =>
       JSON.stringify(db.prepare("SELECT content_json, provider_metadata_json FROM messages").all()),
     waitUntil,
-    waitForRun: async (runId) => {
-      await waitUntil(() =>
-        events.some((event) => event.runId === runId && isTerminalEvent(event)),
+    waitForRun: async (runId, maxTicks) => {
+      await waitUntil(
+        () => events.some((event) => event.runId === runId && isTerminalEvent(event)),
+        maxTicks,
       );
       await service.whenIdle();
     },
@@ -480,13 +482,15 @@ function createCapturingLogger(lines: string[]): Logger {
   return logger;
 }
 
-async function waitUntil(predicate: () => boolean): Promise<void> {
-  for (let tick = 0; tick < MAX_WAIT_TICKS; tick += 1) {
+async function waitUntil(predicate: () => boolean, maxTicks = MAX_WAIT_TICKS): Promise<void> {
+  for (let tick = 0; tick < maxTicks; tick += 1) {
     if (predicate()) {
       return;
     }
+    // Real timers every so often, so real disk work can finish between polls.
     await new Promise<void>((resolve) => {
-      setImmediate(resolve);
+      if (tick % 50 === 49) setTimeout(resolve, 5);
+      else setImmediate(resolve);
     });
   }
   throw new Error("The awaited condition was not reached.");

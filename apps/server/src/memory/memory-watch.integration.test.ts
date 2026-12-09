@@ -64,7 +64,13 @@ function openDb(file: string): SqliteDatabase {
 async function boot(root: string, database: SqliteDatabase, watch = true) {
   const lines: string[] = [];
   const service = await createMemoryService({
-    obsidian: { vaultPath: root, excludedFolders: ["Private"], watch },
+    obsidian: {
+      vaultPath: root,
+      excludedFolders: ["Private"],
+      watch,
+      writeEnabled: false,
+      writableFolders: [],
+    },
     database,
     clock: { now: () => new Date() },
     logger: createLogger({ level: "silent", secretValues: [] }),
