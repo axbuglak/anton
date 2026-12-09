@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { toRetrievalTerms } from "@anton/memory";
 import { migrateDatabase, openDatabase } from "@anton/database";
 import { createLogger } from "../logging/create-logger.js";
 import { createMemoryService } from "../memory/create-memory-service.js";
@@ -14,6 +15,8 @@ const FOLDERS = 50;
 const SECTIONS_PER_NOTE = 4;
 const QUERIES = ["garten", "привіт", "tomatoes", "straße planung", "проєкт", "unlikelyterm"];
 const QUERY_REPEATS = 200;
+const RETRIEVAL_REPEATS = 30;
+const MAX_RETRIEVAL_CANDIDATES = 40;
 
 // A fixed pseudo-random generator, so every run builds the same vault.
 function createRandom(seed: number): () => number {
@@ -108,6 +111,23 @@ try {
     timings.sort((a, b) => a - b);
     console.log(
       `query ${JSON.stringify(query)}: hits ${String(hits)}  p50 ${percentile(timings, 0.5).toFixed(2)} ms  p95 ${percentile(timings, 0.95).toFixed(2)} ms`,
+    );
+  }
+  // Retrieval query (P4-08): the OR query of the keyword retriever over the same index.
+  const retrievalQueries = [
+    "garden project meeting notes weather kitchen book plan idea",
+    "tomatoes straße planung",
+  ];
+  for (const query of retrievalQueries) {
+    const timings: number[] = [];
+    for (let repeat = 0; repeat < RETRIEVAL_REPEATS; repeat += 1) {
+      const start = performance.now();
+      service.noteIndex.searchPassages(toRetrievalTerms(query), MAX_RETRIEVAL_CANDIDATES);
+      timings.push(performance.now() - start);
+    }
+    timings.sort((a, b) => a - b);
+    console.log(
+      `retrieval ${JSON.stringify(query)}: p50 ${percentile(timings, 0.5).toFixed(2)} ms  p95 ${percentile(timings, 0.95).toFixed(2)} ms`,
     );
   }
   database.close();

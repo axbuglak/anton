@@ -10,6 +10,7 @@ const VALID_ROW = {
   created_at: "2026-03-04T05:06:07.089Z",
   updated_at: "2026-03-04T05:06:08.000Z",
   archived_at: null,
+  retrieval_enabled: null,
 };
 
 function catchError(action: () => unknown): unknown {
@@ -29,7 +30,17 @@ describe("mapConversationRow", () => {
       createdAt: VALID_ROW.created_at,
       updatedAt: VALID_ROW.updated_at,
       archivedAt: null,
+      retrievalEnabled: null,
     });
+  });
+
+  it.each([
+    [0, false],
+    [1, true],
+  ])("maps retrieval_enabled %s to %s", (stored, expected) => {
+    expect(mapConversationRow({ ...VALID_ROW, retrieval_enabled: stored }).retrievalEnabled).toBe(
+      expected,
+    );
   });
 
   it("maps an archive time", () => {
@@ -48,6 +59,8 @@ describe("mapConversationRow", () => {
     ["created_at", { created_at: { [SECRET]: 1 } }],
     ["title", { title: { [SECRET]: 1 } }],
     ["archived_at", { archived_at: [SECRET] }],
+    ["retrieval_enabled", { retrieval_enabled: 2 }],
+    ["retrieval_enabled", { retrieval_enabled: SECRET }],
   ])("reports a corrupt %s without leaking content", (column, override) => {
     const error = catchError(() => mapConversationRow({ ...VALID_ROW, ...override }));
     expect(error).toBeInstanceOf(CorruptRowError);

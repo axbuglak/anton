@@ -4,18 +4,19 @@ import { createHash } from "node:crypto";
 import { createRedactor } from "@anton/agent-runtime";
 import type { AgentLimits, Redactor } from "@anton/agent-runtime";
 import { createSqliteChatRepositories, createSqliteMemoryRepository } from "@anton/database";
-import type { Permission } from "@anton/domain";
-import { createMemoryRecordService } from "@anton/memory";
+import type { MemoryRepository, Permission } from "@anton/domain";
+import { createKeywordRetriever, createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
-import type { ChatServices, SystemPrompt } from "./application/index.js";
+import type { ChatServices, RetrievalSettings, SystemPrompt } from "./application/index.js";
 import { createAccessPolicy } from "./app/access-policy.js";
 import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
+import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
 import { createMemoryService } from "./memory/index.js";
 import type { MemoryService } from "./memory/index.js";
 import { createIdGenerator } from "./ids/create-id-generator.js";
@@ -135,12 +136,13 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     // Memory records live in SQLite, so they need no vault (ADR-0034).
     const clock = createSystemClock();
     const ids = createIdGenerator();
+    const memoryRepository = createSqliteMemoryRepository(database, {
+      clock,
+      ids,
+      hashContent: (text) => createHash("sha256").update(text).digest("hex"),
+    });
     const memoryRecords = createMemoryRecordService({
-      repository: createSqliteMemoryRepository(database, {
-        clock,
-        ids,
-        hashContent: (text) => createHash("sha256").update(text).digest("hex"),
-      }),
+      repository: memoryRepository,
       looksLikeSecret: createSecretGuard(createConfiguredRedactor(config)),
       deniedTopics: new Set(config.memory.deniedTopics),
     });
@@ -150,6 +152,10 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       rememberEnabled: config.memory.rememberEnabled,
     });
     const grantedPermissions: ReadonlySet<Permission> = lockedUnion(vaultGrants, memoryGrants);
+    const retrieval = createRetrievalSettings(config, {
+      memoryService,
+      memoryRepository,
+    });
     // Reconciles interrupted runs here, before the server listens.
     services = createChatServices({
       database,
@@ -160,6 +166,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       contextBudgetTokens: config.context.budgetTokens,
       redactor: createConfiguredRedactor(config),
       grantedPermissions,
+      ...(retrieval === undefined ? {} : { retrieval }),
       // The run bounds apply with or without tools, so they are never conditional.
       agentLimits: toAgentLimits(config.agent),
       ...(options.toolRegistry === undefined
@@ -215,6 +222,48 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     ]).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Retrieval into context (ADR-0035). The keyword retriever reads the note index (when a vault is
+ * open) and the confirmed-memory index. The default, when `ANTON_RETRIEVAL_ENABLED` is not set, is
+ * "a vault is open or a confirmed memory exists", read per run so a first confirmed memory
+ * switches it on without a restart.
+ */
+function createRetrievalSettings(
+  config: AppConfig,
+  parts: {
+    readonly memoryService: MemoryService | undefined;
+    readonly memoryRepository: Pick<MemoryRepository, "searchAny" | "hasConfirmed">;
+  },
+): RetrievalSettings | undefined {
+  const { memoryService, memoryRepository } = parts;
+  if (config.retrieval.enabled === false) return undefined;
+  return {
+    retriever: createKeywordRetriever({
+      notes: memoryService?.noteIndex,
+      memories: memoryRepository,
+      isPathReadable: createReadableCheck(config),
+    }),
+    isEnabledByDefault: () =>
+      config.retrieval.enabled ?? (memoryService !== undefined || memoryRepository.hasConfirmed()),
+    budgetShare: config.retrieval.budgetSharePercent / PERCENT,
+    maxItems: config.retrieval.maxItems,
+  };
+}
+
+const PERCENT = 100;
+
+/** The vault policy again at query time (folded like the vault does). A path that cannot be parsed is not readable. */
+function createReadableCheck(config: AppConfig): (path: string) => boolean {
+  const policy = createVaultPolicy(config.obsidian.excludedFolders);
+  return (path) => {
+    try {
+      return policy.canRead(parseRelativePath(path));
+    } catch {
+      return false;
+    }
+  };
 }
 
 /** A copy that cannot be changed afterwards (a frozen Set still accepts `add`, so its mutators throw). */

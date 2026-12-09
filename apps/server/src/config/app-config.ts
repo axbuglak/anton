@@ -82,6 +82,28 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   maxOfferedTools: DEFAULT_MAX_OFFERED_TOOLS,
 };
 
+/** Retrieval into context (P4-08, ADR-0035). */
+export interface RetrievalConfig {
+  /**
+   * The global switch. Undefined (not set) means "on when a vault is configured or a confirmed
+   * memory exists", decided per run. A conversation's own setting wins over both.
+   */
+  readonly enabled: boolean | undefined;
+  /** Share of `context.budgetTokens` the retrieved block may take, in whole percent. */
+  readonly budgetSharePercent: number;
+  /** Most items (note passages plus memories) one run retrieves. */
+  readonly maxItems: number;
+}
+
+export const RETRIEVAL_BUDGET_SHARE_RANGE = { min: 1, max: 25 } as const;
+export const RETRIEVAL_MAX_ITEMS_RANGE = { min: 1, max: 10 } as const;
+
+export const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
+  enabled: undefined,
+  budgetSharePercent: 15,
+  maxItems: 5,
+};
+
 export interface ObsidianConfig {
   /** Absolute path of the vault. Undefined means the Obsidian integration is off. */
   readonly vaultPath: string | undefined;
@@ -135,4 +157,5 @@ export interface AppConfig {
   readonly context: ContextConfig;
   readonly obsidian: ObsidianConfig;
   readonly memory: MemoryConfig;
+  readonly retrieval: RetrievalConfig;
 }

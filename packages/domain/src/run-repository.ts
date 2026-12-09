@@ -1,3 +1,4 @@
+import type { NewRunSource, RunSource } from "./retrieval.js";
 import type { NewRun, Run, RunChange, RunTransitionRecord, RunTransitionResult } from "./run.js";
 
 // Synchronous like the other repositories: SQLite access and `withTransaction` are synchronous.
@@ -28,4 +29,11 @@ export interface RunRepository {
    * before any run exists.
    */
   interruptUnfinished(reason: "server_restart"): readonly string[];
+  /**
+   * Records which sources were injected into the run's context (P4-08), in order. IDs and hashes
+   * only. Throws `run_not_found`, and `invalid_run` when sources were already recorded or an entry is not valid.
+   */
+  recordSources(runId: string, sources: readonly NewRunSource[]): void;
+  /** `ordinal` ASC. Empty for a run without retrieval. Throws `run_not_found`. */
+  listSources(runId: string): readonly RunSource[];
 }

@@ -4,6 +4,7 @@ import type {
   ContentPart,
   Message,
   Run,
+  RunSource,
   StoredMessage,
   ToolCall,
   ToolExecution,
@@ -36,6 +37,7 @@ export function toConversationDto(
     updatedAt: conversation.updatedAt,
     archivedAt: conversation.archivedAt,
     activeRunId,
+    retrievalEnabled: conversation.retrievalEnabled,
   };
 }
 
@@ -139,7 +141,7 @@ function joinTextParts(parts: readonly ContentPart[]): string {
  * Leaves out the provider id, the model id and the transition history. The error text comes from
  * the fixed table for its code, never from a stored value.
  */
-export function toRunDto(run: Run): RunDto {
+export function toRunDto(run: Run, sources: readonly RunSource[] = []): RunDto {
   return {
     id: run.id,
     conversationId: run.conversationId,
@@ -152,6 +154,13 @@ export function toRunDto(run: Run): RunDto {
     usage: run.usage === null ? null : toUsageDto(run.usage),
     userMessageId: run.userMessageId,
     assistantMessageId: run.assistantMessageId,
+    // Field by field: a new source column must never reach a client by accident.
+    sources: sources.map((source) => ({
+      type: source.sourceType,
+      ref: source.sourceRef,
+      chunkId: source.chunkId,
+      contentHash: source.contentHash,
+    })),
   };
 }
 

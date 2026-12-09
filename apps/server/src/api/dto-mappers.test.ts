@@ -30,6 +30,7 @@ const conversation: Conversation = {
   createdAt: CREATED_AT,
   updatedAt: "2026-01-02T00:00:00.000Z",
   archivedAt: null,
+  retrievalEnabled: null,
 };
 
 function stored(message: Message, status: MessageStatus = "complete"): StoredMessage {
@@ -261,6 +262,7 @@ describe("toRunDto", () => {
       usage: null,
       userMessageId: "msg_01HZX3Y0A1B2C3D4E5F6G7H8J0",
       assistantMessageId: "msg_01HZX3Y0A1B2C3D4E5F6G7H8J1",
+      sources: [],
     });
   });
 

@@ -1,9 +1,10 @@
 import { systemMessage } from "@anton/domain";
-import type { Message, StoredMessage, UserMessage } from "@anton/domain";
+import type { Message, StoredMessage } from "@anton/domain";
 import { segmentTurns, selectTurnForm } from "./history-turns.js";
 import type { HistoryTurn, TurnForms } from "./history-turns.js";
 import { estimateMessageTokens, estimateToolDefinitionTokens } from "./message-tokens.js";
-import { frameRetrievedItems } from "./untrusted-frame.js";
+import { renderRetrievalMessage } from "./retrieval-message.js";
+import type { RetrievalMessage } from "./retrieval-message.js";
 import {
   ContextBuildError,
   ESTIMATE_SAFETY_MARGIN,
@@ -32,8 +33,9 @@ const RETRIEVED_CHARS_PER_TOKEN = NON_LATIN1_CHARS_PER_TOKEN / ESTIMATE_SAFETY_M
  *   answers) when it fits, else in their SLIM form (user and plain answers), else the walk
  *   stops: the window is always a contiguous suffix and the oldest turns fall out whole.
  *   Tool exchanges are only re-sent when tools are offered.
- * - Retrieved items are framed as untrusted data and become text parts BEFORE the user's text
- *   in the current user message only, so the question stays last. They are not stored.
+ * - Retrieved items (P4-08, ADR-0035) become a message of their own right BEFORE the current user
+ *   message: labelled untrusted frames behind fixed server text, within a share of the budget.
+ *   They never merge into the user's message and never touch the system message. Not stored.
  *
  * Stats (`stats` holds counts only):
  * - `turnsKept` counts turns in the output INCLUDING the current one; `turnsDropped` is every
@@ -61,12 +63,16 @@ export function buildContext(input: ContextInput, deps: ContextDeps): BuiltConte
 
   const estimate = deps.estimateTokens;
   const system = systemMessage(input.systemPrompt);
-  const retrieved = frameRetrieved(input);
-  const current = withRetrievedFrames(currentMessage, retrieved.frames);
-  const fixedTokens =
+  const current = currentMessage;
+  const baseTokens =
     estimateMessageTokens(system, estimate) +
     sum(input.offeredTools.map((tool) => estimateToolDefinitionTokens(tool, estimate))) +
     estimateMessageTokens(current, estimate);
+  // Retrieval only gets what is left after the guaranteed parts, so it can never push a context
+  // that fit over the budget.
+  const retrieved = renderRetrieved(input, input.budgetTokens - baseTokens);
+  const fixedTokens =
+    baseTokens + (retrieved === null ? 0 : estimateMessageTokens(retrieved.message, estimate));
 
   const window = selectWindow({
     olderTurns: turns.slice(0, -1),
@@ -75,7 +81,12 @@ export function buildContext(input: ContextInput, deps: ContextDeps): BuiltConte
     estimate,
   });
 
-  const messages: Message[] = [system, ...window.messages, current];
+  const messages: Message[] = [
+    system,
+    ...window.messages,
+    ...(retrieved === null ? [] : [retrieved.message]),
+    current,
+  ];
   const turnsKept = window.turnsKept + 1;
   return {
     messages,
@@ -86,7 +97,7 @@ export function buildContext(input: ContextInput, deps: ContextDeps): BuiltConte
       turnsDropped: turns.length - turnsKept,
       toolExchangesKept: window.toolExchangesKept,
       incompleteExchangesDropped: window.incompleteExchangesDropped,
-      retrievedItems: retrieved.count,
+      retrievedItems: retrieved?.count ?? 0,
       slimTurns: window.slimTurns,
       overBudget: fixedTokens > input.budgetTokens,
     },
@@ -111,22 +122,21 @@ function findCurrentTurn(
   return lastTurn;
 }
 
-function frameRetrieved(input: ContextInput): { frames: string[]; count: number } {
-  if (input.retrieved.length === 0) {
-    return { frames: [], count: 0 };
-  }
-  const budgetChars = Math.floor(
-    RETRIEVED_BUDGET_FRACTION * input.budgetTokens * RETRIEVED_CHARS_PER_TOKEN,
-  );
-  return frameRetrievedItems(input.retrieved, budgetChars);
-}
+/** Tokens kept free below the budget when retrieval is added: the estimate is not exact. */
+const RETRIEVAL_SAFETY_MARGIN_TOKENS = 200;
 
-function withRetrievedFrames(message: UserMessage, frames: readonly string[]): UserMessage {
-  if (frames.length === 0) {
-    return message;
-  }
-  const frameParts = frames.map((text) => ({ type: "text" as const, text }));
-  return { role: "user", content: [...frameParts, ...message.content] };
+function renderRetrieved(input: ContextInput, leftTokens: number): RetrievalMessage | null {
+  const share = Math.min(
+    RETRIEVED_BUDGET_FRACTION,
+    Math.max(0, input.retrievedBudgetShare ?? RETRIEVED_BUDGET_FRACTION),
+  );
+  const available = Math.max(0, leftTokens - RETRIEVAL_SAFETY_MARGIN_TOKENS);
+  const shareTokens = share * input.budgetTokens;
+  return renderRetrievalMessage({
+    items: input.retrieved,
+    searched: input.retrievalSearched ?? input.retrieved.length > 0,
+    budgetChars: Math.floor(Math.min(shareTokens, available) * RETRIEVED_CHARS_PER_TOKEN),
+  });
 }
 
 interface WindowRequest {

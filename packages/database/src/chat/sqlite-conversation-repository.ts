@@ -16,7 +16,7 @@ import { withTransaction } from "../with-transaction.js";
 import { mapConversationRow } from "./conversation-mapper.js";
 import { decodeConversationCursor, encodeConversationCursor } from "./cursor.js";
 
-const COLUMNS = "id, title, created_at, updated_at, archived_at";
+const COLUMNS = "id, title, created_at, updated_at, archived_at, retrieval_enabled";
 
 export function createSqliteConversationRepository(
   db: SqliteDatabase,
@@ -40,6 +40,7 @@ export function createSqliteConversationRepository(
   const archive = db.prepare(
     "UPDATE conversations SET archived_at = COALESCE(archived_at, ?) WHERE id = ?",
   );
+  const updateRetrieval = db.prepare("UPDATE conversations SET retrieval_enabled = ? WHERE id = ?");
   const unarchive = db.prepare("UPDATE conversations SET archived_at = NULL WHERE id = ?");
 
   function get(id: string): Conversation | null {
@@ -119,6 +120,10 @@ export function createSqliteConversationRepository(
         }
         if (patch.archived !== undefined) {
           applyArchived(id, patch.archived);
+        }
+        if (patch.retrievalEnabled !== undefined) {
+          const stored = patch.retrievalEnabled === null ? null : Number(patch.retrievalEnabled);
+          requireChange(updateRetrieval.run(stored, id).changes, id);
         }
         return getExisting(id);
       });

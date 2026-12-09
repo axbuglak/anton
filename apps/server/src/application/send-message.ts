@@ -20,6 +20,7 @@ import type {
   ChatRepositories,
   Conversation,
   Message,
+  NewRunSource,
   Permission,
   RunError,
   StoredMessage,
@@ -46,6 +47,13 @@ import type { RunPublisher } from "./run-event-publisher.js";
 import { createRunTracker } from "./run-tracker.js";
 import { createRunSettler } from "./settle-run.js";
 import type { ContextMetadata, RunContext } from "./settle-run.js";
+import {
+  NO_RETRIEVAL,
+  isRetrievalActive,
+  retrieveForRun,
+  toRunSources,
+} from "./retrieval-for-run.js";
+import type { RunRetrieval } from "./retrieval-for-run.js";
 import { validateUserText } from "./validate-user-text.js";
 
 /**
@@ -203,6 +211,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       runId,
       text,
       messages.listRecent(conversationId, HISTORY_READ_ROWS),
+      conversation,
     );
     const assistantMessageId = messages.append({
       conversationId,
@@ -216,6 +225,12 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
         reason: "request_sent",
         assistantMessageId,
       });
+      // Ids and hashes of what was injected, written as late as possible: right after the run
+      // moved to `model_running`, just before the request is sent. It is its own transaction, so a
+      // failure in `announceStart` afterwards can still leave sources listed for a request that was
+      // never sent (ADR-0035). A failure here fails the run (persist_failed) after the user message
+      // was stored, which is acceptable: the injection must not go unrecorded.
+      if (built.sources !== null) repositories.runs.recordSources(runId, built.sources);
     } catch (error) {
       failPlaceholder(conversationId, assistantMessageId, runId);
       throw error;
@@ -238,17 +253,25 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     runId: string,
     userText: string,
     history: readonly StoredMessage[],
-  ): { messages: Message[]; metadata: ContextMetadata } {
+    conversation: Conversation,
+  ): { messages: Message[]; metadata: ContextMetadata; sources: NewRunSource[] | null } {
     const offeredTools = toToolDefinitions(
       toolSelector.select({ runId, userText, grantedPermissions }),
     );
+    // After the tool selection on purpose: the selector sees the user's text only, and nothing
+    // retrieved can reach it, the system prompt or a tool description (ADR-0035).
+    const retrieval = retrieveSafely(runId, history, conversation);
     let built: BuiltContext;
     try {
       built = buildContext(
         {
           systemPrompt: systemPrompt.text,
           history,
-          retrieved: [],
+          retrieved: retrieval.items,
+          retrievalSearched: retrieval.searched,
+          ...(deps.retrieval === undefined
+            ? {}
+            : { retrievedBudgetShare: deps.retrieval.budgetShare }),
           offeredTools,
           budgetTokens: deps.contextBudgetTokens,
         },
@@ -265,6 +288,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     logContextBuilt(runId, built.stats);
     const { stats } = built;
     return {
+      sources: retrieval.searched ? toRunSources(retrieval, stats.retrievedItems) : null,
       messages: built.messages,
       metadata: {
         promptVersion: systemPrompt.versionId,
@@ -275,6 +299,24 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
         toolExchangesKept: stats.toolExchangesKept,
       },
     };
+  }
+
+  /**
+   * Retrieval is a help, not a requirement: a failing index must not stop the chat. The failure is
+   * logged by its code only (never the query or a path) and the run goes on WITHOUT retrieval text.
+   */
+  function retrieveSafely(
+    runId: string,
+    history: readonly StoredMessage[],
+    conversation: Conversation,
+  ): RunRetrieval {
+    if (!isRetrievalActive(deps.retrieval, conversation)) return NO_RETRIEVAL;
+    try {
+      return retrieveForRun(deps.retrieval, history);
+    } catch (error) {
+      logger.warn({ runId, ...describeError(error) }, "retrieval failed, continuing without it");
+      return NO_RETRIEVAL;
+    }
   }
 
   // Counts and the version id only: no content, no message ids, no tool names.

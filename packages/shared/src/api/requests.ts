@@ -23,8 +23,15 @@ export const updateConversationRequestSchema = z
   .strictObject({
     title: titleSchema.optional(),
     archived: z.boolean().optional(),
+    /** null resets to the server default. */
+    retrievalEnabled: z.boolean().nullable().optional(),
   })
-  .refine((patch) => patch.title !== undefined || patch.archived !== undefined);
+  .refine(
+    (patch) =>
+      patch.title !== undefined ||
+      patch.archived !== undefined ||
+      patch.retrievalEnabled !== undefined,
+  );
 export type UpdateConversationRequest = z.infer<typeof updateConversationRequestSchema>;
 
 export const sendMessageRequestSchema = z.strictObject({

@@ -237,6 +237,51 @@ export function runMemoryRepositoryContract(
       expect(repo.get(confirmed.id)).toBeNull();
     });
 
+    // Compare SETS only: the fake orders newest first, SQLite by bm25.
+    it("searchAny accepts any term, hides non-confirmed memories and reports the update time", () => {
+      const { repo } = setup();
+      const both = repo.create(input("Tea with honey in the evening"));
+      const one = repo.create(input("Coffee without sugar"));
+      const pending = repo.create(input("Tea and coffee at night", { origin: "model_inference" }));
+      expect(
+        repo
+          .searchAny(["tea", "coffee"], 10)
+          .map((hit) => hit.id)
+          .sort(),
+      ).toEqual([both.id, one.id].sort());
+      expect(repo.searchAny(["tea", "coffee"], 10).map((hit) => hit.id)).not.toContain(pending.id);
+      expect(repo.search(["tea", "coffee"], 10)).toEqual([]);
+      expect(repo.searchAny(["tea"], 10)[0]?.updatedAt).toBe(both.updatedAt);
+      expect(repo.searchAny([], 10)).toEqual([]);
+      expect(repo.searchAny(["tea"], 0)).toEqual([]);
+      // Quoted like `search`: syntax in a term is plain text, never an operator.
+      expect(repo.searchAny(["NEAR(a b)", "*", 'x" OR "y'], 10)).toEqual([]);
+      repo.delete(both.id, "user");
+      expect(repo.searchAny(["tea"], 10)).toEqual([]);
+    });
+
+    it("folds marks on Latin letters only, like the index (Cyrillic ё and й stay distinct)", () => {
+      const { repo } = setup();
+      const cafe = repo.create(input("Ein Café am Fluss"));
+      const beet = repo.create(input("Свёкла и йод"));
+      expect(repo.search(["cafe"], 10).map((hit) => hit.id)).toEqual([cafe.id]);
+      expect(repo.search(["свёкла"], 10).map((hit) => hit.id)).toEqual([beet.id]);
+      expect(repo.search(["свекла"], 10)).toEqual([]);
+      expect(repo.search(["иод"], 10)).toEqual([]);
+      expect(repo.searchAny(["свекла", "йод"], 10).map((hit) => hit.id)).toEqual([beet.id]);
+    });
+
+    it("reports whether a confirmed memory exists", () => {
+      const { repo } = setup();
+      expect(repo.hasConfirmed()).toBe(false);
+      const pending = repo.create(input("Only inferred", { origin: "model_inference" }));
+      expect(repo.hasConfirmed()).toBe(false);
+      repo.setReviewStatus(pending.id, "confirmed", "user");
+      expect(repo.hasConfirmed()).toBe(true);
+      repo.delete(pending.id, "user");
+      expect(repo.hasConfirmed()).toBe(false);
+    });
+
     it("finds an edited memory by its new text only, and requires every term", () => {
       const { repo } = setup();
       const a = repo.create(input("I drink coffee in the morning"));

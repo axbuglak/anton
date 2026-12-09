@@ -12,6 +12,9 @@ export type Redactor = (text: string) => string;
 
 export const TRUST_LEVELS = [
   "user_note",
+  "assistant_note",
+  "stored_memory",
+  "inferred_memory",
   "imported_personal",
   "external_content",
   "model_generated",
@@ -20,7 +23,7 @@ export const TRUST_LEVELS = [
 /** Closed set from spec 7.4. Only code picks a value, never retrieved text. */
 export type TrustLevel = (typeof TRUST_LEVELS)[number];
 
-export const RETRIEVED_SOURCES = ["obsidian", "web", "email", "telegram", "mcp"] as const;
+export const RETRIEVED_SOURCES = ["obsidian", "memory", "web", "email", "telegram", "mcp"] as const;
 
 /** Closed set: a source name goes into a frame attribute, so it can never come from content. */
 export type RetrievedSource = (typeof RETRIEVED_SOURCES)[number];
@@ -32,6 +35,15 @@ export interface RetrievedItem {
   /** Where it came from (path, URL, message id). Goes into the escaped payload, never an attribute. */
   readonly ref: string;
   readonly title?: string;
+  /** Heading path inside a note, such as `Plan > Garden`. */
+  readonly headingPath?: string;
+  /**
+   * The trust label the model reads inside the data block (`user-authored note`, `stored memory`).
+   * Chosen by code from a closed list, but escaped like everything else in the payload.
+   */
+  readonly trustLabel?: string;
+  /** Note modification time or memory update time (UTC ISO). Goes into the escaped payload. */
+  readonly timestamp?: string;
   readonly text: string;
 }
 
@@ -39,8 +51,19 @@ export interface ContextInput {
   readonly systemPrompt: string;
   /** Ascending by sequence, and the last row is the current user message. */
   readonly history: readonly StoredMessage[];
-  /** Empty until P4-08. */
+  /** Items found by the retriever (P4-08). Empty when nothing was found or retrieval is off. */
   readonly retrieved: readonly RetrievedItem[];
+  /**
+   * True when retrieval actually ran for this message. With no items the block then says so in
+   * fixed text ("nothing relevant found"), so the model does not invent a citation. False or
+   * absent: retrieval is off and the context holds no retrieval text at all.
+   */
+  readonly retrievalSearched?: boolean;
+  /**
+   * Largest share of `budgetTokens` the retrieval block may take, in (0, `RETRIEVED_BUDGET_FRACTION`].
+   * Defaults to `RETRIEVED_BUDGET_FRACTION`.
+   */
+  readonly retrievedBudgetShare?: number;
   /** Decides whether tool exchanges of earlier turns are re-sent, and what they cost. */
   readonly offeredTools: readonly ToolDefinition[];
   /** Positive integer: the most input tokens the builder aims for. */
@@ -97,6 +120,7 @@ export class ContextBuildError extends Error {
 
 // Retrieved items: the escaped payload of one item is capped, and all items share a fraction of
 // the budget. Counts are characters of the ESCAPED payload, like tool results (ADR-0022).
+// This is the ceiling; the server passes a smaller share from config (P4-08, ADR-0035).
 export const RETRIEVED_BUDGET_FRACTION = 0.25;
 export const MAX_RETRIEVED_ITEM_CHARS = 20_000;
 

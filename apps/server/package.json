@@ -8,6 +8,7 @@
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts",
     "memory:bench": "tsx src/cli/memory-benchmark.ts",
+    "retrieval:eval": "tsx src/cli/retrieval-eval.ts",
     "dev:fake": "tsx --env-file-if-exists=../../.env src/dev/fake-model-server.ts"
   },
   "dependencies": {

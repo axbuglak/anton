@@ -115,6 +115,21 @@ describe("updateConversationRequestSchema", () => {
   it.each([["true"], [1], [0], [null]])("rejects non-boolean archived %j", (archived) => {
     expect(updateConversationRequestSchema.safeParse({ archived }).success).toBe(false);
   });
+
+  it("accepts retrievalEnabled as a boolean or null (reset), alone or with another key", () => {
+    for (const retrievalEnabled of [true, false, null]) {
+      expect(updateConversationRequestSchema.safeParse({ retrievalEnabled }).success).toBe(true);
+    }
+    expect(
+      updateConversationRequestSchema.safeParse({ title: "x", retrievalEnabled: false }).success,
+    ).toBe(true);
+  });
+
+  it.each([["true"], [1], [0], ["off"]])("rejects non-boolean retrievalEnabled %j", (value) => {
+    expect(updateConversationRequestSchema.safeParse({ retrievalEnabled: value }).success).toBe(
+      false,
+    );
+  });
 });
 
 describe("sendMessageRequestSchema", () => {

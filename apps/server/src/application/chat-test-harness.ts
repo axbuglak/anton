@@ -37,6 +37,7 @@ import type { InMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import type { Logger } from "../logging/logger.js";
 import type { ChatServiceWithIdle, ScheduleTimeout } from "./chat-service.js";
+import type { RetrievalSettings } from "./retrieval-for-run.js";
 import { createChatService } from "./send-message.js";
 import {
   TEST_CONTEXT_BUDGET_TOKENS,
@@ -94,6 +95,9 @@ export interface ChatHarnessOptions {
   readonly contextBudgetTokens?: number;
   /** Exact secrets the redactor masks, like the composition root's configured literals. */
   readonly redactionLiterals?: readonly string[];
+  /** Retrieval into context (P4-08). Absent: off, like a server without a vault. */
+  /** Built over the harness's own database, so the index and the chat share one connection. */
+  readonly retrieval?: (parts: ToolStackParts) => RetrievalSettings;
 }
 
 export interface ToolStackParts {
@@ -165,6 +169,8 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
   const toolCatalog = toolStack?.catalog ?? options.toolCatalog;
   const toolExecutor = toolStack?.executor ?? options.toolExecutor;
 
+  const retrieval = options.retrieval?.({ db, repositories: storage, clock, ids, logger });
+
   const unhandledRejections: unknown[] = [];
   const onUnhandled = (reason: unknown): void => {
     unhandledRejections.push(reason);
@@ -190,6 +196,7 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
     ...(toolCatalog === undefined ? {} : { toolCatalog }),
     ...(toolExecutor === undefined ? {} : { toolExecutor }),
     ...(options.toolSelector === undefined ? {} : { toolSelector: options.toolSelector }),
+    ...(retrieval === undefined ? {} : { retrieval }),
     ...(options.grantedPermissions === undefined
       ? {}
       : { grantedPermissions: options.grantedPermissions }),

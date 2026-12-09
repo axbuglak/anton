@@ -3,6 +3,7 @@ import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from 
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolCatalog } from "@anton/tool-registry";
 import type { Logger } from "../logging/logger.js";
+import type { RetrievalSettings } from "./retrieval-for-run.js";
 
 /** Runs `callback` once after `delayMs`. The returned function cancels it and is safe to call twice. */
 export type ScheduleTimeout = (callback: () => void, delayMs: number) => () => void;
@@ -44,6 +45,8 @@ export interface ChatServiceDeps {
   readonly redactor: Redactor;
   /** Chooses the tools offered per request. Not used yet (P3-06). */
   readonly toolSelector?: ToolSelector;
+  /** Retrieval into context (P4-08). Absent: never retrieves, and the context holds no retrieval text. */
+  readonly retrieval?: RetrievalSettings;
 }
 
 export interface SendMessageInput {

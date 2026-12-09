@@ -47,8 +47,10 @@ export type { RunRepository } from "./run-repository.js";
 export {
   RUN_ERROR_CODE_VALUES,
   MAX_RUN_LABEL_LENGTH,
+  MAX_RUN_SOURCES,
   assertValidNewRun,
   assertValidRunChange,
+  assertValidRunSources,
 } from "./run-validation.js";
 export type {
   ToolExecution,
@@ -156,8 +158,19 @@ export type {
   NoteIndexStore,
   NoteIndexStoreDeps,
   NoteIndexWrite,
+  PassageHit,
 } from "./note-index.js";
 export * from "./memory-record.js";
+export { RETRIEVAL_SOURCE_TYPES, RETRIEVAL_TRUST_LABELS } from "./retrieval.js";
+export type {
+  NewRunSource,
+  RetrievalItem,
+  RetrievalRequest,
+  RetrievalSourceType,
+  Retriever,
+  RetrievalTrustLabel,
+  RunSource,
+} from "./retrieval.js";
 export type {
   MemoryListFilter,
   MemoryPatch,

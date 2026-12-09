@@ -103,6 +103,7 @@ export async function createMemoryService(
   return assembleMemoryService({
     indexer,
     search: createSearchService(store),
+    noteIndex: store,
     notes: vault,
     writer: writes ? vault : undefined,
     clock: deps.clock,

@@ -129,8 +129,21 @@ function toMemoryError(error: unknown): unknown {
 }
 
 /** One FTS5 phrase per term. A double quote inside a term is doubled, so it cannot end the phrase. */
-function toMatchExpression(terms: readonly string[]): string {
-  return terms.map((term) => `"${term.replaceAll("\0", "").replaceAll('"', '""')}"`).join(" ");
+function toMatchExpression(terms: readonly string[], joiner = " "): string {
+  return terms.map((term) => `"${term.replaceAll("\0", "").replaceAll('"', '""')}"`).join(joiner);
+}
+
+function mapSearchRow(row: SqlRow): MemorySearchHit {
+  return {
+    id: readColumn(row, "id", z.string().regex(MEMORY_ID_PATTERN)),
+    content: readColumn(row, "content", z.string()),
+    category: readColumn(row, "category", z.enum(MEMORY_CATEGORIES)),
+    origin: readColumn(row, "origin", z.enum(MEMORY_ORIGINS)),
+    createdAt: readColumn(row, "created_at", isoUtcTimestampSchema),
+    updatedAt: readColumn(row, "updated_at", isoUtcTimestampSchema),
+    // bm25 is lower for a better match (negative); the API reports higher as better.
+    score: -readColumn(row, "rank", z.number()),
+  };
 }
 
 /** `db` must already be migrated (0005). */
@@ -183,12 +196,16 @@ export function createSqliteMemoryRepository(
     `SELECT ${COLUMNS} FROM memories WHERE ${statusClause} AND ${categoryClause} AND ${afterClause}
      ORDER BY created_at DESC, id DESC LIMIT ?`;
   const searchMemories = db.prepare(
-    `SELECT m.id, m.content, m.category, m.origin, m.created_at, bm25(memories_fts) AS rank
+    `SELECT m.id, m.content, m.category, m.origin, m.created_at, m.updated_at, bm25(memories_fts) AS rank
      FROM memories_fts
      JOIN memories AS m ON m.seq = memories_fts.rowid
      WHERE memories_fts MATCH ?
      ORDER BY rank, m.created_at DESC, m.id DESC
      LIMIT ?`,
+  );
+
+  const selectAnyConfirmed = db.prepare(
+    "SELECT 1 AS present FROM memories WHERE review_status = 'confirmed' LIMIT 1",
   );
 
   function readExisting(id: string): MemoryRecord {
@@ -389,15 +406,16 @@ export function createSqliteMemoryRepository(
 
     search(terms, limit): readonly MemorySearchHit[] {
       if (terms.length === 0 || limit < 1) return [];
-      return searchMemories.all(toMatchExpression(terms), limit).map((row) => ({
-        id: readColumn(row, "id", z.string().regex(MEMORY_ID_PATTERN)),
-        content: readColumn(row, "content", z.string()),
-        category: readColumn(row, "category", z.enum(MEMORY_CATEGORIES)),
-        origin: readColumn(row, "origin", z.enum(MEMORY_ORIGINS)),
-        createdAt: readColumn(row, "created_at", isoUtcTimestampSchema),
-        // bm25 is lower for a better match (negative); the API reports higher as better.
-        score: -readColumn(row, "rank", z.number()),
-      }));
+      return searchMemories.all(toMatchExpression(terms), limit).map(mapSearchRow);
+    },
+
+    searchAny(terms, limit): readonly MemorySearchHit[] {
+      if (terms.length === 0 || limit < 1) return [];
+      return searchMemories.all(toMatchExpression(terms, " OR "), limit).map(mapSearchRow);
+    },
+
+    hasConfirmed(): boolean {
+      return selectAnyConfirmed.get() !== undefined;
     },
 
     countByStatus(): MemoryStatusCounts {

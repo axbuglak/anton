@@ -41,6 +41,7 @@ export interface MemorySearchHit {
   readonly category: MemoryCategory;
   readonly origin: MemoryOrigin;
   readonly createdAt: string;
+  readonly updatedAt: string;
   /** Higher is better. Comparable within one result list only. */
   readonly score: number;
 }
@@ -79,7 +80,11 @@ export interface MemoryRepository {
   delete(id: string, actor: MemoryActor): void;
   /** Confirmed memories only. All terms must match. Never returns pending or rejected rows. */
   search(terms: readonly string[], limit: number): readonly MemorySearchHit[];
+  /** Like `search`, but a memory matching ANY term qualifies, best first. For retrieval (P4-08). */
+  searchAny(terms: readonly string[], limit: number): readonly MemorySearchHit[];
   countByStatus(): MemoryStatusCounts;
+  /** True when at least one confirmed memory exists. O(1): it stops at the first row. */
+  hasConfirmed(): boolean;
   /** Oldest first. Works for a deleted memory too. */
   listEvents(memoryId: string): readonly MemoryEvent[];
 }

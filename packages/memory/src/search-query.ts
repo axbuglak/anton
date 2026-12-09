@@ -14,18 +14,27 @@ const TERM_PATTERN = /[\p{L}\p{N}\p{M}]+/gu;
  * the store quotes every term again (ADR-0030). Never interpolate raw user text into MATCH.
  */
 export function toSearchTerms(query: string): string[] {
+  return extractTerms(query, () => true);
+}
+
+/** The shared walk: distinct words in order, at most `MAX_QUERY_TERMS`, those `accepts` says yes to. */
+export function extractTerms(
+  query: string,
+  accepts: (key: string) => boolean,
+  cap: number = MAX_QUERY_TERMS,
+): string[] {
   const terms: string[] = [];
   const seen = new Set<string>();
   const limited = query.slice(0, MAX_QUERY_CHARS).normalize("NFC");
   for (const match of limited.matchAll(TERM_PATTERN)) {
     const term = match[0].slice(0, MAX_TERM_CHARS);
     const key = term.toLowerCase();
-    if (seen.has(key)) {
+    if (seen.has(key) || !accepts(key)) {
       continue;
     }
     seen.add(key);
     terms.push(term);
-    if (terms.length >= MAX_QUERY_TERMS) {
+    if (terms.length >= cap) {
       break;
     }
   }

@@ -28,11 +28,14 @@ import { resolvePageLimit } from "../pagination.js";
 import { RepositoryError } from "../repository-errors.js";
 
 const TERM_PATTERN = /[\p{L}\p{N}\p{M}]+/gu;
-const COMBINING_MARKS = /\p{M}/gu;
+const LATIN_MARKS = /(\p{Script=Latin})\p{M}+/gu;
 
-// Mirrors the unicode61 tokenizer with remove_diacritics 2 closely enough for the contract tests.
+// Mirrors the unicode61 tokenizer with remove_diacritics 2 as measured on SQLite: marks are removed
+// from LATIN letters only. Cyrillic stays as written ("свёкла" does not match "свекла", "Йод" does
+// not match "иод"), so the fake never finds more than the real index. Result ORDER of `search`
+// and `searchAny` is newest first here, not bm25: callers and tests compare sets only.
 function tokens(text: string): Set<string> {
-  const folded = text.normalize("NFD").replace(COMBINING_MARKS, "").toLowerCase();
+  const folded = text.normalize("NFD").replace(LATIN_MARKS, "$1").normalize("NFC").toLowerCase();
   return new Set(folded.match(TERM_PATTERN) ?? []);
 }
 
@@ -128,6 +131,23 @@ export function createInMemoryMemoryRepository(deps: MemoryRepositoryDeps): Memo
     first.record.createdAt === second.record.createdAt
       ? second.record.id.localeCompare(first.record.id)
       : second.record.createdAt.localeCompare(first.record.createdAt);
+
+  function matching(accepts: (have: Set<string>) => boolean, limit: number): MemorySearchHit[] {
+    return [...rows.values()]
+      .filter((row) => row.record.reviewStatus === "confirmed")
+      .filter((row) => accepts(tokens(row.record.content)))
+      .sort(newestFirst)
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.record.id,
+        content: row.record.content,
+        category: row.record.category,
+        origin: row.record.origin,
+        createdAt: row.record.createdAt,
+        updatedAt: row.record.updatedAt,
+        score: 1,
+      }));
+  }
 
   return {
     create(input: NewMemory) {
@@ -276,22 +296,17 @@ export function createInMemoryMemoryRepository(deps: MemoryRepositoryDeps): Memo
     search(terms, limit): readonly MemorySearchHit[] {
       if (terms.length === 0 || limit < 1) return [];
       const wanted = terms.map((term) => [...tokens(term)]).flat();
-      return [...rows.values()]
-        .filter((row) => row.record.reviewStatus === "confirmed")
-        .filter((row) => {
-          const have = tokens(row.record.content);
-          return wanted.every((term) => have.has(term));
-        })
-        .sort(newestFirst)
-        .slice(0, limit)
-        .map((row) => ({
-          id: row.record.id,
-          content: row.record.content,
-          category: row.record.category,
-          origin: row.record.origin,
-          createdAt: row.record.createdAt,
-          score: 1,
-        }));
+      return matching((have) => wanted.every((term) => have.has(term)), limit);
+    },
+
+    searchAny(terms, limit): readonly MemorySearchHit[] {
+      if (terms.length === 0 || limit < 1) return [];
+      const wanted = terms.map((term) => [...tokens(term)]).flat();
+      return matching((have) => wanted.some((term) => have.has(term)), limit);
+    },
+
+    hasConfirmed(): boolean {
+      return [...rows.values()].some((row) => row.record.reviewStatus === "confirmed");
     },
 
     countByStatus(): MemoryStatusCounts {

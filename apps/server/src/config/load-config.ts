@@ -16,6 +16,9 @@ import {
   MODEL_PROVIDER_NAMES,
   DEFAULT_AGENT_CONFIG,
   DEFAULT_CONTEXT_CONFIG,
+  DEFAULT_RETRIEVAL_CONFIG,
+  RETRIEVAL_BUDGET_SHARE_RANGE,
+  RETRIEVAL_MAX_ITEMS_RANGE,
   MAX_CONFIGURED_TOOL_RESULT_CHARS,
   MAX_CONTEXT_BUDGET_TOKENS,
   MIN_CONTEXT_BUDGET_TOKENS,
@@ -24,6 +27,7 @@ import {
   type ContextConfig,
   type GatewayConfig,
   type MemoryConfig,
+  type RetrievalConfig,
   type ObsidianConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
@@ -316,6 +320,16 @@ const envObjectSchema = z.object({
   MEMORY_REMEMBER_ENABLED: switchValue.default(false),
   // Unset means the default list. `general` and `location` may be listed too.
   MEMORY_DENIED_CATEGORIES: deniedMemoryTopics.optional(),
+  // Unset: on when a vault is configured or a confirmed memory exists (ADR-0035).
+  ANTON_RETRIEVAL_ENABLED: switchValue.optional(),
+  ANTON_RETRIEVAL_BUDGET_SHARE_PERCENT: wholeNumber(
+    RETRIEVAL_BUDGET_SHARE_RANGE.min,
+    RETRIEVAL_BUDGET_SHARE_RANGE.max,
+  ).default(DEFAULT_RETRIEVAL_CONFIG.budgetSharePercent),
+  ANTON_RETRIEVAL_MAX_ITEMS: wholeNumber(
+    RETRIEVAL_MAX_ITEMS_RANGE.min,
+    RETRIEVAL_MAX_ITEMS_RANGE.max,
+  ).default(DEFAULT_RETRIEVAL_CONFIG.maxItems),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -393,6 +407,14 @@ function buildMemoryConfig(values: EnvValues): MemoryConfig {
   };
 }
 
+function buildRetrievalConfig(values: EnvValues): RetrievalConfig {
+  return {
+    enabled: values.ANTON_RETRIEVAL_ENABLED,
+    budgetSharePercent: values.ANTON_RETRIEVAL_BUDGET_SHARE_PERCENT,
+    maxItems: values.ANTON_RETRIEVAL_MAX_ITEMS,
+  };
+}
+
 function resolveAllowedOrigins(values: EnvValues): readonly string[] {
   if (values.ANTON_ALLOWED_ORIGINS !== undefined) {
     return Object.freeze(values.ANTON_ALLOWED_ORIGINS);
@@ -443,5 +465,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     context: Object.freeze(buildContextConfig(values)),
     obsidian: Object.freeze(buildObsidianConfig(values)),
     memory: Object.freeze(buildMemoryConfig(values)),
+    retrieval: Object.freeze(buildRetrievalConfig(values)),
   });
 }

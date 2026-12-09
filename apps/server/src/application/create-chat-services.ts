@@ -18,6 +18,7 @@ import type { Logger } from "../logging/logger.js";
 import type { ChatService, ChatServiceDeps, SystemPrompt } from "./chat-service.js";
 import { createToolDiscovery } from "./tool-discovery.js";
 import { describeError } from "./log-fields.js";
+import type { RetrievalSettings } from "./retrieval-for-run.js";
 import { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
 import { createChatService } from "./send-message.js";
 
@@ -50,6 +51,8 @@ export interface ChatServicesDeps {
   readonly contextBudgetTokens: number;
   /** Masks secrets in every outgoing request. Built once by the composition root. */
   readonly redactor: Redactor;
+  /** Retrieval into context (P4-08). Absent: off for every conversation. */
+  readonly retrieval?: RetrievalSettings;
 }
 
 export interface ChatServices {
@@ -101,6 +104,7 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
           systemPrompt: deps.systemPrompt,
           contextBudgetTokens: deps.contextBudgetTokens,
           redactor: deps.redactor,
+          ...(deps.retrieval === undefined ? {} : { retrieval: deps.retrieval }),
           ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
           ...(deps.agentLimits === undefined ? {} : { agentLimits: deps.agentLimits }),
           ...toolDeps(deps, toolExecutor, toolSelector, grantedPermissions),

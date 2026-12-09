@@ -78,6 +78,7 @@ export function registerConversationRoutes(app: FastifyInstance, deps: ChatApiDe
     const conversation = updateConversation(repositories.conversations, id, {
       ...(patch.title === undefined ? {} : { title: patch.title }),
       ...(patch.archived === undefined ? {} : { archived: patch.archived }),
+      ...(patch.retrievalEnabled === undefined ? {} : { retrievalEnabled: patch.retrievalEnabled }),
     });
     return reply.status(HTTP_OK).send(toDto(conversation));
   });

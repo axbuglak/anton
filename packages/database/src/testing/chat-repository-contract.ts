@@ -252,6 +252,7 @@ export function runChatRepositoryContract(
           createdAt: clock.now().toISOString(),
           updatedAt: clock.now().toISOString(),
           archivedAt: null,
+          retrievalEnabled: null,
         });
         expect(repos.conversations.get(conversation.id)).toEqual(conversation);
       });
@@ -551,6 +552,48 @@ export function runChatRepositoryContract(
           expect(updated.title).toBe("New");
           expect(updated.archivedAt).not.toBeNull();
           expect(repos.conversations.get(conversation.id)).toEqual(updated);
+        });
+
+        it("sets, reads back and resets the retrieval switch with the other fields", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({ title: "Old" });
+          expect(conversation.retrievalEnabled).toBeNull();
+
+          expect(
+            repos.conversations.update(conversation.id, { retrievalEnabled: false })
+              .retrievalEnabled,
+          ).toBe(false);
+          expect(repos.conversations.get(conversation.id)?.retrievalEnabled).toBe(false);
+          const both = repos.conversations.update(conversation.id, {
+            title: "New",
+            retrievalEnabled: true,
+          });
+          expect(both).toMatchObject({ title: "New", retrievalEnabled: true });
+          expect(
+            repos.conversations.update(conversation.id, { retrievalEnabled: null })
+              .retrievalEnabled,
+          ).toBeNull();
+          // A patch without the key leaves it alone.
+          repos.conversations.update(conversation.id, { retrievalEnabled: true });
+          expect(
+            repos.conversations.update(conversation.id, { title: "Again" }).retrievalEnabled,
+          ).toBe(true);
+        });
+
+        it("does not change the switch when the title is invalid, and fails for a missing conversation", () => {
+          const { repos } = setup();
+          const conversation = repos.conversations.create({ title: "Old" });
+
+          expectCode(
+            () =>
+              repos.conversations.update(conversation.id, { title: "  ", retrievalEnabled: true }),
+            "invalid_title",
+          );
+          expect(repos.conversations.get(conversation.id)?.retrievalEnabled).toBeNull();
+          expectCode(
+            () => repos.conversations.update("conv_999999", { retrievalEnabled: true }),
+            "conversation_not_found",
+          );
         });
 
         it("applies neither change when the title is invalid", () => {

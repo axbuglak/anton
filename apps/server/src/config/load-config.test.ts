@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { AGENT_LIMIT_RANGES } from "@anton/agent-runtime";
+import { AGENT_LIMIT_RANGES, RETRIEVED_BUDGET_FRACTION } from "@anton/agent-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_AGENT_CONFIG,
   DEFAULT_CONTEXT_CONFIG,
   MAX_CONFIGURED_TOOL_RESULT_CHARS,
   MIN_CONTEXT_BUDGET_TOKENS,
+  RETRIEVAL_BUDGET_SHARE_RANGE,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
 import { loadConfig } from "./load-config.js";
@@ -610,6 +611,41 @@ describe("loadConfig context settings", () => {
       const error = captureConfigError({ [LITERALS]: entries(51) });
       expect(error.issues.map((issue) => issue.variable)).toEqual([LITERALS]);
       expect(error.message).not.toContain("literal-secret-0000");
+    });
+  });
+
+  describe("Retrieval", () => {
+    it("defaults to unset (decided per run), a 15 percent share and 5 items", () => {
+      const config = loadConfig({}).retrieval;
+      expect(config).toEqual({ enabled: undefined, budgetSharePercent: 15, maxItems: 5 });
+      expect(Object.isFrozen(config)).toBe(true);
+    });
+
+    it("parses the switch like every other switch, and a blank value counts as unset", () => {
+      expect(loadConfig({ ANTON_RETRIEVAL_ENABLED: "false" }).retrieval.enabled).toBe(false);
+      expect(loadConfig({ ANTON_RETRIEVAL_ENABLED: " TRUE " }).retrieval.enabled).toBe(true);
+      expect(loadConfig({ ANTON_RETRIEVAL_ENABLED: "" }).retrieval.enabled).toBeUndefined();
+      expect(loadConfig({ ANTON_RETRIEVAL_ENABLED: "  " }).retrieval.enabled).toBeUndefined();
+      expect(captureConfigError({ ANTON_RETRIEVAL_ENABLED: "maybe" }).message).not.toContain(
+        "maybe",
+      );
+    });
+
+    it.each([
+      ["ANTON_RETRIEVAL_BUDGET_SHARE_PERCENT", "1", "25", "0", "26"],
+      ["ANTON_RETRIEVAL_MAX_ITEMS", "1", "10", "0", "11"],
+    ])("bounds %s", (variable, low, high, below, above) => {
+      expect(() => loadConfig({ [variable]: low })).not.toThrow();
+      expect(() => loadConfig({ [variable]: high })).not.toThrow();
+      for (const bad of [below, above, "1.5", "-1", "abc"]) {
+        expect(
+          captureConfigError({ [variable]: bad }).issues.map((issue) => issue.variable),
+        ).toEqual([variable]);
+      }
+    });
+
+    it("keeps the share ceiling at or below the builder's ceiling", () => {
+      expect(RETRIEVAL_BUDGET_SHARE_RANGE.max / 100).toBeLessThanOrEqual(RETRIEVED_BUDGET_FRACTION);
     });
   });
 

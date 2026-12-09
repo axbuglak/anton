@@ -155,6 +155,7 @@ describe("memory routes with a generated vault", () => {
         },
       },
       search: { search: () => [] },
+      noteIndex: { searchPassages: () => [] },
       notes: { readNote: () => Promise.reject(new Error("unused")) },
       clock: { now: () => new Date() },
       stats: () => ({ indexedNotes: 0, failedNotes: 0, chunks: 0 }),

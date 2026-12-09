@@ -8,6 +8,11 @@ export interface Conversation {
   /** UTC ISO string of the last message activity, not of renames or archiving. */
   readonly updatedAt: string;
   readonly archivedAt: string | null;
+  /**
+   * Retrieval into context (P4-08): null follows the server default, false turns it off for this
+   * conversation, true allows it. Only the user (HTTP API) changes it, never the model.
+   */
+  readonly retrievalEnabled: boolean | null;
 }
 
 export interface NewConversation {
@@ -18,6 +23,8 @@ export interface NewConversation {
 export interface ConversationPatch {
   readonly title?: string;
   readonly archived?: boolean;
+  /** null resets to the server default. */
+  readonly retrievalEnabled?: boolean | null;
 }
 
 export const DEFAULT_CONVERSATION_TITLE = "New conversation";

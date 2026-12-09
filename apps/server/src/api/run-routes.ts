@@ -25,7 +25,7 @@ export function registerRunRoutes(app: FastifyInstance, deps: ChatApiDeps): void
     if (run === null) {
       throw new RepositoryError("run_not_found", id);
     }
-    const body: RunDto = toRunDto(run);
+    const body: RunDto = toRunDto(run, deps.repositories.runs.listSources(id));
     return reply.status(HTTP_OK).send(body);
   });
 

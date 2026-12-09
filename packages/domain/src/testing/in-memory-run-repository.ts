@@ -4,7 +4,12 @@ import { RepositoryError } from "../repository-errors.js";
 import type { NewRun, Run, RunChange, RunStatus, RunTransitionRecord } from "../run.js";
 import { TRANSIENT_RUN_STATUSES, assertRunTransition, isTerminalRunStatus } from "../run.js";
 import type { RunRepository } from "../run-repository.js";
-import { assertValidNewRun, assertValidRunChange } from "../run-validation.js";
+import type { NewRunSource, RunSource } from "../retrieval.js";
+import {
+  assertValidNewRun,
+  assertValidRunChange,
+  assertValidRunSources,
+} from "../run-validation.js";
 
 const FIRST_SEQUENCE = 1;
 
@@ -37,6 +42,7 @@ export function createInMemoryRunRepository(
 ): RunRepository {
   const runs = new Map<string, Run>();
   const histories = new Map<string, RunTransitionRecord[]>();
+  const sources = new Map<string, RunSource[]>();
   const nowIso = (): string => deps.clock.now().toISOString();
 
   function findActive(conversationId: string): Run | null {
@@ -187,5 +193,18 @@ export function createInMemoryRunRepository(
       return run === null ? null : copyRun(run);
     },
     interruptUnfinished,
+    recordSources(runId, entries: readonly NewRunSource[]) {
+      assertValidRunSources(entries);
+      requireRun(runId);
+      if (sources.has(runId)) throw new RepositoryError("invalid_run");
+      sources.set(
+        runId,
+        entries.map((entry, index) => ({ ...entry, runId, ordinal: index + FIRST_SEQUENCE })),
+      );
+    },
+    listSources(runId) {
+      requireRun(runId);
+      return (sources.get(runId) ?? []).map((entry) => ({ ...entry }));
+    },
   };
 }

@@ -74,6 +74,23 @@ export interface ChunkSearchHit {
   readonly score: number;
 }
 
+/** A chunk with its full text, for retrieval into context (P4-08). `text` is untrusted note content. */
+export interface PassageHit {
+  readonly chunkId: string;
+  readonly path: string;
+  readonly title: string | null;
+  readonly headingPath: string;
+  readonly text: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  /** sha256 hex of the chunk text. */
+  readonly contentHash: string;
+  /** The note's modification time (UTC ISO) when it was last indexed. */
+  readonly modifiedAt: string;
+  /** Higher is better. Only comparable within one result list. */
+  readonly score: number;
+}
+
 /** Counts only: what the status endpoint shows (ADR-0031). */
 export interface NoteIndexStats {
   readonly indexedNotes: number;
@@ -102,6 +119,14 @@ export interface NoteIndexStore {
    * syntax. Results are best first with a stable tie-break on path and offset.
    */
   search(terms: readonly string[], limit: number): readonly ChunkSearchHit[];
+  /**
+   * Relevance query for retrieval: chunks that match ANY of the plain `terms`, best first (more
+   * matching terms and rarer terms rank higher), with the full chunk text. Quoted like `search`.
+   * Only notes that are `indexed` and not stale (no error code): a note whose last read failed and
+   * still holds older chunks is NOT returned here, though `search` finds it. The fake need not
+   * reproduce bm25 order: compare sets.
+   */
+  searchPassages(terms: readonly string[], limit: number): readonly PassageHit[];
 }
 
 export interface NoteIndexStoreDeps {

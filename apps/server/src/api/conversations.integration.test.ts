@@ -104,6 +104,44 @@ describe("conversation CRUD over HTTP", { timeout: TEST_TIMEOUT_MS }, () => {
     expect(read.archivedAt).toBeNull();
   });
 
+  it("sets, reads back and resets the retrieval switch, and lists it", async () => {
+    const harness = await startHarness();
+    const { id } = await create(harness);
+    const path = `${CONVERSATIONS}/${id}`;
+    expect((await create(harness)).retrievalEnabled).toBeNull();
+
+    const off = parseConversation(await harness.json("PATCH", path, { retrievalEnabled: false }));
+    expect(off.retrievalEnabled).toBe(false);
+    expect(parseConversation(await harness.json("GET", path)).retrievalEnabled).toBe(false);
+    const on = parseConversation(
+      await harness.json("PATCH", path, { retrievalEnabled: true, title: "Both" }),
+    );
+    expect(on).toMatchObject({ retrievalEnabled: true, title: "Both" });
+    const reset = parseConversation(await harness.json("PATCH", path, { retrievalEnabled: null }));
+    expect(reset.retrievalEnabled).toBeNull();
+    const listed = conversationPageSchema.parse((await harness.json("GET", CONVERSATIONS)).body);
+    expect(listed.items.find((item) => item.id === id)?.retrievalEnabled).toBeNull();
+  });
+
+  it("cannot be switched from the message route or by an unknown key", async () => {
+    const harness = await startHarness();
+    const { id } = await create(harness);
+
+    expectApiError(
+      await harness.json("PATCH", `${CONVERSATIONS}/${id}`, { retrievalEnabled: "yes" }),
+      400,
+      "validation_failed",
+    );
+    expectApiError(
+      await harness.json("POST", `${CONVERSATIONS}/${id}/messages`, {
+        text: "hi",
+        retrievalEnabled: false,
+      }),
+      400,
+      "validation_failed",
+    );
+  });
+
   it("rejects an empty patch, an unknown key and a null body with 400 validation_failed", async () => {
     const harness = await startHarness();
     const { id } = await create(harness);

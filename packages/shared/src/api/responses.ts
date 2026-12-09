@@ -13,6 +13,8 @@ export const conversationDtoSchema = z.strictObject({
   updatedAt: timestampSchema,
   archivedAt: timestampSchema.nullable(),
   activeRunId: z.string().nullable(),
+  /** null follows the server default. Only the user changes it (PATCH), never the model. */
+  retrievalEnabled: z.boolean().nullable(),
 });
 export type ConversationDto = z.infer<typeof conversationDtoSchema>;
 
@@ -85,6 +87,19 @@ const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
  * completion time, only `failed` has an error, only `completed` has a finish reason. Usage may
  * appear on any terminal status.
  */
+/**
+ * One source that was put into a run's context (P4-08). Ids and hashes only: never note or memory
+ * text. `ref` is a vault-relative note path or a memory id, and is still data from a vault: show it
+ * as plain text.
+ */
+export const runSourceDtoSchema = z.strictObject({
+  type: z.enum(["note", "memory"]),
+  ref: z.string().min(1).max(1024),
+  chunkId: z.string().nullable(),
+  contentHash: z.string().length(64).nullable(),
+});
+export type RunSourceDto = z.infer<typeof runSourceDtoSchema>;
+
 export const runDtoSchema = z
   .strictObject({
     id: z.string(),
@@ -110,6 +125,8 @@ export const runDtoSchema = z
       .nullable(),
     userMessageId: z.string().nullable(),
     assistantMessageId: z.string().nullable(),
+    /** What retrieval injected, in order. Empty when retrieval was off or found nothing. */
+    sources: z.array(runSourceDtoSchema).max(50),
   })
   .superRefine((run, context) => {
     const isTerminal = TERMINAL_RUN_STATUSES.has(run.status);

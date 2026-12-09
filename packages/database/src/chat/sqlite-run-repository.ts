@@ -5,12 +5,15 @@ import {
   assertRunTransition,
   assertValidNewRun,
   assertValidRunChange,
+  assertValidRunSources,
   isTerminalRunStatus,
   type ChatRepositoryDeps,
   type NewRun,
+  type NewRunSource,
   type Run,
   type RunChange,
   type RunRepository,
+  type RunSource,
   type RunStatus,
   type RunTransitionReason,
   type RunTransitionRecord,
@@ -19,7 +22,13 @@ import {
 import { z } from "zod";
 import type { SqliteDatabase } from "../sqlite-database.js";
 import { withTransaction } from "../with-transaction.js";
-import { RUN_COLUMNS, TRANSITION_COLUMNS, mapRunRow, mapTransitionRow } from "./run-mapper.js";
+import {
+  RUN_COLUMNS,
+  TRANSITION_COLUMNS,
+  mapRunRow,
+  mapSourceRow,
+  mapTransitionRow,
+} from "./run-mapper.js";
 import { readColumn, type SqlRow } from "./row-columns.js";
 
 const FIRST_SEQUENCE = 1;
@@ -79,6 +88,16 @@ export function createSqliteRunRepository(
   const selectTransitions = db.prepare(
     `SELECT ${TRANSITION_COLUMNS} FROM run_transitions WHERE run_id = ? ORDER BY sequence ASC`,
   );
+
+  const insertSource = db.prepare(
+    `INSERT INTO run_sources (run_id, ordinal, source_type, source_ref, chunk_id, content_hash)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  const selectSources = db.prepare(
+    `SELECT run_id, ordinal, source_type, source_ref, chunk_id, content_hash
+     FROM run_sources WHERE run_id = ? ORDER BY ordinal ASC`,
+  );
+  const countSources = db.prepare("SELECT count(*) AS n FROM run_sources WHERE run_id = ?");
 
   function appendTransition(
     runId: string,
@@ -205,6 +224,36 @@ export function createSqliteRunRepository(
     });
   }
 
+  function recordSources(runId: string, entries: readonly NewRunSource[]): void {
+    assertValidRunSources(entries);
+    withTransaction(db, () => {
+      if (runExists.get(runId) === undefined) {
+        throw new RepositoryError("run_not_found", runId);
+      }
+      // Recorded once, at the start of a run: a second call is a caller bug, not an append.
+      if (readColumn(countSources.get(runId) ?? {}, "n", z.number().int()) > 0) {
+        throw new RepositoryError("invalid_run");
+      }
+      entries.forEach((entry, index) => {
+        insertSource.run(
+          runId,
+          index + FIRST_SEQUENCE,
+          entry.sourceType,
+          entry.sourceRef,
+          entry.chunkId,
+          entry.contentHash,
+        );
+      });
+    });
+  }
+
+  function listSources(runId: string): readonly RunSource[] {
+    if (runExists.get(runId) === undefined) {
+      throw new RepositoryError("run_not_found", runId);
+    }
+    return selectSources.all(runId).map(mapSourceRow);
+  }
+
   return {
     create,
     get: (id) => {
@@ -218,5 +267,7 @@ export function createSqliteRunRepository(
       return row === undefined ? null : mapRunRow(row);
     },
     interruptUnfinished,
+    recordSources,
+    listSources,
   };
 }

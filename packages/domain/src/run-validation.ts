@@ -1,5 +1,7 @@
 import type { RunErrorCode } from "./events.js";
 import { RepositoryError } from "./repository-errors.js";
+import type { NewRunSource } from "./retrieval.js";
+import { RETRIEVAL_SOURCE_TYPES } from "./retrieval.js";
 import type { NewRun, RunChange } from "./run.js";
 import { RUN_TRANSITION_REASONS, isRunStatus, isTerminalRunStatus } from "./run.js";
 
@@ -133,4 +135,38 @@ export function assertValidRunChange(change: RunChange): void {
   }
   assertValidMessageLink(candidate["userMessageId"]);
   assertValidMessageLink(candidate["assistantMessageId"]);
+}
+
+/** Most sources one run records. The retriever caps its list far below this. */
+export const MAX_RUN_SOURCES = 50;
+const MAX_SOURCE_REF_LENGTH = 1024;
+const CHUNK_ID_PATTERN = /^chk_[A-Za-z0-9]{1,64}$/;
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
+function isValidSource(source: unknown): boolean {
+  const candidate = source as Loose;
+  if (typeof candidate !== "object" || candidate === null) return false;
+  const { sourceType, sourceRef, chunkId, contentHash } = candidate;
+  if (!RETRIEVAL_SOURCE_TYPES.includes(sourceType as never)) return false;
+  if (typeof sourceRef !== "string" || sourceRef.length < 1) return false;
+  if (sourceRef.length > MAX_SOURCE_REF_LENGTH) return false;
+  // A note has a chunk and a hash, a memory has neither: the same rule as the table CHECK.
+  if (sourceType === "memory") return chunkId === null && contentHash === null;
+  return (
+    typeof chunkId === "string" &&
+    CHUNK_ID_PATTERN.test(chunkId) &&
+    typeof contentHash === "string" &&
+    SHA256_HEX_PATTERN.test(contentHash)
+  );
+}
+
+/** Throws `invalid_run` for too many sources or an entry that is not storable. */
+export function assertValidRunSources(sources: readonly NewRunSource[]): void {
+  if (
+    !Array.isArray(sources) ||
+    sources.length > MAX_RUN_SOURCES ||
+    !sources.every(isValidSource)
+  ) {
+    reject();
+  }
 }

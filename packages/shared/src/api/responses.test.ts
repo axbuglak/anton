@@ -24,6 +24,7 @@ const conversation = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
   activeRunId: null,
+  retrievalEnabled: null,
 };
 
 const message = {
@@ -246,6 +247,7 @@ describe("runDtoSchema", () => {
     usage: null,
     userMessageId: message.id,
     assistantMessageId: null,
+    sources: [],
   };
 
   const COMPLETED_AT = "2026-01-01T00:00:02.000Z";

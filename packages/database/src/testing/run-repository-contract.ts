@@ -270,6 +270,88 @@ export function runRunRepositoryContract(
       });
     });
 
+    describe("sources", () => {
+      const HASH = "b".repeat(64);
+      const NOTE = {
+        sourceType: "note",
+        sourceRef: "Home/boiler.md",
+        chunkId: "chk_abc",
+        contentHash: HASH,
+      } as const;
+      const MEMORY = {
+        sourceType: "memory",
+        sourceRef: "mem_0001",
+        chunkId: null,
+        contentHash: null,
+      } as const;
+
+      it("records sources in order and lists them back", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+
+        fixture.repos.runs.recordSources(run.id, [NOTE, MEMORY]);
+
+        expect(fixture.repos.runs.listSources(run.id)).toEqual([
+          { runId: run.id, ordinal: 1, ...NOTE },
+          { runId: run.id, ordinal: 2, ...MEMORY },
+        ]);
+      });
+
+      it("lists nothing for a run without sources and refuses an unknown run", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+
+        expect(fixture.repos.runs.listSources(run.id)).toEqual([]);
+        expectCode(() => {
+          fixture.repos.runs.listSources("run_999999");
+        }, "run_not_found");
+        expectCode(() => {
+          fixture.repos.runs.recordSources("run_999999", [NOTE]);
+        }, "run_not_found");
+      });
+
+      it("records at most once per run", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        fixture.repos.runs.recordSources(run.id, [NOTE]);
+
+        expectCode(() => {
+          fixture.repos.runs.recordSources(run.id, [MEMORY]);
+        }, "invalid_run");
+        expect(fixture.repos.runs.listSources(run.id)).toHaveLength(1);
+      });
+
+      it.each([
+        ["a note without a chunk", { ...NOTE, chunkId: null }],
+        ["a note without a hash", { ...NOTE, contentHash: null }],
+        ["a note with a short hash", { ...NOTE, contentHash: "abc" }],
+        ["a memory with a chunk", { ...MEMORY, chunkId: "chk_abc" }],
+        ["a memory with a hash", { ...MEMORY, contentHash: HASH }],
+        ["an empty reference", { ...NOTE, sourceRef: "" }],
+        ["an unknown type", { ...NOTE, sourceType: "web" }],
+      ])("refuses %s and stores nothing", (_name, bad) => {
+        const fixture = setup();
+        const run = createRun(fixture);
+
+        expectCode(() => {
+          fixture.repos.runs.recordSources(run.id, [NOTE, bad as never]);
+        }, "invalid_run");
+        expect(fixture.repos.runs.listSources(run.id)).toEqual([]);
+      });
+
+      it("accepts an empty list and refuses more than 50 entries", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const many = Array.from({ length: 51 }, () => NOTE);
+
+        expectCode(() => {
+          fixture.repos.runs.recordSources(run.id, many);
+        }, "invalid_run");
+        fixture.repos.runs.recordSources(run.id, []);
+        expect(fixture.repos.runs.listSources(run.id)).toEqual([]);
+      });
+    });
+
     describe("get and find", () => {
       it("returns null for an unknown run", () => {
         expect(setup().repos.runs.get("run_999999")).toBeNull();

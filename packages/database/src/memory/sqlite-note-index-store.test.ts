@@ -135,6 +135,59 @@ describe("search", () => {
   });
 });
 
+describe("searchPassages", () => {
+  it("accepts a chunk that holds any term, with the full text, offsets, hash and note time", () => {
+    write("a.md", [chunk("chk_1", "the boiler service is due", 10)]);
+    write("b.md", [chunk("chk_2", "only a garden here")]);
+
+    const hits = store.searchPassages(["boiler", "garden"], 5);
+
+    expect(hits.map((hit) => hit.path).sort()).toEqual(["a.md", "b.md"]);
+    const boiler = hits.find((hit) => hit.path === "a.md");
+    expect(boiler).toMatchObject({
+      chunkId: "chk_1",
+      text: "the boiler service is due",
+      startOffset: 10,
+      endOffset: 35,
+      contentHash: HASH,
+      modifiedAt: T0,
+    });
+    expect(store.search(["boiler", "garden"], 5)).toEqual([]);
+  });
+
+  it("ranks a chunk with more of the terms higher and returns nothing for no terms", () => {
+    write("a.md", [chunk("chk_1", "alpha")]);
+    write("b.md", [chunk("chk_2", "alpha beta gamma")]);
+
+    const hits = store.searchPassages(["alpha", "beta", "gamma"], 5);
+
+    expect(hits[0]?.path).toBe("b.md");
+    expect(store.searchPassages([], 5)).toEqual([]);
+    expect(store.searchPassages(["alpha"], 0)).toEqual([]);
+  });
+
+  it("quotes every term, so search syntax stays plain text, and never finds a removed note", () => {
+    write("a.md", [chunk("chk_1", "alpha secret")]);
+
+    expect(() =>
+      store.searchPassages(['alpha" OR "x', "NEAR(a b)", "*", "title:x"], 5),
+    ).not.toThrow();
+    expect(store.searchPassages(["alph*"], 5)).toEqual([]);
+    store.removeNote("a.md");
+    expect(store.searchPassages(["alpha"], 5)).toEqual([]);
+  });
+});
+
+describe("searchPassages and stale notes", () => {
+  it("leaves out a note whose last read failed and kept older chunks, though search still finds it", () => {
+    write("a.md", [chunk("chk_1", "alpha stale text")]);
+    store.recordFailure({ path: "a.md", mtime: T1, errorCode: "read_failed", keepChunks: true });
+
+    expect(store.search(["alpha"], 5).map((hit) => hit.path)).toEqual(["a.md"]);
+    expect(store.searchPassages(["alpha"], 5)).toEqual([]);
+  });
+});
+
 describe("corrupt rows", () => {
   it("throws a typed error naming no value when a stored status is invalid", () => {
     write("a.md", []);

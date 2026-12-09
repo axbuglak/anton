@@ -9,6 +9,7 @@ export function conversationDto(overrides: Partial<ConversationDto> = {}): Conve
     updatedAt: "2026-01-02T03:04:05.000Z",
     archivedAt: null,
     activeRunId: null,
+    retrievalEnabled: null,
     ...overrides,
   };
 }

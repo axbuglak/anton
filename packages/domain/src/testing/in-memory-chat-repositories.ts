@@ -158,6 +158,7 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
+      retrievalEnabled: null,
     });
   }
 
@@ -299,6 +300,10 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
           ...conversation,
           title: title ?? conversation.title,
           archivedAt,
+          retrievalEnabled:
+            patch.retrievalEnabled === undefined
+              ? conversation.retrievalEnabled
+              : patch.retrievalEnabled,
         });
       },
     },

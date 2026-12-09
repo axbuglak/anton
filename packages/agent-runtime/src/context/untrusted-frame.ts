@@ -10,7 +10,8 @@ import {
 // Retrieved items are untrusted data, framed like tool results (ADR-0022). The frame is a
 // mitigation, not a boundary: policy and permissions never depend on what the model reads here.
 //
-// Payload: one JSON object `{"ref":...,"title":...,"text":...}` built field by field. Each field
+// Payload: one JSON object `{"ref":...,"title":...,"heading":...,"label":...,"timestamp":...,"text":...}`
+// (every member but `ref` and `text` is optional) built field by field. Each field
 // is JSON-escaped, escaped for the frame (no `<`, `>`, `&`, control or format character) and cut
 // on its own, so a cut field ends with the standard marker INSIDE its string and the payload stays
 // valid JSON. Caps count characters of the ESCAPED field content, the unit the model reads.
@@ -25,6 +26,9 @@ export interface FramedRetrievedItems {
 /** `ref` and `title` are short identifiers: cap them apart from the text so they cannot eat it. */
 export const MAX_RETRIEVED_REF_CHARS = 300;
 export const MAX_RETRIEVED_TITLE_CHARS = 300;
+export const MAX_RETRIEVED_HEADING_CHARS = 300;
+export const MAX_RETRIEVED_LABEL_CHARS = 60;
+export const MAX_RETRIEVED_TIMESTAMP_CHARS = 40;
 /**
  * A text shrunk to fit the total budget keeps at least this many escaped characters. Below it the
  * item is dropped: a few words of a note mislead more than they help.
@@ -72,18 +76,34 @@ function cutField(value: string, maxChars: number): CutField {
 const LONGEST_SOURCE_CHARS = Math.max(...RETRIEVED_SOURCES.map((source) => source.length));
 const LONGEST_TRUST_CHARS = Math.max(...TRUST_LEVELS.map((trust) => trust.length));
 
+/** The escaped optional members of a payload, each already cut and JSON-escaped. */
+interface PayloadFields {
+  readonly ref: string;
+  readonly title: string | undefined;
+  readonly heading: string | undefined;
+  readonly label: string | undefined;
+  readonly timestamp: string | undefined;
+}
+
+function member(name: string, value: string | undefined): string {
+  return value === undefined ? "" : `,"${name}":"${value}"`;
+}
+
 function buildFrame(
   header: { source: string; trust: string; index: number },
-  ref: string,
-  title: string | undefined,
+  fields: PayloadFields,
   text: string,
 ): string {
-  const titleMember = title === undefined ? "" : `,"title":"${title}"`;
+  const members =
+    member("title", fields.title) +
+    member("heading", fields.heading) +
+    member("label", fields.label) +
+    member("timestamp", fields.timestamp);
   return [
     `<anton:retrieved source="${header.source}" trust="${header.trust}" index="${String(header.index)}" untrusted="true">`,
     ...LABEL_LINES,
     "<data>",
-    `{"ref":"${ref}"${titleMember},"text":"${text}"}`,
+    `{"ref":"${fields.ref}"${members},"text":"${text}"}`,
     "</data>",
     "</anton:retrieved>",
   ].join("\n");
@@ -95,19 +115,26 @@ function buildFrame(
  * marker of each of the three fields. A frame never exceeds `textCap + RETRIEVED_FRAME_OVERHEAD_CHARS`.
  */
 export const RETRIEVED_FRAME_OVERHEAD_CHARS =
-  buildFrame({ source: "", trust: "", index: 0 }, "", "", "").length -
+  buildFrame(
+    { source: "", trust: "", index: 0 },
+    { ref: "", title: "", heading: "", label: "", timestamp: "" },
+    "",
+  ).length -
   1 + // the placeholder index "0" is replaced by the longest index
   LONGEST_SOURCE_CHARS +
   LONGEST_TRUST_CHARS +
   MAX_INDEX_CHARS +
   MAX_RETRIEVED_REF_CHARS +
   MAX_RETRIEVED_TITLE_CHARS +
-  3 * jsonMarker(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).length;
+  MAX_RETRIEVED_HEADING_CHARS +
+  MAX_RETRIEVED_LABEL_CHARS +
+  MAX_RETRIEVED_TIMESTAMP_CHARS +
+  // ref, title, heading, label, timestamp and text can each carry one cut marker
+  6 * jsonMarker(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).length;
 
 interface PreparedItem {
   readonly header: { source: string; trust: string; index: number };
-  readonly ref: string;
-  readonly title: string | undefined;
+  readonly fields: PayloadFields;
   /** Frame length with an empty text: everything except the text field. */
   readonly fixedChars: number;
   readonly text: string;
@@ -129,14 +156,19 @@ function prepare(item: RetrievedItem, index: number): PreparedItem {
     throw new InvalidRetrievedItemError();
   }
   const header = { source: item.source, trust: item.trust, index };
-  const ref = cutField(item.ref, MAX_RETRIEVED_REF_CHARS).content;
-  const title =
-    item.title === undefined ? undefined : cutField(item.title, MAX_RETRIEVED_TITLE_CHARS).content;
+  const optional = (value: string | undefined, cap: number): string | undefined =>
+    value === undefined ? undefined : cutField(value, cap).content;
+  const fields: PayloadFields = {
+    ref: cutField(item.ref, MAX_RETRIEVED_REF_CHARS).content,
+    title: optional(item.title, MAX_RETRIEVED_TITLE_CHARS),
+    heading: optional(item.headingPath, MAX_RETRIEVED_HEADING_CHARS),
+    label: optional(item.trustLabel, MAX_RETRIEVED_LABEL_CHARS),
+    timestamp: optional(item.timestamp, MAX_RETRIEVED_TIMESTAMP_CHARS),
+  };
   return {
     header,
-    ref,
-    title,
-    fixedChars: buildFrame(header, ref, title, "").length,
+    fields,
+    fixedChars: buildFrame(header, fields, "").length,
     text: item.text,
   };
 }
@@ -149,7 +181,7 @@ interface FramedText {
 function frameWithTextCap(prepared: PreparedItem, textCap: number): FramedText {
   const text = cutField(prepared.text, textCap);
   return {
-    frame: buildFrame(prepared.header, prepared.ref, prepared.title, text.content),
+    frame: buildFrame(prepared.header, prepared.fields, text.content),
     totalChars: text.totalChars,
   };
 }

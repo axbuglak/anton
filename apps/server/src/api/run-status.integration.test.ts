@@ -46,6 +46,7 @@ describe("GET /api/v1/runs/:id", { timeout: TEST_TIMEOUT_MS }, () => {
       usage: SEEDED_USAGE,
       userMessageId: null,
       assistantMessageId: null,
+      sources: [],
     });
     expect(dto.completedAt).not.toBeNull();
   });
@@ -212,5 +213,38 @@ describe("GET /api/v1/runs/:id access policy", { timeout: TEST_TIMEOUT_MS }, () 
       (await harness.request("GET", path, { headers: { origin: allowedOrigin } })).status,
     ).toBe(200);
     expect((await harness.request("GET", path)).status).toBe(200);
+  });
+});
+
+describe("GET /api/v1/runs/:id sources", { timeout: TEST_TIMEOUT_MS }, () => {
+  it("lists the recorded sources as ids and hashes, read-only", async () => {
+    const harness = await startHarness();
+    const conversationId = await harness.createConversation();
+    const run = seedRun(harness.repositories.runs, conversationId, "completed");
+    const hash = "a".repeat(64);
+    harness.repositories.runs.recordSources(run.id, [
+      { sourceType: "note", sourceRef: "Home/boiler.md", chunkId: "chk_abc", contentHash: hash },
+      { sourceType: "memory", sourceRef: "mem_01ABC", chunkId: null, contentHash: null },
+    ]);
+
+    const dto = await getRun(harness, run.id);
+
+    expect(dto.sources).toEqual([
+      { type: "note", ref: "Home/boiler.md", chunkId: "chk_abc", contentHash: hash },
+      { type: "memory", ref: "mem_01ABC", chunkId: null, contentHash: null },
+    ]);
+    expectApiError(
+      await harness.json("PATCH", `${RUNS}/${run.id}`, { sources: [] }),
+      404,
+      "not_found",
+    );
+  });
+
+  it("is an empty list for a run without retrieval", async () => {
+    const harness = await startHarness();
+    const conversationId = await harness.createConversation();
+    const run = seedRun(harness.repositories.runs, conversationId, "completed");
+
+    expect((await getRun(harness, run.id)).sources).toEqual([]);
   });
 });

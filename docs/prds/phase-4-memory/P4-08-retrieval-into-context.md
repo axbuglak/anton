@@ -20,9 +20,9 @@ Semantic ranking (P4-11). LLM query rewriting.
 - Retrieval never runs tools. It is a deterministic read of the index.
 
 ## Tasks
-- [ ] Implement the retriever and plug it into `buildContext`.
-- [ ] Tests: budget respected, sources labelled, a poisoned note stays framed as data, no retrieval when the toggle is off.
-- [ ] A small eval set (10–20 real-style questions with expected note paths) and a script that reports hit rate. The result is saved in the docs.
+- [x] Implement the retriever and plug it into `buildContext` (ADR-0035).
+- [x] Tests: budget respected, sources labelled, a poisoned note stays framed as data, no retrieval when the toggle is off.
+- [x] A small eval set (10–20 real-style questions with expected note paths) and a script that reports hit rate. The result is saved in the docs (18 synthetic questions, hit@5 16 of 18; the eval is synthetic and small).
 
 ## Acceptance criteria
 - Answers about vault content cite paths that exist.
@@ -33,3 +33,6 @@ Semantic ranking (P4-11). LLM query rewriting.
 Ask a question whose answer lives only in a note, without naming the note.
 
 Spec refs: §6.7, §7.9, §9.6.
+
+## Status
+Done with the fake provider, a generated vault and temp SQLite. Not done: the Verification step above against the real vault and the real gateway (pending user, `docs/live-checks.md`), and a web UI toggle for the conversation setting (the API and the stored setting exist; a sources view can read `GET /api/v1/runs/:id`).

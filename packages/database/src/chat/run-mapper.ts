@@ -2,8 +2,10 @@ import {
   CorruptRowError,
   RUN_ERROR_CODE_VALUES,
   RUN_STATUSES,
+  RETRIEVAL_SOURCE_TYPES,
   RUN_TRANSITION_REASONS,
   type Run,
+  type RunSource,
   type RunTransitionRecord,
   type Usage,
 } from "@anton/domain";
@@ -80,5 +82,16 @@ export function mapTransitionRow(row: SqlRow): RunTransitionRecord {
     to: readColumn(row, "to_status", statusSchema),
     at: readColumn(row, "at", isoUtcTimestampSchema),
     reason: readColumn(row, "reason", reasonSchema),
+  };
+}
+
+export function mapSourceRow(row: SqlRow): RunSource {
+  return {
+    runId: readColumn(row, "run_id", idSchema),
+    ordinal: readColumn(row, "ordinal", sequenceSchema),
+    sourceType: readColumn(row, "source_type", z.enum(RETRIEVAL_SOURCE_TYPES)),
+    sourceRef: readColumn(row, "source_ref", z.string().min(1)),
+    chunkId: readColumn(row, "chunk_id", z.string().startsWith("chk_").nullable()),
+    contentHash: readColumn(row, "content_hash", z.string().length(64).nullable()),
   };
 }

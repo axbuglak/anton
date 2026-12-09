@@ -70,3 +70,14 @@ export type {
   RememberRefusalCode,
   RememberRequest,
 } from "./memory-records.js";
+export {
+  MAX_EXCERPT_CHARS,
+  MAX_PASSAGES_PER_NOTE,
+  ASSISTANT_NOTE_TRUST_LABEL,
+  INFERRED_MEMORY_TRUST_LABEL,
+  MEMORY_TRUST_LABEL,
+  NOTE_TRUST_LABEL,
+  createKeywordRetriever,
+} from "./retriever.js";
+export type { RetrieverDeps } from "./retriever.js";
+export { toRetrievalTerms } from "./retrieval-terms.js";

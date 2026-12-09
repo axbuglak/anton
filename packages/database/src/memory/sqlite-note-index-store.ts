@@ -7,6 +7,7 @@ import {
   type NoteIndexRecord,
   type NoteIndexStore,
   type NoteIndexStoreDeps,
+  type PassageHit,
 } from "@anton/domain";
 import { z } from "zod";
 import { isoUtcTimestampSchema, readColumn, type SqlRow } from "../chat/row-columns.js";
@@ -50,7 +51,27 @@ function mapHitRow(row: SqlRow): ChunkSearchHit {
   };
 }
 
+function mapPassageRow(row: SqlRow): PassageHit {
+  return {
+    chunkId: readColumn(row, "id", z.string().startsWith("chk_")),
+    path: readColumn(row, "note_path", z.string()),
+    title: readColumn(row, "title", z.string().nullable()),
+    headingPath: readColumn(row, "heading_path", z.string()),
+    text: readColumn(row, "text", z.string()),
+    startOffset: readColumn(row, "start_offset", z.number().int().min(0)),
+    endOffset: readColumn(row, "end_offset", z.number().int().min(0)),
+    contentHash: readColumn(row, "content_hash", hashSchema),
+    modifiedAt: readColumn(row, "mtime", isoUtcTimestampSchema),
+    score: -readColumn(row, "rank", z.number()),
+  };
+}
+
 // NUL ends an FTS5 string early ("unterminated string"), so it never reaches the expression.
+
+/** The same quoting, joined with OR: a chunk qualifies when it holds any term. */
+function toAnyMatchExpression(terms: readonly string[]): string {
+  return terms.map((term) => `"${term.replaceAll("\0", "").replaceAll('"', '""')}"`).join(" OR ");
+}
 
 /** One FTS5 phrase per term. A double quote inside a term is doubled, so it cannot end the phrase. */
 function toMatchExpression(terms: readonly string[]): string {
@@ -93,6 +114,20 @@ export function createSqliteNoteIndexStore(
      FROM note_chunks_fts
      JOIN note_chunks AS c ON c.seq = note_chunks_fts.rowid
      WHERE note_chunks_fts MATCH ?
+     ORDER BY rank, c.note_path, c.start_offset, c.id
+     LIMIT ?`,
+  );
+
+  // A note whose last read failed (a transient error keeps its older chunks, marked with an error
+  // code) is left out: automatic injection of stale text from a note that is now unreadable is not
+  // acceptable. The explicit `search` tool still finds it.
+  const searchPassages = db.prepare(
+    `SELECT c.id, c.note_path, c.title, c.heading_path, c.text, c.start_offset, c.end_offset,
+            c.content_hash, n.mtime AS mtime, bm25(note_chunks_fts, ${BM25_WEIGHTS}) AS rank
+     FROM note_chunks_fts
+     JOIN note_chunks AS c ON c.seq = note_chunks_fts.rowid
+     JOIN notes AS n ON n.path = c.note_path
+     WHERE note_chunks_fts MATCH ? AND n.status = 'indexed' AND n.error_code IS NULL
      ORDER BY rank, c.note_path, c.start_offset, c.id
      LIMIT ?`,
   );
@@ -186,6 +221,13 @@ export function createSqliteNoteIndexStore(
         return [];
       }
       return searchChunks.all(toMatchExpression(terms), limit).map(mapHitRow);
+    },
+
+    searchPassages(terms, limit) {
+      if (terms.length === 0 || limit < 1) {
+        return [];
+      }
+      return searchPassages.all(toAnyMatchExpression(terms), limit).map(mapPassageRow);
     },
   };
 }

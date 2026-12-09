@@ -18,6 +18,7 @@ const conversation = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   archivedAt: null,
   activeRunId: null,
+  retrievalEnabled: null,
 };
 const message = {
   id: "msg_01ABC",

@@ -525,34 +525,41 @@ describe("buildContext: retrieved items", () => {
     ...overrides,
   });
 
-  it("adds frames as text parts BEFORE the user's text in the current user message only", () => {
+  function userParts(message: Message | undefined): string[] {
+    if (message?.role !== "user") throw new Error("expected a user message");
+    return message.content.map((part) => (part.type === "text" ? part.text : ""));
+  }
+
+  it("puts the block in a message of its own right BEFORE the current user message", () => {
     const rows = createRowFactory();
     const history = [rows.user("old"), rows.answer("old answer"), rows.user("the question")];
 
     const built = build(history, { retrieved: [item("note one"), item("note two")] });
-    const current = built.messages.at(-1);
-    const previous = built.messages[1];
+    const block = userParts(built.messages.at(-2));
 
-    expect(current?.role).toBe("user");
-    if (current?.role !== "user" || previous?.role !== "user") {
-      throw new Error("expected user messages");
-    }
-    expect(current.content).toHaveLength(3);
-    expect(current.content.map((part) => part.type)).toEqual(["text", "text", "text"]);
-    const parts = current.content.map((part) => (part.type === "text" ? part.text : ""));
-    expect(parts[0]).toContain('<anton:retrieved source="obsidian"');
-    expect(parts[0]).toContain('index="1"');
-    expect(parts[1]).toContain('index="2"');
-    expect(parts[2]).toBe("the question");
-    expect(previous.content).toEqual([{ type: "text", text: "old" }]);
+    expect(built.messages.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+      "user",
+    ]);
+    expect(block[0]).toContain("The user did not write this message");
+    expect(block[1]).toContain('<anton:retrieved source="obsidian"');
+    expect(block[1]).toContain('index="1"');
+    expect(block[2]).toContain('index="2"');
+    expect(block.at(-1)).toContain("End of retrieved reference data.");
+    expect(userParts(built.messages.at(-1))).toEqual(["the question"]);
     expect(built.stats.retrievedItems).toBe(2);
   });
 
-  it("adds no extra message for retrieved items", () => {
+  it("never merges retrieved text into the user's own message or the system message", () => {
     const rows = createRowFactory();
-    const withItems = build([rows.user("q")], { retrieved: [item("x")] });
+    const built = build([rows.user("the question")], { retrieved: [item("SENTINEL-NOTE")] });
 
-    expect(withItems.messages).toHaveLength(2);
+    expect(built.messages[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
+    expect(userParts(built.messages.at(-1))).toEqual(["the question"]);
+    expect(JSON.stringify(built.messages.at(-1))).not.toContain("SENTINEL-NOTE");
   });
 
   it("leaves the stored user message unchanged and does not mutate it", () => {
@@ -562,18 +569,38 @@ describe("buildContext: retrieved items", () => {
     const built = build(history, { retrieved: [item("x")] });
 
     expect(history[0]?.message).toEqual({ role: "user", content: [{ type: "text", text: "q" }] });
-    expect(built.messages.at(-1)).not.toBe(history[0]?.message);
+    expect(built.messages.at(-1)).toBe(history[0]?.message);
   });
 
-  it("returns the stored message itself when nothing is retrieved", () => {
+  it("adds no message when retrieval did not run, and a fixed text when it found nothing", () => {
     const rows = createRowFactory();
     const history = [rows.user("q")];
 
-    expect(build(history).messages.at(-1)).toBe(history[0]?.message);
-    expect(build(history).stats.retrievedItems).toBe(0);
+    const off = build(history);
+    const none = build(history, { retrievalSearched: true, retrieved: [] });
+
+    expect(off.messages).toHaveLength(2);
+    expect(off.messages.at(-1)).toBe(history[0]?.message);
+    expect(none.messages).toHaveLength(3);
+    expect(userParts(none.messages.at(-2))[0]).toContain("found nothing relevant");
+    expect(userParts(none.messages.at(-2))[0]).toContain("Do not invent");
+    expect(none.stats.retrievedItems).toBe(0);
   });
 
-  it("prices the frames in the fixed cost", () => {
+  it("says sources may conflict only when items come from more than one source", () => {
+    const rows = createRowFactory();
+    const same = build([rows.user("q")], {
+      retrieved: [item("a"), item("b", { ref: "Notes/a.md" })],
+    });
+    const several = build([rows.user("q")], {
+      retrieved: [item("a"), item("b", { ref: "Notes/b.md" })],
+    });
+
+    expect(userParts(same.messages.at(-2)).join("\n")).not.toContain("contradict");
+    expect(userParts(several.messages.at(-2)).join("\n")).toContain("contradict");
+  });
+
+  it("prices the block in the fixed cost", () => {
     const rows = createRowFactory();
     const history = [rows.user("q")];
     const without = build(history);
@@ -587,29 +614,86 @@ describe("buildContext: retrieved items", () => {
 
   it("limits the retrieved share of the budget", () => {
     const rows = createRowFactory();
-    const history = [rows.user("q")];
     const big = item("w".repeat(50_000));
 
-    const built = build(history, { retrieved: [big, big, big], budgetTokens: 4_000 });
-    const current = built.messages.at(-1);
-    const framedChars =
-      current?.role === "user"
-        ? current.content.reduce(
-            (sum, part) => sum + (part.type === "text" ? part.text.length : 0),
-            0,
-          )
-        : 0;
+    const built = build([rows.user("q")], { retrieved: [big, big, big], budgetTokens: 4_000 });
+    const framedChars = userParts(built.messages.at(-2)).reduce(
+      (sum, part) => sum + part.length,
+      0,
+    );
 
     // 25% of 4000 tokens at the pessimistic rate is far below the three 50k-char items.
     expect(built.stats.retrievedItems).toBeLessThan(3);
     expect(framedChars).toBeLessThan(4_000 * 3);
   });
 
+  it("uses a smaller configured share, never a larger one than the ceiling", () => {
+    const rows = createRowFactory();
+    const items = Array.from({ length: 8 }, (_, index) =>
+      item("w".repeat(3_000), { ref: `n${String(index)}.md` }),
+    );
+    const charsFor = (share: number): number =>
+      userParts(
+        build([rows.user("q")], {
+          retrieved: items,
+          budgetTokens: 20_000,
+          retrievedBudgetShare: share,
+        }).messages.at(-2),
+      ).reduce((sum, part) => sum + part.length, 0);
+
+    expect(charsFor(0.05)).toBeLessThan(charsFor(0.15));
+    expect(charsFor(0.9)).toBe(charsFor(0.25));
+  });
+
+  it("states that nothing fit when the fixed text fits but no item does", () => {
+    const rows = createRowFactory();
+    const built = build([rows.user("q")], {
+      retrieved: [item("w".repeat(5_000))],
+      budgetTokens: 4_000,
+      retrievedBudgetShare: 0.1,
+    });
+
+    expect(built.stats.retrievedItems).toBe(0);
+    expect(built.messages).toHaveLength(3);
+    expect(userParts(built.messages.at(-2))[0]).toContain("did not fit");
+  });
+
+  it("leaves the message out when even the fixed text does not fit the share", () => {
+    const rows = createRowFactory();
+    const built = build([rows.user("q")], {
+      retrieved: [item("w".repeat(5_000))],
+      budgetTokens: 4_000,
+      retrievedBudgetShare: 0.001,
+    });
+
+    expect(built.messages).toHaveLength(2);
+    expect(built.stats.retrievedItems).toBe(0);
+  });
+
+  it("never pushes a context that fits over the budget: retrieval gets only what is left", () => {
+    const rows = createRowFactory();
+    // perCharacter prices one token per character: 3500 for the prompt, 400 for the question.
+    const systemPrompt = "s".repeat(3_500);
+    const history = [rows.user("q".repeat(400))];
+    const base = build(history, { systemPrompt, budgetTokens: 4_000 });
+    const withRetrieval = build(history, {
+      systemPrompt,
+      budgetTokens: 4_000,
+      retrieved: [item("note text ".repeat(300))],
+    });
+
+    expect(base.stats.overBudget).toBe(false);
+    expect(withRetrieval.stats.overBudget).toBe(false);
+    expect(withRetrieval.stats.estimatedInputTokens).toBeLessThanOrEqual(4_000);
+    expect(withRetrieval.messages).toHaveLength(base.messages.length);
+    expect(withRetrieval.stats.retrievedItems).toBe(0);
+  });
+
   it("keeps a retrieved item out of older turns, even when the budget drops them", () => {
     const rows = createRowFactory();
     const history = [rows.user("old"), rows.answer("old answer"), rows.user("question")];
     const built = build(history, { retrieved: [item("note")] });
-    const joined = textsOf(built.messages.slice(0, -1)).join("\n");
+    const joined = textsOf(built.messages.slice(0, -2)).join("\n");
 
     expect(joined).not.toContain("anton:retrieved");
   });
@@ -662,18 +746,6 @@ describe("buildContext: purity", () => {
 
     expect(source.history).toHaveLength(7);
     expect(buildContext(source, deps).messages).toHaveLength(built.messages.length - 1);
-  });
-
-  it("never reuses an array of the stored message: user content of the current turn is fresh when frames are added", () => {
-    const source = sampleInput();
-    const built = buildContext(source, deps);
-    const stored = source.history.at(-1)?.message;
-    const out = built.messages.at(-1);
-
-    expect(out).not.toBe(stored);
-    if (stored?.role === "user" && out?.role === "user") {
-      expect(out.content).not.toBe(stored.content);
-    }
   });
 
   it("does not call the estimator on anything but strings", () => {

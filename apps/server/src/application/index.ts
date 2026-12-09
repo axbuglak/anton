@@ -22,3 +22,4 @@ export {
 export type { SystemPromptErrorCode } from "./load-system-prompt.js";
 export { checkContextWindowFit } from "./context-window-check.js";
 export type { ContextWindowCheck } from "./context-window-check.js";
+export type { RetrievalSettings } from "./retrieval-for-run.js";

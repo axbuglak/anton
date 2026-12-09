@@ -256,18 +256,19 @@ describe("startup catch-up", () => {
       expect(found(service, "startupword")).toBe(1);
     }, POLL);
 
-    // A plain fs.watch is the barrier: once it has seen the write, a watcher would have too.
+    // A plain fs.watch is the barrier: once it has seen the write, a watcher would have too. The
+    // wait is bounded so a late or coalesced FSEvents delivery under load cannot hang the test
+    // until the test timeout; the assertion below does not depend on the event arriving.
+    let probe: ReturnType<typeof watch> | undefined;
     const seen = new Promise<void>((resolve) => {
-      const probe = watch(root, { recursive: true, persistent: false }, (_t, name) => {
-        if (name === "b.md") {
-          probe.close();
-          resolve();
-        }
+      probe = watch(root, { recursive: true, persistent: false }, (_t, name) => {
+        if (name === "b.md") resolve();
       });
+      setTimeout(resolve, 3_000);
     });
-    await vi.waitFor(() => undefined, { timeout: 200 }).catch(() => undefined);
     put(root, "b.md", "# B\n\nlateword");
     await seen;
+    probe?.close();
     expect(found(service, "lateword")).toBe(0);
     expect((await service.reindex()).outcome).toBe("completed");
     expect(found(service, "lateword")).toBe(1);

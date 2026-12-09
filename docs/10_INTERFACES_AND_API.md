@@ -76,10 +76,10 @@ Ids are prefixed: `conv_`, `msg_`, `run_` plus 1 to 64 letters or digits. A malf
 | GET    | `/api/v1/conversations`                 | 200 page of conversations                            | Non-archived only, most recently updated first. `?limit=1..200` (default 50), `?cursor=`. |
 | POST   | `/api/v1/conversations`                 | 201 conversation, `Location` header                  | Body optional: `{ "title"?: string }`. Default title `New conversation`, see the title rule below. |
 | GET    | `/api/v1/conversations/:id`             | 200 conversation                                     |                                                                                         |
-| PATCH  | `/api/v1/conversations/:id`             | 200 conversation                                     | `{ "title"?: string, "archived"?: boolean }`, at least one key, applied atomically.     |
+| PATCH  | `/api/v1/conversations/:id`             | 200 conversation                                     | `{ "title"?: string, "archived"?: boolean, "retrievalEnabled"?: boolean \| null }`, at least one key, applied atomically. `retrievalEnabled` (P4-08): `null` follows the server default, `false` turns retrieval into context off for this conversation, `true` allows it. Only this route sets it. |
 | GET    | `/api/v1/conversations/:id/messages`    | 200 page of messages, oldest first                   | Same `limit` and `cursor` as the list.                                                  |
 | POST   | `/api/v1/conversations/:id/messages`    | 202 `{ "runId": "run_..." }`                         | Body `{ "text": string }`. The run starts in the background.                            |
-| GET    | `/api/v1/runs/:id`                      | 200 run                                              | Durable state of a run, also after a restart. Unknown id: 404 `run_not_found`. See `RunDto` below. |
+| GET    | `/api/v1/runs/:id`                      | 200 run                                              | Durable state of a run, also after a restart. Unknown id: 404 `run_not_found`. `sources` lists what retrieval put into the run's context (P4-08): `{ type: "note" \| "memory", ref, chunkId, contentHash }`, ids and hashes only, never text. See `RunDto` below. |
 | GET    | `/api/v1/runs/:id/events`               | 200 `text/event-stream`                              | SSE, see 10.4. Optional `Last-Event-ID` header.                                         |
 | POST   | `/api/v1/memory/reindex`                | 200 `{ outcome: "completed", indexed, unchanged, removed, failed, skippedDeletion }` or `{ outcome: "already_running" }` | No body. `?force=true` re-indexes every note and allows an emptied vault to empty the index. Counts only, never a path or content. Single-flight: a call during a run answers `already_running` (HTTP 200, a normal outcome). An empty listing while the index has notes answers 503 `memory_unavailable` unless forced. 503 `memory_disabled` without a vault, 503 `memory_unavailable` if the vault cannot be listed. |
 | GET    | `/api/v1/memory/status`                 | 200 `{ watcher: "disabled"\|"running"\|"degraded", notes: { indexed, failed }, chunks, lastRun: null \| { finishedAt, trigger: "startup"\|"watcher"\|"manual", outcome: "completed"\|"failed", indexed?, unchanged?, removed?, failed?, skippedDeletion?, errorCode? }, recentErrors: [{ code, at }] }` | No parameters. Counts, times and fixed error codes only, never a path, title or note text. `recentErrors` holds the latest 5 and resets on restart. 503 `memory_disabled` without a vault. |
@@ -105,7 +105,7 @@ Conversation (`ConversationDto`):
 }
 ```
 
-`activeRunId` is the run that is streaming now, or `null`. A client that reloads reads it and reattaches to `/runs/:id/events`. `archivedAt` is a timestamp for an archived conversation.
+`retrievalEnabled` is `true`, `false` or `null` (follow the server default, P4-08, [ADR-0035](adr/0035-retrieval-into-context.md)). `activeRunId` is the run that is streaming now, or `null`. A client that reloads reads it and reattaches to `/runs/:id/events`. `archivedAt` is a timestamp for an archived conversation.
 
 Message (`MessageDto`):
 

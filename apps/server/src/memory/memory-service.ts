@@ -1,4 +1,4 @@
-import type { Clock, NoteIndexStats } from "@anton/domain";
+import type { Clock, NoteIndexStats, NoteIndexStore } from "@anton/domain";
 import { VaultError } from "@anton/integration-obsidian";
 import type { CreateFileRequest, CreatedFile, VaultFs } from "@anton/integration-obsidian";
 import { MemoryIndexError } from "@anton/memory";
@@ -49,6 +49,8 @@ export interface MemoryService {
   search(query: string, limit?: number): readonly SearchHit[];
   /** Read-only note access for the model tools. Every path decision stays in the vault (ADR-0028). */
   readonly notes: Pick<VaultFs, "readNote">;
+  /** The derived note index, for retrieval into context (P4-08). A read-only view. */
+  readonly noteIndex: Pick<NoteIndexStore, "searchPassages">;
   /**
    * Present only when note creation is configured (opt-in switch and a writable folder, ADR-0033).
    * Creates a new note and indexes it right away. Throws `VaultError`; never overwrites.
@@ -71,6 +73,7 @@ export const MAX_RECENT_ERRORS = 5;
 export interface MemoryServiceDeps {
   readonly indexer: Indexer;
   readonly search: SearchService;
+  readonly noteIndex: Pick<NoteIndexStore, "searchPassages">;
   readonly notes: Pick<VaultFs, "readNote">;
   /** Absent unless note creation is configured. */
   readonly writer?: Pick<VaultFs, "createFile"> | undefined;
@@ -152,6 +155,8 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
     search: (query, limit) => deps.search.search(query, limit),
 
     notes: deps.notes,
+
+    noteIndex: deps.noteIndex,
 
     createNote: createNote(deps, () => closed),
 
