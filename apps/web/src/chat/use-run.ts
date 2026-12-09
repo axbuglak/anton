@@ -20,6 +20,7 @@ import { loadHistory } from "./history-loader.js";
 import { followRun } from "./run-stream.js";
 import { submitMessage } from "./send-message.js";
 import { useLatestRef } from "./use-latest-ref.js";
+import { useRunSources } from "./use-run-sources.js";
 
 const SUPERSEDED: ReloadResult = { kind: "superseded" };
 const FAILED: ReloadResult = { kind: "failed" };
@@ -356,10 +357,12 @@ export function useRun(options: UseRunOptions): UseRunResult {
   }, [currentConversationId, reloadAndReattach]);
 
   const isBusy = state.run.status === "sending" || state.run.status === "streaming";
+  const sources = useRunSources(state.run.runId, state.run.status);
 
   return {
     messages: state.messages,
     status: state.run.status,
+    sources,
     error: state.run.error,
     isStopping: state.run.isStopping,
     isReconnecting: state.run.isReconnecting,

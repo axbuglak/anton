@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { MemoryPage } from "../memory/MemoryPage.js";
 import { ChatView } from "../chat/ChatView.js";
 import { useLatestRef } from "../chat/use-latest-ref.js";
 import { useNavigate, useRoute } from "../routing/RouterProvider.js";
@@ -23,6 +24,7 @@ export function RoutedChat({ onConversationActivity }: RoutedChatProps): ReactEl
   const focusRequest = useFocusRequest();
 
   if (route.kind === "not_found") return <ConversationNotFound />;
+  if (route.kind === "memory") return <MemoryPage />;
 
   const handleConversationCreated = (id: string): void => {
     onConversationActivity();

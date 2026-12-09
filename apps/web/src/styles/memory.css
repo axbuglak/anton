@@ -1,0 +1,250 @@
+/*
+ * Knowledge area (P4-09). Theme tokens only, so contrast follows the checked pairs in theme.css:
+ * text and muted text on --color-bg and --color-surface, danger text (--color-danger) on
+ * --color-surface 6.57 / 6.70. Every status is a text label: colour only adds to it. Values from a
+ * vault or a memory are untrusted text, and `.wrap` keeps a very long path or unbroken line inside
+ * the card.
+ */
+
+.memory {
+  display: grid;
+  gap: var(--space-6);
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.memory__title:focus {
+  outline: none;
+}
+
+.memory__section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.memory__heading {
+  margin: 0;
+  font-size: var(--font-size-title);
+}
+
+.memory__subheading {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-base);
+}
+
+.memory__label {
+  font-weight: 600;
+}
+
+.memory__input {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.memory__input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.memory__error {
+  margin: 0;
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+.wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Untrusted text: quoted, tinted and monospace, so it cannot pass for a label of the app. */
+.untrusted-text {
+  margin: 0;
+  padding: var(--space-2);
+  border-left: 3px dashed var(--color-border);
+  background: var(--color-bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-size-small);
+  max-height: 14rem;
+  overflow: hidden;
+}
+
+span.untrusted-text {
+  display: inline;
+  padding: 0 0.25rem;
+  border-left-width: 2px;
+  max-height: none;
+}
+
+.memory-card {
+  overflow: hidden;
+}
+
+.memory__stale {
+  opacity: 0.6;
+}
+
+.memory-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-card {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-left: 3px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.memory-card[data-status="pending_review"] {
+  border-left-color: var(--color-warn);
+}
+
+.memory-card[data-status="confirmed"] {
+  border-left-color: var(--color-ok);
+}
+
+.memory-card[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.memory-card p {
+  margin: 0;
+}
+
+.memory-card__title {
+  font-weight: 600;
+}
+
+.memory-card__label {
+  font-weight: 600;
+}
+
+.memory-card__snippet {
+  white-space: pre-wrap;
+}
+
+.memory-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.memory-card__badge {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: var(--font-size-small);
+}
+
+.memory-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.memory-card__edit,
+.memory-card__confirm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.button--danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.memory-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.memory-filters__button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  border-width: 2px;
+  font-weight: 600;
+}
+
+.memory-status {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.memory-status dt {
+  font-weight: 600;
+}
+
+.memory-status dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-errors {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.shell__link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.shell__link[aria-current="page"] {
+  border-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.source-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: min(100%, 42rem);
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.source-chips__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source-chip {
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.source-chip__type {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .memory-status {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

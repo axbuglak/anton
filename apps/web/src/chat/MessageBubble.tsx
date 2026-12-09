@@ -1,10 +1,14 @@
+import type { RunSourceDto } from "@anton/shared";
 import { memo, type ReactElement } from "react";
 import type { ChatMessage } from "./chat-types.js";
 import { Markdown } from "./markdown/Markdown.js";
+import { SourceChips } from "./SourceChips.js";
 import { ToolActivity } from "./ToolActivity.js";
 
 export interface MessageBubbleProps {
   readonly message: ChatMessage;
+  /** What retrieval put into the context of this answer (ids and paths only). */
+  readonly sources?: readonly RunSourceDto[];
 }
 
 const ROLE_LABEL = { user: "You said:", assistant: "Assistant said:" } as const;
@@ -33,7 +37,7 @@ function hasBody(message: ChatMessage): boolean {
   return message.text !== "" || message.status === "failed";
 }
 
-function MessageBubbleView({ message }: MessageBubbleProps): ReactElement {
+function MessageBubbleView({ message, sources }: MessageBubbleProps): ReactElement {
   const statusLabel = STATUS_LABEL[message.status];
   return (
     <div
@@ -49,6 +53,7 @@ function MessageBubbleView({ message }: MessageBubbleProps): ReactElement {
           <Body message={message} />
         </div>
       )}
+      {sources !== undefined && sources.length > 0 && <SourceChips sources={sources} />}
       {statusLabel !== undefined && <p className="message__status">{statusLabel}</p>}
     </div>
   );

@@ -3,9 +3,11 @@ import { conversationIdSchema } from "@anton/shared";
 export type AppRoute =
   | { readonly kind: "home" }
   | { readonly kind: "conversation"; readonly id: string }
+  | { readonly kind: "memory" }
   | { readonly kind: "not_found" };
 
 const CONVERSATION_SEGMENT = "c";
+const MEMORY_SEGMENT = "memory";
 
 // "/" and "/anton/" become "" and "/anton", so a path is always `${base}${rest}`.
 function trimBasePath(basePath: string): string {
@@ -27,6 +29,9 @@ export function parseRoute(pathname: string, basePath: string): AppRoute {
   if (withoutTrailingSlash === "") {
     return { kind: "home" };
   }
+  if (withoutTrailingSlash === `/${MEMORY_SEGMENT}`) {
+    return { kind: "memory" };
+  }
   const [leading, segment, id, ...extra] = withoutTrailingSlash.split("/");
   if (leading !== "" || segment !== CONVERSATION_SEGMENT || extra.length > 0) {
     return { kind: "not_found" };
@@ -40,6 +45,9 @@ export function routePath(route: AppRoute, basePath: string): string {
   const base = trimBasePath(basePath);
   if (route.kind === "conversation") {
     return `${base}/${CONVERSATION_SEGMENT}/${encodeURIComponent(route.id)}`;
+  }
+  if (route.kind === "memory") {
+    return `${base}/${MEMORY_SEGMENT}`;
   }
   return `${base}/`;
 }

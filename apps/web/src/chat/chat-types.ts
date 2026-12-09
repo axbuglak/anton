@@ -1,4 +1,5 @@
 import type { AntonEvent, ApiErrorCode, MessageDto, RunErrorCode } from "@anton/shared";
+import type { UsedSources } from "./use-run-sources.js";
 import type { FrameScheduler } from "./frame-batcher.js";
 
 export type RunStatus = "idle" | "sending" | "streaming" | "completed" | "failed" | "cancelled";
@@ -60,6 +61,8 @@ export type HistoryState = "loading" | "ready" | "error" | "not_found";
 export interface UseRunResult {
   readonly messages: readonly ChatMessage[];
   readonly status: RunStatus;
+  /** What retrieval put into the answer of the run that just ended in this page, if anything. */
+  readonly sources: UsedSources | null;
   readonly error: ChatError | null;
   readonly isStopping: boolean;
   readonly isReconnecting: boolean;

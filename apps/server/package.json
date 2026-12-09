@@ -9,7 +9,8 @@
     "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts",
     "memory:bench": "tsx src/cli/memory-benchmark.ts",
     "retrieval:eval": "tsx src/cli/retrieval-eval.ts",
-    "dev:fake": "tsx --env-file-if-exists=../../.env src/dev/fake-model-server.ts"
+    "dev:fake": "tsx --env-file-if-exists=../../.env src/dev/fake-model-server.ts",
+    "dev:seed-memories": "tsx --env-file-if-exists=../../.env src/dev/seed-memories.ts"
   },
   "dependencies": {
     "@anton/agent-runtime": "workspace:*",

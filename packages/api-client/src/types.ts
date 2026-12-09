@@ -13,6 +13,7 @@ import type {
   MemoryStatusResponse,
   MessageDto,
   Page,
+  RunDto,
   SendMessageResponse,
   UpdateConversationRequest,
 } from "@anton/shared";
@@ -47,6 +48,11 @@ export interface ListOptions extends CallOptions {
 
 export interface MemorySearchOptions extends CallOptions {
   readonly limit?: number;
+}
+
+export interface ReindexOptions extends CallOptions {
+  /** Re-reads every note and lets an emptied vault empty the index. Off by default. */
+  readonly force?: boolean;
 }
 
 export interface MemoryRecordListOptions extends ListOptions {
@@ -92,9 +98,11 @@ export interface ApiClient {
     options?: CallOptions,
   ): Promise<SendMessageResponse>;
   cancelRun(runId: string, options?: CallOptions): Promise<CancelRunResponse>;
+  /** The durable state of a run. `sources` are ids and paths only, never text. */
+  getRun(runId: string, options?: CallOptions): Promise<RunDto>;
   /** Hits hold untrusted note text: show it as plain text only. */
   searchMemory(query: string, options?: MemorySearchOptions): Promise<MemorySearchResponse>;
-  reindexMemory(options?: CallOptions): Promise<MemoryReindexResponse>;
+  reindexMemory(options?: ReindexOptions): Promise<MemoryReindexResponse>;
   /** Counts, times and fixed codes only. */
   getMemoryStatus(options?: CallOptions): Promise<MemoryStatusResponse>;
   /** Rejected memories are hidden unless `status: "rejected"` is asked for. Content is untrusted text: show it as plain text. */

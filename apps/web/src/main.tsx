@@ -11,6 +11,7 @@ import "./styles/chat.css";
 import "./styles/markdown.css";
 import "./styles/conversations.css";
 import "./styles/toast.css";
+import "./styles/memory.css";
 
 const container = document.getElementById("root");
 if (container === null) {

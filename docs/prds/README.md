@@ -77,9 +77,9 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P4-06](phase-4-memory/P4-06-controlled-note-creation.md) | Controlled note creation (done, generated vault verified only; disabled by default and unable to run until P5-01) | M |
 | [P4-07](phase-4-memory/P4-07-memory-records-and-provenance.md) | Memory records, provenance, review queue (done, temp SQLite and fake provider verified only; memory.remember is opt-in and unable to run until P5-01) | M |
 | [P4-08](phase-4-memory/P4-08-retrieval-into-context.md) | Retrieval into agent context (done, fake provider, generated vault and synthetic eval verified only; real-gateway check and UI toggle pending) | M |
-| [P4-09](phase-4-memory/P4-09-memory-browser-ui.md) | Memory/knowledge browser UI | S |
-| [P4-10](phase-4-memory/P4-10-web-search-tool.md) | Web search tool (untrusted output) | M |
-| [P4-11](phase-4-memory/P4-11-semantic-search-embeddings.md) | Semantic search (measure first) | L |
+| [P4-09](phase-4-memory/P4-09-memory-browser-ui.md) | Memory/knowledge browser UI (done, jsdom verified only; manual browser check, retrieval toggle control and chips after reload pending) | S |
+| [P4-10](phase-4-memory/P4-10-web-search-tool.md) | Web search tool (untrusted output) (not done: needs the Brave API key and the provider choice) | M |
+| [P4-11](phase-4-memory/P4-11-semantic-search-embeddings.md) | Semantic search (measure first) (not done: a decision after measuring keyword search on the real vault) | L |
 
 ## Phase 5 — Policy and approvals
 | ID | Title | Size |

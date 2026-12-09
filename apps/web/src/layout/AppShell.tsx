@@ -24,13 +24,15 @@ interface Props {
    * so a list can close the overlay once a conversation was picked.
    */
   readonly sidebar?: ReactNode | ((controls: SidebarControls) => ReactNode);
+  /** Links shown in the header after the title, such as the knowledge area (P4-09). */
+  readonly headerNav?: ReactNode;
   /** Content of the main area (P2-07). */
   readonly children: ReactNode;
 }
 
 const SIDEBAR_PLACEHOLDER = <p className="muted">Conversations will appear here.</p>;
 
-export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, children }: Props) {
+export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, headerNav, children }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -92,6 +94,7 @@ export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, children }: Pr
           Conversations
         </button>
         <h1 className="shell__title">Anton</h1>
+        {headerNav}
         {status}
       </header>
       <aside

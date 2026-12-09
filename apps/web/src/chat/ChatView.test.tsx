@@ -21,6 +21,7 @@ function runResult(overrides: Partial<UseRunResult> = {}) {
   const result: UseRunResult = {
     messages: [],
     status: "idle",
+    sources: null,
     error: null,
     isStopping: false,
     isReconnecting: false,

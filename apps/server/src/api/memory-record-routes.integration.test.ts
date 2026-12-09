@@ -210,4 +210,18 @@ describe("memory record routes", { timeout: TEST_TIMEOUT_MS }, () => {
     expectApiError(response, 403, "forbidden");
     expect(harness.memoryRecords.get(id).reviewStatus).toBe("pending_review");
   });
+
+  it("refuses a foreign Origin on delete and on a forced reindex", async () => {
+    const harness = await startHarness();
+    const id = seed(harness, "I like jazz", true);
+    const del = await harness.request("DELETE", `${MEMORIES}/${id}`, {
+      headers: { origin: "http://evil.example" },
+    });
+    expectApiError(del, 403, "forbidden");
+    expect(harness.memoryRecords.get(id).content).toBe("I like jazz");
+    const reindex = await harness.request("POST", "/api/v1/memory/reindex?force=true", {
+      headers: { origin: "http://evil.example" },
+    });
+    expectApiError(reindex, 403, "forbidden");
+  });
 });

@@ -266,6 +266,41 @@ describe("routes", () => {
     await expect(createApiClient({ fetch: bad.fetch }).getMemoryStatus()).rejects.toBeDefined();
   });
 
+  it("getRun sends GET and parses sources, and rejects a bad run id before any call", async () => {
+    const run = {
+      id: RUN_ID,
+      conversationId: CONVERSATION_ID,
+      status: "completed",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:01.000Z",
+      completedAt: "2026-01-01T00:00:01.000Z",
+      error: null,
+      finishReason: "stop",
+      usage: null,
+      userMessageId: "msg_1",
+      assistantMessageId: "msg_2",
+      sources: [{ type: "note", ref: "a.md", chunkId: "chk_1", contentHash: "a".repeat(64) }],
+    };
+    const { fetch, calls } = stubFetch(() => jsonResponse(run));
+    const client = createApiClient({ fetch });
+
+    expect(await client.getRun(RUN_ID)).toEqual(run);
+    expect(lastCall(calls).url).toBe(`/api/v1/runs/${RUN_ID}`);
+    expect(lastCall(calls).init.method).toBe("GET");
+    await expect(client.getRun("../x")).rejects.toBeInstanceOf(InvalidArgumentError);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reindexMemory sends force=true only when asked", async () => {
+    const { fetch, calls } = stubFetch(() => jsonResponse({ outcome: "already_running" }));
+    const client = createApiClient({ fetch });
+
+    await client.reindexMemory({ force: true });
+    expect(lastCall(calls).url).toBe("/api/v1/memory/reindex?force=true");
+    await client.reindexMemory({ force: false });
+    expect(lastCall(calls).url).toBe("/api/v1/memory/reindex");
+  });
+
   it("reindexMemory sends POST and parses both outcomes", async () => {
     const counts = {
       outcome: "completed",

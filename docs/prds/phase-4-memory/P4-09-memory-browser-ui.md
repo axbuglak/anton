@@ -18,9 +18,9 @@ Editing vault notes in the browser. A graph view.
 - Pure UI over the existing API. Note text is rendered through the sanitizing Markdown renderer.
 
 ## Tasks
-- [ ] Search view, review queue, status panel, source chips.
-- [ ] Component tests for each state.
-- [ ] Add the Phase 4 manual checklist to the README.
+- [x] Search view, review queue, status panel, source chips (ADR-0036). Not done: the per-conversation retrieval toggle control (pending), chips after a page reload (the message DTO has no run id), and chips as links to the search.
+- [x] Component tests for each state (jsdom, fake client).
+- [x] Add the Phase 4 manual checklist to the README.
 
 ## Acceptance criteria (phase 4 gate)
 - Search returns relevant paths and snippets; read returns content.

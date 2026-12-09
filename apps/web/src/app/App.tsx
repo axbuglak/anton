@@ -7,7 +7,8 @@ import { WorkspaceSidebar } from "../conversations/WorkspaceSidebar.js";
 import { ConnectionIndicator } from "../connection/ConnectionIndicator.js";
 import { useConnectionStatus } from "../connection/use-connection-status.js";
 import { AppShell } from "../layout/AppShell.js";
-import { RouterProvider } from "../routing/RouterProvider.js";
+import { Link } from "../routing/Link.js";
+import { RouterProvider, useRoute } from "../routing/RouterProvider.js";
 import { ToastRegion } from "../toast/ToastRegion.js";
 import { useToasts } from "../toast/use-toasts.js";
 import { ApiProvider, useApiClient } from "./ApiProvider.js";
@@ -19,6 +20,19 @@ interface Props {
    * ConfigError, which the error boundary shows.
    */
   readonly createClient: () => ApiClient;
+}
+
+function KnowledgeLink() {
+  const { route } = useRoute();
+  return (
+    <Link
+      to={{ kind: "memory" }}
+      className="button shell__link"
+      aria-current={route.kind === "memory" ? "page" : undefined}
+    >
+      Knowledge
+    </Link>
+  );
 }
 
 /**
@@ -41,6 +55,7 @@ function Workspace() {
     <ComposerFocusProvider>
       <AppShell
         status={<ConnectionIndicator status={status} />}
+        headerNav={<KnowledgeLink />}
         sidebar={({ closeSidebar }) => (
           <WorkspaceSidebar list={list} toasts={toasts.controller} closeSidebar={closeSidebar} />
         )}

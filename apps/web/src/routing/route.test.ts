@@ -6,6 +6,19 @@ const ID = "conv_ABC123def456";
 const NOT_FOUND: AppRoute = { kind: "not_found" };
 
 describe("parseRoute", () => {
+  it("maps /memory (with or without a trailing slash) to the knowledge area", () => {
+    expect(parseRoute("/memory", "/")).toEqual({ kind: "memory" });
+    expect(parseRoute("/memory/", "/")).toEqual({ kind: "memory" });
+    expect(parseRoute("/anton/memory", "/anton/")).toEqual({ kind: "memory" });
+  });
+
+  it.each(["/memory/x", "/Memory", "/memory%2F", "//memory", "/memoryx"])(
+    "maps %j to not_found",
+    (pathname) => {
+      expect(parseRoute(pathname, "/")).toEqual(NOT_FOUND);
+    },
+  );
+
   it.each(["/", ""])("maps %j to home", (pathname) => {
     expect(parseRoute(pathname, "/")).toEqual({ kind: "home" });
   });
@@ -69,6 +82,11 @@ describe("routePath", () => {
   it("builds the path of each route", () => {
     expect(routePath({ kind: "home" }, "/")).toBe("/");
     expect(routePath({ kind: "conversation", id: ID }, "/")).toBe(`/c/${ID}`);
+  });
+
+  it("builds the memory path, with the base path", () => {
+    expect(routePath({ kind: "memory" }, "/")).toBe("/memory");
+    expect(routePath({ kind: "memory" }, "/anton/")).toBe("/anton/memory");
   });
 
   it("maps not_found to the home path", () => {

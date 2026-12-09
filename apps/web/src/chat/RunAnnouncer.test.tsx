@@ -75,6 +75,7 @@ describe("RunAnnouncer inside ChatView", () => {
     return {
       messages: [],
       status: "idle",
+      sources: null,
       error: null,
       isStopping: false,
       isReconnecting: false,

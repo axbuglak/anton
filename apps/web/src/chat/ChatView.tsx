@@ -70,6 +70,7 @@ export function ChatView({
         busy={isBusy}
         historyState={run.historyState}
         historyTrimmed={run.historyTrimmed}
+        sources={run.sources}
         onReloadHistory={() => {
           run.reloadHistory();
         }}

@@ -10,6 +10,7 @@ import {
   memoryStatusResponseSchema,
   messageDtoSchema,
   pageSchema,
+  runDtoSchema,
   sendMessageResponseSchema,
 } from "@anton/shared";
 import type { AntonEvent } from "@anton/shared";
@@ -26,6 +27,7 @@ import {
   messagesPath,
   runCancelPath,
   runEventsPath,
+  runPath,
 } from "../paths.js";
 import { streamRunEvents as readRunEvents } from "../sse/index.js";
 import type {
@@ -162,6 +164,14 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         signal: callOptions?.signal,
       })),
 
+    getRun: (runId, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: runPath(runId),
+        schema: runDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
     searchMemory: (query, searchOptions) =>
       request(() => {
         if (typeof query !== "string") {
@@ -178,7 +188,7 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
     reindexMemory: (callOptions) =>
       request(() => ({
         method: "POST",
-        path: memoryReindexPath(),
+        path: memoryReindexPath(callOptions?.force === true),
         schema: memoryReindexResponseSchema,
         signal: callOptions?.signal,
       })),

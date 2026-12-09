@@ -1,5 +1,6 @@
 import { useEffect, type ReactElement } from "react";
 import type { ChatMessage, HistoryState } from "./chat-types.js";
+import type { UsedSources } from "./use-run-sources.js";
 import { MessageBubble } from "./MessageBubble.js";
 import { useStickToBottom } from "./use-stick-to-bottom.js";
 
@@ -8,6 +9,8 @@ export interface MessageListProps {
   readonly busy: boolean;
   readonly historyState: HistoryState;
   readonly historyTrimmed: boolean;
+  /** What retrieval put into the last run, shown under its answer. Null when unknown or none. */
+  readonly sources?: UsedSources | null;
   /** Offered when the history failed to load. */
   readonly onReloadHistory: () => void;
 }
@@ -63,6 +66,7 @@ export function MessageList({
   busy,
   historyState,
   historyTrimmed,
+  sources = null,
   onReloadHistory,
 }: MessageListProps): ReactElement {
   const { scrollRef, contentRef, onScroll, isNearBottom, scrollToBottom } = useStickToBottom(
@@ -108,7 +112,11 @@ export function MessageList({
             onReloadHistory={onReloadHistory}
           />
           {messages.map((message) => (
-            <MessageBubble key={message.key} message={message} />
+            <MessageBubble
+              key={message.key}
+              message={message}
+              {...(sources?.messageId === message.key ? { sources: sources.items } : {})}
+            />
           ))}
           {busy && !isAnswerStreaming(last) && (
             <p className="message-list__working">
