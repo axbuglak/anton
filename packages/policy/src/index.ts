@@ -18,3 +18,34 @@ export {
 export type { PolicyConfig, PolicyConfigErrorCode } from "./policy-config.js";
 export { loadPolicyConfig } from "./load-policy-config.js";
 export { isInsideFolder, parseFolderPath } from "./folder-path.js";
+export {
+  TOOL_CALL_HASH_DOMAIN,
+  ToolCallHashError,
+  hashToolCall,
+  isToolCallHash,
+  toolCallHashesEqual,
+} from "./approval/tool-call-hash.js";
+export {
+  MAX_SHORT_TEXT_CHARS,
+  SummaryDeclarationError,
+  assertValidSummaryDeclaration,
+  buildApprovalSummary,
+} from "./approval/approval-summary.js";
+export type {
+  SummaryDeclaration,
+  SummaryField,
+  SummaryToolFacts,
+} from "./approval/approval-summary.js";
+export { ApprovalServiceError, createApprovalService } from "./approval/approval-service.js";
+export type {
+  ApprovalCall,
+  ApprovalConsumption,
+  ApprovalDecisionResult,
+  ApprovalService,
+  ApprovalServiceDeps,
+  ApprovalServiceErrorCode,
+  ApprovalToolFacts,
+  ApprovalToolLookup,
+  ApprovalVerification,
+  ApprovalVerificationFailure,
+} from "./approval/approval-service.js";

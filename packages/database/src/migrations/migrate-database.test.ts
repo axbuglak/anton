@@ -85,6 +85,7 @@ describe.each([
       { version: 5, name: "memories" },
       { version: 6, name: "retrieval" },
       { version: 7, name: "policy_decisions" },
+      { version: 8, name: "approvals" },
     ]);
     expect(result.backupPath).toBeUndefined();
     const row = db.prepare("SELECT * FROM schema_migrations").get();

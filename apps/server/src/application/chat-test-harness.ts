@@ -441,6 +441,7 @@ export function withRepositoryFaults(
       },
     },
     toolExecutions: base.toolExecutions,
+    approvals: base.approvals,
   };
 }
 

@@ -70,6 +70,7 @@ describe("migration 0003 tool_executions", () => {
       { version: 5, name: "memories" },
       { version: 6, name: "retrieval" },
       { version: 7, name: "policy_decisions" },
+      { version: 8, name: "approvals" },
     ]);
     const names = schemaSnapshot(db).map((entry) => (entry as { name: string }).name);
     expect(names).toEqual(

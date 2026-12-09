@@ -1,4 +1,5 @@
 import type { Conversation, ConversationPatch, NewConversation } from "./conversation.js";
+import type { ApprovalRepository } from "./approval-repository.js";
 import type { Page, PageRequest } from "./pagination.js";
 import type { Clock, IdGenerator } from "./ports.js";
 import type { RunRepository } from "./run-repository.js";
@@ -80,6 +81,7 @@ export interface ChatRepositories {
   readonly messages: MessageRepository;
   readonly runs: RunRepository;
   readonly toolExecutions: ToolExecutionRepository;
+  readonly approvals: ApprovalRepository;
 }
 
 export interface ChatRepositoryDeps {

@@ -6,6 +6,8 @@ import type { Page, PageRequest } from "../pagination.js";
 import { resolvePageLimit } from "../pagination.js";
 import type { ChatRepositories, ChatRepositoryDeps } from "../repositories.js";
 import { RepositoryError } from "../repository-errors.js";
+import { isTerminalRunStatus } from "../run.js";
+import { createInMemoryApprovalRepository } from "./in-memory-approval-repository.js";
 import { createInMemoryRunRepository } from "./in-memory-run-repository.js";
 import { createInMemoryToolExecutionRepository } from "./in-memory-tool-execution-repository.js";
 import type {
@@ -271,6 +273,9 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
     },
   });
 
+  const toolExecutions = createInMemoryToolExecutionRepository(deps, {
+    runExists: (runId) => runs.get(runId) !== null,
+  });
   return {
     conversations: {
       create,
@@ -319,8 +324,17 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
       failInterruptedStreaming,
     },
     runs,
-    toolExecutions: createInMemoryToolExecutionRepository(deps, {
-      runExists: (runId) => runs.get(runId) !== null,
-    }),
+    toolExecutions,
+    approvals: createInMemoryApprovalRepository(
+      deps,
+      {
+        runExists: (runId) => runs.get(runId) !== null,
+        runIsActive: (runId) => {
+          const run = runs.get(runId);
+          return run !== null && !isTerminalRunStatus(run.status);
+        },
+      },
+      toolExecutions,
+    ),
   };
 }

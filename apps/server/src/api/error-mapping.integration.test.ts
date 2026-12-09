@@ -41,6 +41,9 @@ const REPOSITORY_EXPECTATIONS: Record<RepositoryErrorCode, readonly [number, Api
   tool_execution_not_found: [500, "internal_error"],
   invalid_tool_execution: [500, "internal_error"],
   duplicate_tool_execution: [500, "internal_error"],
+  approval_not_found: [404, "not_found"],
+  invalid_approval: [500, "internal_error"],
+  duplicate_approval: [500, "internal_error"],
   corrupt_row: [500, "internal_error"],
 };
 

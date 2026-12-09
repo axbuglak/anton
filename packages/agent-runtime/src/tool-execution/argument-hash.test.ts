@@ -1,4 +1,4 @@
-import { canonicalJson } from "@anton/domain";
+import { TOOL_CALL_HASH_VECTORS, canonicalJson } from "@anton/domain";
 import type { JsonValue } from "@anton/domain";
 import { describe, expect, it } from "vitest";
 import { hashArguments } from "./argument-hash.js";
@@ -30,5 +30,11 @@ describe("hashArguments", () => {
     expect(hashArguments("t", "{}")).toBe(
       "5aa6ced87639c3d76593f5f1700f249181dd2b1424250ec8d2a0b0cb29d0ad5e",
     );
+  });
+});
+
+describe("golden vectors shared with the policy package", () => {
+  it.each(TOOL_CALL_HASH_VECTORS)("$name", ({ toolId, input, hash }) => {
+    expect(hashOf(toolId, input)).toBe(hash);
   });
 });

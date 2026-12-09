@@ -398,3 +398,11 @@ P5-01 ([ADR-0037](adr/0037-policy-engine.md)): the engine, the folder rules and 
 | Stored decision    | Look at the `tool_executions` row of that call (read-only).                                                                 | `policy_decision` is `require_approval`, `policy_reason` is `medium_risk_needs_approval`, no argument text anywhere.                |      |
 | Bad policy file    | Set `ANTON_POLICY_FILE` to a file with a typo in a key, then start.                                                         | The server does not start and prints the key path, not the value.                                                                   |      |
 | Policy file works  | Write `{"version":1,"mediumRisk":"deny"}`, restart, ask for a note.                                                         | The model is told the action was denied. Nothing written.                                                                           |      |
+
+## P5-02 approval records
+
+P5-02 ([ADR-0038](adr/0038-approval-records-and-hashing.md)): approval records, hashing and the service were verified with unit, contract, migration, two-connection concurrency and temp SQLite tests only. Nothing calls the service yet, so there is nothing to try end to end until P5-03. One item needs you now:
+
+| Check                         | How                                                                                                                    | Expected                                                                                                          | Done |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---- |
+| Upgrade a copy of your own DB | Copy your real `storage` database to a temp folder, point `ANTON_DATABASE_PATH` at the copy and start the server once. | Migration 0008 applies (a backup is written first), the server starts, and old conversations and runs still load. |      |

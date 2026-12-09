@@ -29,6 +29,14 @@ The approval API and UI (P5-04).
 - A restart during `awaiting_approval` loses nothing.
 - Resume never repeats an executed side effect.
 
+## Inherited from P5-02 ([ADR-0038](../../adr/0038-approval-records-and-hashing.md))
+- The approval layer exists with no caller. Construct `createApprovalService` in `apps/server` with the SAME `clock` and `IdGenerator` as the repositories, and declare summaries for `obsidian.create` (folder as `short_text`, body as `length`) and `memory.remember` (category and topic as `enum`, content as `length`).
+- Call `request` at step 6 of the pipeline and `consumeForExecution` in place of `begin` for an approved call. Hash only through `hashToolCall` (policy), never `hashArguments`, for anything an approval binds to. Never wrap `consumeAndBeginExecution` in a transaction, and do not retry blindly after `duplicate_tool_execution`.
+- **Tighten the run-state rule**: P5-02 only refuses a terminal run. In the same change that adds the pause, require the run to be `awaiting_approval` to `decide`, and `tool_policy_check` or `awaiting_approval` to consume, with tests.
+- Treat `stale` from `decide` as "nothing changed", never as decidable. Map `not_found` and `record_unreadable` to a user-facing failure, not to success.
+- **Existence oracle**: when `memory.remember` becomes runnable, return one fixed result text for `saved` and `already_exists`, the same refusal text for `rejected_before` as for any refusal that does not depend on stored state, and keep the distinct outcomes only in the approval summary shown to the user.
+- Never widen the blanket grant: `files.write` and `memory.write` stay out of it.
+
 ## Verification
 Fake-provider integration test with a restart in the middle.
 

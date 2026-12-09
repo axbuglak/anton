@@ -196,3 +196,44 @@ export type {
   NewMemory,
 } from "./memory-repository.js";
 export { createInMemoryMemoryRepository } from "./testing/in-memory-memory-repository.js";
+export type { Approval, ApprovalActor, ApprovalDecision, ApprovalStatus } from "./approval.js";
+export {
+  APPROVAL_ACTORS,
+  APPROVAL_DECISIONS,
+  APPROVAL_DECISION_STATUS,
+  APPROVAL_STATUSES,
+  APPROVAL_TRANSITIONS,
+  DEFAULT_APPROVAL_TTL_MS,
+  IllegalApprovalTransitionError,
+  MAX_APPROVAL_SUMMARY_CHARS,
+  MAX_APPROVAL_TTL_MS,
+  OPEN_APPROVAL_STATUSES,
+  assertApprovalTransition,
+  isAllowedApprovalTransition,
+  isApprovalActor,
+  isApprovalDecision,
+  isApprovalStatus,
+  isOpenApprovalStatus,
+} from "./approval.js";
+export type {
+  ApprovalChangeResult,
+  ApprovalConsumeRefusal,
+  ApprovalConsumeResult,
+  ApprovalRepository,
+  ConsumeApprovalInput,
+  NewApproval,
+} from "./approval-repository.js";
+export {
+  assertApprovalId,
+  assertValidConsumeInput,
+  assertValidDecision,
+  assertValidLookup,
+  assertValidRunId,
+  assertValidNewApproval,
+  isApprovalId,
+  isSafeApprovalText,
+} from "./approval-validation.js";
+export { MAX_CANONICAL_JSON_CHARS } from "./canonical-json.js";
+export { createInMemoryApprovalRepository } from "./testing/in-memory-approval-repository.js";
+export { TOOL_CALL_HASH_VECTORS } from "./testing/tool-call-hash-vectors.js";
+export type { ToolCallHashVector } from "./testing/tool-call-hash-vectors.js";

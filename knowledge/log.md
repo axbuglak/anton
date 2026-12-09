@@ -1,4 +1,6 @@
 ## 2026-12-09
+* **Update** [2026-12-09T13:21:10Z]: Updated concept `decisions/approval-records-and-hashing.md`. — P5-02 review fixes
+* **Creation** [2026-12-09T13:03:03Z]: Documented concept `decisions/approval-records-and-hashing.md` (Approval records and argument hashing (P5-02)). — P5-02 approval records, ADR-0038
 * **Creation** [2026-12-09T14:00:00Z]: Documented concept `decisions/policy-engine.md` (Policy engine and approval hard stop (P5-01)). — P5-01 done: pure policy engine, reason codes on tool_executions, require_approval as a hard stop until P5-03
 * **Update** [2026-12-09T14:00:00Z]: Updated concept `architecture/tool-execution-pipeline.md`. — The stub policy gate is replaced by the injected policy engine
 

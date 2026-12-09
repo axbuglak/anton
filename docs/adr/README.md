@@ -43,3 +43,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0035](0035-retrieval-into-context.md)                               | Retrieval into the agent context                        | Accepted | 2026-12-09 |
 | [0036](0036-memory-browser-ui.md)                                    | Memory and knowledge browser UI                         | Accepted | 2026-12-09 |
 | [0037](0037-policy-engine.md)                                        | Policy engine, reason codes and the approval hard stop  | Accepted | 2026-12-09 |
+| [0038](0038-approval-records-and-hashing.md)                         | Approval records, canonical hashing and single use      | Accepted | 2026-12-09 |

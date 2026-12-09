@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CanonicalJsonError, canonicalJson } from "./canonical-json.js";
+import { CanonicalJsonError, MAX_CANONICAL_JSON_CHARS, canonicalJson } from "./canonical-json.js";
 import type { JsonValue } from "./json.js";
 import { MAX_JSON_DEPTH } from "./stored-message.js";
 
@@ -100,5 +100,92 @@ describe("canonicalJson", () => {
     const error = new CanonicalJsonError("not_json");
     expect(error.message).toBe("The value is not JSON data.");
     expect(error.name).toBe("CanonicalJsonError");
+  });
+});
+
+describe("canonicalJson hardening (ADR-0038)", () => {
+  it("refuses a symbol key, a non-enumerable key, an accessor and extra array keys", () => {
+    const withSymbol = { a: 1, [Symbol("s")]: 2 };
+    const hidden = { a: 1 };
+    Object.defineProperty(hidden, "b", { value: 2, enumerable: false });
+    const accessor = {
+      get a() {
+        return 1;
+      },
+    };
+    const array = [1, 2];
+    (array as unknown as Record<string, number>)["x"] = 3;
+
+    for (const value of [withSymbol, hidden, accessor, array]) {
+      expect(reasonOf(() => canonicalJson(value as JsonValue))).toBe("not_json");
+    }
+  });
+
+  it("refuses text above the size cap, and accepts text at it", () => {
+    expect(reasonOf(() => canonicalJson("x".repeat(MAX_CANONICAL_JSON_CHARS) as JsonValue))).toBe(
+      "too_large",
+    );
+    expect(
+      reasonOf(() => canonicalJson("x".repeat(MAX_CANONICAL_JSON_CHARS - 2) as JsonValue)),
+    ).toBeUndefined();
+  });
+
+  it("does not normalise Unicode: NFC and NFD spellings differ", () => {
+    expect(canonicalJson("é")).not.toBe(canonicalJson("é"));
+  });
+
+  it('writes 1 and 1.0 alike (one JS number) and keeps the string "1" apart', () => {
+    expect(canonicalJson(1.0)).toBe(canonicalJson(1));
+    expect(canonicalJson("1")).not.toBe(canonicalJson(1));
+  });
+});
+
+describe("canonicalJson review hardening", () => {
+  it("refuses an array accessor, so a getter cannot answer differently each time", () => {
+    let calls = 0;
+    const items = [0];
+    Object.defineProperty(items, 0, {
+      get() {
+        calls += 1;
+        return calls;
+      },
+      enumerable: true,
+    });
+    expect(reasonOf(() => canonicalJson(items as JsonValue))).toBe("not_json");
+    expect(calls).toBe(0);
+  });
+
+  it("refuses holes, also in the middle, and a symbol on an array", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const holes = [1, , 3];
+    const symbol = [1];
+    (symbol as unknown as Record<symbol, number>)[Symbol("s")] = 1;
+    expect(reasonOf(() => canonicalJson(holes as JsonValue))).toBe("not_json");
+    expect(reasonOf(() => canonicalJson(symbol as JsonValue))).toBe("not_json");
+  });
+
+  it("stops early on shared sub-objects instead of expanding them", () => {
+    let value: JsonValue = { x: 1 };
+    for (let level = 0; level < 28; level += 1) value = { l: value, r: value };
+    const started = Date.now();
+    expect(reasonOf(() => canonicalJson(value))).toBe("too_large");
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("stops early on a wide array of long strings", () => {
+    const wide = Array.from({ length: 50 }, () => "x".repeat(MAX_CANONICAL_JSON_CHARS / 10));
+    expect(reasonOf(() => canonicalJson(wide))).toBe("too_large");
+  });
+
+  it("compares NFC and NFD spelled with escapes", () => {
+    expect(canonicalJson("\u00e9")).not.toBe(canonicalJson("e\u0301"));
+  });
+
+  it("accepts text of exactly the cap and refuses one more", () => {
+    // A string value costs its length plus two quotes.
+    expect(reasonOf(() => canonicalJson("x".repeat(MAX_CANONICAL_JSON_CHARS - 2)))).toBeUndefined();
+    expect(reasonOf(() => canonicalJson("x".repeat(MAX_CANONICAL_JSON_CHARS - 1)))).toBe(
+      "too_large",
+    );
   });
 });

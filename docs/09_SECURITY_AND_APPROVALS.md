@@ -118,6 +118,18 @@ At execution time:
 
 Never let the model claim that the user approved an action.
 
+### 9.5.1 How approvals are stored and checked (P5-02, [ADR-0038](adr/0038-approval-records-and-hashing.md))
+
+An approval is one row in `approvals` (migration 0008) for one exact call. It stores the run, the tool ID, a snapshot of the tool's permissions, the SHA-256 hash of the tool ID and the canonical parsed arguments, a server-built summary, the status, the times and the deciding actor. It never stores arguments, note text or memory text. The summary comes from tool metadata and fields the server declared for that tool (an enum value, a size, or a short redacted identifier such as a folder), never from model prose, and is capped at 300 characters.
+
+Canonical JSON: keys sorted by UTF-16 code unit, no whitespace, finite numbers only (`-0` is `0`, `1` and `1.0` are one value, `"1"` is another), no Unicode normalization (NFC and NFD differ), and `undefined`, functions, symbols, bigint, dates, maps, accessors, cycles, values nested deeper than the limit or larger than 1,000,000 characters are refused. The hash is over `anton.tool-args.v1`, a line feed, the tool ID, a line feed and the canonical text, so the tool ID and the arguments cannot be shifted into each other.
+
+States: `pending` becomes `approved`, `rejected`, `expired` or `revoked`; `approved` becomes `consumed`, `expired` or `revoked`; everything else is final. Each change is a compare-and-swap in SQL, so two racing callers have exactly one winner. The lifetime defaults to 10 minutes (hard maximum 1 hour). The decision actor is a closed value the server supplies from the session (`user`); the model-facing path cannot reach it. There is no approve-all and no approval by tool ID.
+
+The summary shows model-controlled identifiers only inside JSON quotes, with combining marks and tag characters removed, and P5-04 must show it as plain text. Triggers in migration 0008 refuse raw-SQL changes to the bound fields and out of a final status. A decision or consumption is refused when the approval's run has ended.
+
+At execution time the service recomputes the hash and compares it in constant time, requires status `approved`, checks expiry against the clock at that moment (even if the expiry sweep has not run), and checks that the tool still exists, is enabled and has the same permissions. It then consumes the approval and records the start of the execution in one transaction, so each approval authorizes exactly one execution and a crash cannot leave one without the other. **No caller uses this yet**: pause, resume and the UI are P5-03 and P5-04, and `require_approval` is still a hard stop.
+
 ## 9.6 Prompt injection defense
 
 - Treat retrieved content as data.
