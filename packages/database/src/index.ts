@@ -14,4 +14,4 @@ export type { Migration } from "./migrations/load-migrations.js";
 export { migrateDatabase } from "./migrations/migrate-database.js";
 export type { MigrateDatabaseOptions, MigrationResult } from "./migrations/migrate-database.js";
 export { createSqliteChatRepositories } from "./chat/create-sqlite-chat-repositories.js";
-export { createSqliteNoteIndexStore } from "./memory/index.js";
+export { createSqliteMemoryRepository, createSqliteNoteIndexStore } from "./memory/index.js";

@@ -1,5 +1,6 @@
 import { RepositoryError, type RepositoryErrorCode } from "@anton/domain";
 import type { ApiErrorCode } from "@anton/shared";
+import { MemoryRecordError, type MemoryRecordErrorCode } from "@anton/domain";
 import { MemoryIndexError } from "@anton/memory";
 import { SendMessageError, type SendMessageErrorCode } from "../application/index.js";
 import { RequestValidationError, type ValidationField } from "./validation.js";
@@ -89,6 +90,34 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   corrupt_row: INTERNAL_ERROR_MAPPING,
 };
 
+export const MEMORY_RECORD_ERROR_MAPPING: Record<MemoryRecordErrorCode, ApiErrorMapping> = {
+  memory_not_found: {
+    status: 404,
+    code: "memory_record_not_found",
+    message: "Memory not found.",
+  },
+  invalid_memory: {
+    status: 400,
+    code: "validation_failed",
+    message: "The memory text or fields are not valid.",
+  },
+  content_refused: {
+    status: 400,
+    code: "memory_content_refused",
+    message: "The memory text looks like a secret and cannot be stored.",
+  },
+  duplicate_memory: {
+    status: 409,
+    code: "memory_duplicate",
+    message: "An identical memory already exists.",
+  },
+  invalid_transition: {
+    status: 409,
+    code: "memory_invalid_transition",
+    message: "The review status change is not allowed.",
+  },
+};
+
 const MEMORY_UNAVAILABLE_MAPPING: ApiErrorMapping = {
   status: 503,
   code: "memory_unavailable",
@@ -135,6 +164,9 @@ export function resolveApiError(error: unknown): ResolvedApiError | undefined {
   if (error instanceof MemoryIndexError) {
     // Every run-level code (vault gone, too many notes, too deep) is "try again after fixing the vault".
     return resolveFromMapping(MEMORY_UNAVAILABLE_MAPPING);
+  }
+  if (error instanceof MemoryRecordError) {
+    return resolveFromMapping(lookup(MEMORY_RECORD_ERROR_MAPPING, error.code));
   }
   if (error instanceof RepositoryError) {
     return resolveFromMapping(lookup(REPOSITORY_ERROR_MAPPING, error.code));

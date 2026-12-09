@@ -5,7 +5,8 @@ import {
   TOO_LARGE_MARKER,
   TOOL_DISCOVERY_LIMITS,
 } from "@anton/agent-runtime";
-import { MAX_RUN_LABEL_LENGTH } from "@anton/domain";
+import { DEFAULT_DENIED_MEMORY_TOPICS, MAX_RUN_LABEL_LENGTH, MEMORY_TOPICS } from "@anton/domain";
+import type { MemoryTopic } from "@anton/domain";
 import { VaultError, parseExcludedFolder, parseWritableFolder } from "@anton/integration-obsidian";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -22,6 +23,7 @@ import {
   type AppConfig,
   type ContextConfig,
   type GatewayConfig,
+  type MemoryConfig,
   type ObsidianConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
@@ -208,6 +210,26 @@ const writableFolders = z
     },
   );
 
+// A comma-separated list of topic names. The messages are fixed: a rejected value is never echoed.
+const deniedMemoryTopics = z
+  .string()
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((entry) => entry.trim().toLowerCase())
+        .filter((entry) => entry !== ""),
+    ),
+  ])
+  .refine((entries) => entries.every((entry) => isMemoryTopic(entry)), {
+    error: `must be comma-separated names from: ${MEMORY_TOPICS.join(", ")}`,
+  })
+  .transform((entries) => entries as MemoryTopic[]);
+
+function isMemoryTopic(value: string): value is MemoryTopic {
+  return (MEMORY_TOPICS as readonly string[]).includes(value);
+}
+
 const gatewayBaseUrl = z.string().superRefine((value, context) => {
   // The same rules the adapter enforces itself. The problem text is fixed, never the value.
   const problem = findBaseUrlProblem(value);
@@ -290,6 +312,10 @@ const envObjectSchema = z.object({
   // Both are needed for note creation, and both are off by default (ADR-0033).
   OBSIDIAN_WRITE_ENABLED: switchValue.default(false),
   OBSIDIAN_WRITABLE_FOLDERS: writableFolders.optional(),
+  // Opt-in for the memory.remember tool (ADR-0034). Off by default, and it cannot run before P5-01.
+  MEMORY_REMEMBER_ENABLED: switchValue.default(false),
+  // Unset means the default list. `general` and `location` may be listed too.
+  MEMORY_DENIED_CATEGORIES: deniedMemoryTopics.optional(),
 });
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
@@ -358,6 +384,15 @@ function buildObsidianConfig(values: EnvValues): ObsidianConfig {
   };
 }
 
+function buildMemoryConfig(values: EnvValues): MemoryConfig {
+  return {
+    rememberEnabled: values.MEMORY_REMEMBER_ENABLED,
+    deniedTopics: Object.freeze(
+      values.MEMORY_DENIED_CATEGORIES ?? [...DEFAULT_DENIED_MEMORY_TOPICS],
+    ),
+  };
+}
+
 function resolveAllowedOrigins(values: EnvValues): readonly string[] {
   if (values.ANTON_ALLOWED_ORIGINS !== undefined) {
     return Object.freeze(values.ANTON_ALLOWED_ORIGINS);
@@ -407,5 +442,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     agent: Object.freeze(buildAgentConfig(values)),
     context: Object.freeze(buildContextConfig(values)),
     obsidian: Object.freeze(buildObsidianConfig(values)),
+    memory: Object.freeze(buildMemoryConfig(values)),
   });
 }

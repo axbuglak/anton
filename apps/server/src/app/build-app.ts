@@ -2,7 +2,9 @@ import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } 
 import type { ChatApiDeps } from "../api/chat-api-deps.js";
 import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
+import { registerMemoryRecordRoutes } from "../api/memory-record-routes.js";
 import { registerMemoryRoutes } from "../api/memory-routes.js";
+import type { MemoryRecordService } from "@anton/memory";
 import type { MemoryService } from "../memory/index.js";
 import { registerMessageRoutes } from "../api/message-routes.js";
 import { registerRunRoutes } from "../api/run-routes.js";
@@ -60,6 +62,8 @@ export interface AppDependencies {
    * then answer `memory_disabled`; tests that do not pass the key have no memory routes at all.
    */
   readonly memory?: { readonly service: MemoryService | undefined };
+  /** The memory record routes (P4-07). Absent in tests that do not need them. */
+  readonly memoryRecords?: MemoryRecordService;
   /** Only tests pass this, to shorten the defaults. */
   readonly timeouts?: ServerTimeouts;
 }
@@ -104,6 +108,10 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
 
   if (dependencies.memory !== undefined) {
     registerMemoryRoutes(app, dependencies.memory.service);
+  }
+
+  if (dependencies.memoryRecords !== undefined) {
+    registerMemoryRecordRoutes(app, dependencies.memoryRecords);
   }
 
   if (dependencies.chatApi !== undefined) {

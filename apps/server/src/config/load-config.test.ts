@@ -613,6 +613,37 @@ describe("loadConfig context settings", () => {
     });
   });
 
+  describe("Memory records", () => {
+    it("keeps memory.remember off and the sensitive defaults on", () => {
+      const config = loadConfig({}).memory;
+      expect(config.rememberEnabled).toBe(false);
+      expect(config.deniedTopics).toEqual([
+        "health",
+        "finance",
+        "credentials",
+        "government_id",
+        "legal",
+        "other_sensitive",
+      ]);
+      expect(Object.isFrozen(config.deniedTopics)).toBe(true);
+    });
+
+    it("parses the switch and the topic list, and refuses unknown names without echoing them", () => {
+      const config = loadConfig({
+        MEMORY_REMEMBER_ENABLED: "true",
+        MEMORY_DENIED_CATEGORIES: " Health, finance ,health",
+      }).memory;
+      expect(config.rememberEnabled).toBe(true);
+      expect(config.deniedTopics).toEqual(["health", "finance"]);
+      const error = captureConfigError({ MEMORY_DENIED_CATEGORIES: "health,secretword" });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["MEMORY_DENIED_CATEGORIES"]);
+      expect(error.message).not.toContain("secretword");
+      expect(captureConfigError({ MEMORY_REMEMBER_ENABLED: "maybe" }).message).not.toContain(
+        "maybe",
+      );
+    });
+  });
+
   describe("Obsidian vault", () => {
     it("is disabled when no vault path is set", () => {
       const config = loadConfig({});

@@ -59,6 +59,7 @@ Interim note until the authoring guide (P3-07). Details and reasons are in [ADR-
 
 Start with a small set:
 - `memory.search`
+- `memory.remember`
 - `memory.read`
 - `obsidian.search`
 - `obsidian.read`
@@ -77,6 +78,8 @@ Details and reasons are in [ADR-0026](adr/0026-first-native-tools.md). The serve
 [ADR-0033](adr/0033-controlled-note-creation.md). `obsidian.create` (folder, title, body, optional tags) is risk `medium`, permission `files.write`. It is registered only with a vault AND `OBSIDIAN_WRITE_ENABLED=true` AND a non-empty `OBSIDIAN_WRITABLE_FOLDERS` (each at or below `Anton/`). `files.write` is never in the server's blanket grant, and the default policy gate denies medium risk, so the tool cannot execute in production until P5-01 (approval) exists: recorded TODO in the P5-01 PRD. Tests prove the write path with a test-only gate. The result is the vault-relative path, `suffixAdded` and `indexed`, or a fixed error code.
 
 #### Vault tools (P4-05)
+
+[ADR-0034](adr/0034-memory-records-and-provenance.md). `memory.search` (query, limit: id, content, category, origin, score) is risk `low`, permission `memory.read`, searches CONFIRMED memories only and carries `trust: "stored memory"`; it is registered whenever the server runs (memories need no vault). `memory.remember` (content, category, topic) is risk `medium`, permission `memory.write`, registered only with `MEMORY_REMEMBER_ENABLED=true`. Its schema has no origin, status or confidence: the application decides them (a memory is confirmed only when the current user message is short, starts with an explicit remember cue such as "Remember that" and the memory equals what follows it, else it waits for review). Denied topics (`MEMORY_DENIED_CATEGORIES`, default health, finance, credentials, government_id, legal, other_sensitive; `credentials` always) and secret-looking text are refused with fixed codes and nothing is stored. `memory.write` is never in the blanket grant and the default policy denies medium risk, so `memory.remember` cannot execute in production until P5-01 (recorded TODO there); tests use a test-only allow gate.
 
 [ADR-0032](adr/0032-obsidian-search-and-read-tools.md). `obsidian.search` (query, limit: path, title, heading path, snippet, score) and `obsidian.read` (path, optional heading or line range: frontmatter separated, body text capped at 8000 characters (counted as sent to the model) with a `next` range, including a character offset for very long lines, to continue with) are risk `low`, permission `memory.read`, and carry `trust: "user-authored note"`. They are registered by `registerObsidianTools` in `apps/server/src/tools/obsidian-tools.ts` only when a vault is configured and opened. Without a vault they do not exist. A refused read is a normal result with a fixed code, never the path; an excluded folder and a missing note give the identical `not_found` result. No `memory.search` or `memory.read` aliases exist: two names for one implementation double the schema tokens and blur selection.
 

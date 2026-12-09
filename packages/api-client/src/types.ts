@@ -1,9 +1,13 @@
 import type {
   AntonEvent,
   CancelRunResponse,
+  DeleteMemoryRecordResponse,
   ConversationDto,
   CreateConversationRequest,
   HealthResponse,
+  MemoryRecordDto,
+  MemoryRecordEditRequest,
+  MemoryRecordPage,
   MemoryReindexResponse,
   MemorySearchResponse,
   MemoryStatusResponse,
@@ -43,6 +47,11 @@ export interface ListOptions extends CallOptions {
 
 export interface MemorySearchOptions extends CallOptions {
   readonly limit?: number;
+}
+
+export interface MemoryRecordListOptions extends ListOptions {
+  readonly status?: "pending_review" | "confirmed" | "rejected";
+  readonly category?: "semantic" | "episodic";
 }
 
 export interface ReconnectInfo {
@@ -88,5 +97,16 @@ export interface ApiClient {
   reindexMemory(options?: CallOptions): Promise<MemoryReindexResponse>;
   /** Counts, times and fixed codes only. */
   getMemoryStatus(options?: CallOptions): Promise<MemoryStatusResponse>;
+  /** Rejected memories are hidden unless `status: "rejected"` is asked for. Content is untrusted text: show it as plain text. */
+  listMemoryRecords(options?: MemoryRecordListOptions): Promise<MemoryRecordPage>;
+  getMemoryRecord(id: string, options?: CallOptions): Promise<MemoryRecordDto>;
+  editMemoryRecord(
+    id: string,
+    patch: MemoryRecordEditRequest,
+    options?: CallOptions,
+  ): Promise<MemoryRecordDto>;
+  confirmMemoryRecord(id: string, options?: CallOptions): Promise<MemoryRecordDto>;
+  rejectMemoryRecord(id: string, options?: CallOptions): Promise<MemoryRecordDto>;
+  deleteMemoryRecord(id: string, options?: CallOptions): Promise<DeleteMemoryRecordResponse>;
   streamRunEvents(runId: string, options?: StreamOptions): AsyncGenerator<AntonEvent, void, void>;
 }

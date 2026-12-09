@@ -304,6 +304,10 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
     },
     messages: {
       append,
+      get: (conversationId, messageId) => {
+        const stored = messages.get(messageId);
+        return stored?.conversationId === conversationId ? cloneJson(stored) : null;
+      },
       list: listMessages,
       listRecent,
       transitionStatus,

@@ -43,6 +43,16 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
   model_unavailable: { message: "The model service is not available right now.", retryable: true },
   memory_disabled: { message: "Notes search is not set up.", retryable: false },
   memory_unavailable: { message: "Notes search is not available right now.", retryable: true },
+  memory_record_not_found: { message: "That memory no longer exists.", retryable: false },
+  memory_invalid_transition: {
+    message: "That memory cannot be changed that way. Reload the list.",
+    retryable: false,
+  },
+  memory_duplicate: { message: "An identical memory already exists.", retryable: false },
+  memory_content_refused: {
+    message: "That text looks like a password or key and cannot be stored.",
+    retryable: false,
+  },
   invalid_cursor: { message: "The history could not be loaded.", retryable: false },
   invalid_page_limit: { message: "The history could not be loaded.", retryable: false },
   invalid_title: { message: "That title is not valid.", retryable: false },

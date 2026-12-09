@@ -5,7 +5,10 @@ import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { migrateDatabase, openDatabase } from "@anton/database";
+import { createHash } from "node:crypto";
+import { createSqliteMemoryRepository, migrateDatabase, openDatabase } from "@anton/database";
+import { createMemoryRecordService } from "@anton/memory";
+import type { MemoryRecordService } from "@anton/memory";
 import type { SqliteDatabase } from "@anton/database";
 import type { AntonEvent, ChatRepositories, Clock, EventBus } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
@@ -23,6 +26,7 @@ import { createAccessPolicy } from "../app/access-policy.js";
 import type { AccessPolicy } from "../app/access-policy.js";
 import { buildApp } from "../app/build-app.js";
 import type { ServerTimeouts } from "../app/build-app.js";
+import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createChatServices } from "../application/create-chat-services.js";
 import type { ChatServices } from "../application/create-chat-services.js";
 import { createLogger, createPinoLogger } from "../logging/create-logger.js";
@@ -210,6 +214,10 @@ export class ApiHarness {
     return this.running().services.repositories;
   }
 
+  get memoryRecords(): MemoryRecordService {
+    return this.running().memoryRecords;
+  }
+
   get registry(): SseConnectionRegistry {
     return this.running().registry;
   }
@@ -371,6 +379,14 @@ export class ApiHarness {
         ...(this.options.clock === undefined ? {} : { clock: this.options.clock }),
         logger: createLogger(LOG_OPTIONS, sink),
       });
+      const memoryRecords = createMemoryRecordService({
+        repository: createSqliteMemoryRepository(database, {
+          clock: this.options.clock ?? { now: () => new Date() },
+          ids: createIdGenerator(),
+          hashContent: (text) => createHash("sha256").update(text).digest("hex"),
+        }),
+        looksLikeSecret: (text) => testRedactor(text) !== text,
+      });
       const registry = createSseConnectionRegistry({
         maxConnections: this.options.maxSseConnections ?? MAX_SSE_CONNECTIONS,
       });
@@ -385,6 +401,7 @@ export class ApiHarness {
         now: () => Date.now(),
         access,
         ...(this.options.timeouts === undefined ? {} : { timeouts: this.options.timeouts }),
+        memoryRecords,
         chatApi: {
           chat: services.chat,
           repositories: services.repositories,
@@ -397,7 +414,7 @@ export class ApiHarness {
       await app.listen({ host: LOOPBACK_HOST, port: 0 });
       const { port } = app.server.address() as AddressInfo;
       allowPort({ allowedHosts, allowedOrigins }, port);
-      this.current = { app, services, database, registry, port };
+      this.current = { app, services, database, registry, port, memoryRecords };
     } catch (error) {
       await services?.shutdown();
       if (database.isOpen) {
@@ -443,6 +460,7 @@ interface RunningServer {
   readonly database: SqliteDatabase;
   readonly registry: SseConnectionRegistry;
   readonly port: number;
+  readonly memoryRecords: MemoryRecordService;
 }
 
 function allowPort(

@@ -1,4 +1,4 @@
-import { conversationIdSchema, runIdSchema } from "@anton/shared";
+import { conversationIdSchema, memoryIdSchema, runIdSchema } from "@anton/shared";
 import { InvalidArgumentError } from "./http/invalid-argument-error.js";
 
 const API_PREFIX = "/api/v1";
@@ -70,4 +70,28 @@ export function runCancelPath(runId: string): string {
 
 export function runEventsPath(runId: string): string {
   return `${API_PREFIX}/runs/${pathSegment(runIdSchema, "runId", runId)}/events`;
+}
+
+export interface MemoryRecordListParams extends ListQueryParams {
+  readonly status?: string | undefined;
+  readonly category?: string | undefined;
+}
+
+export function memoryRecordsPath(query: MemoryRecordListParams = {}): string {
+  const params = new URLSearchParams();
+  if (query.status !== undefined) params.set("status", query.status);
+  if (query.category !== undefined) params.set("category", query.category);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.cursor !== undefined) params.set("cursor", query.cursor);
+  const serialized = params.toString();
+  const base = `${API_PREFIX}/memories`;
+  return serialized === "" ? base : `${base}?${serialized}`;
+}
+
+export function memoryRecordPath(id: string): string {
+  return `${API_PREFIX}/memories/${pathSegment(memoryIdSchema, "id", id)}`;
+}
+
+export function memoryRecordActionPath(id: string, action: "confirm" | "reject"): string {
+  return `${memoryRecordPath(id)}/${action}`;
 }

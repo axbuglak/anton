@@ -97,6 +97,7 @@ export interface ChatHarnessOptions {
 }
 
 export interface ToolStackParts {
+  readonly db: SqliteDatabase;
   readonly repositories: ChatRepositories;
   readonly clock: ManualClock;
   readonly ids: IdGenerator;
@@ -160,7 +161,7 @@ export function createChatHarness(options: ChatHarnessOptions = {}): ChatHarness
   const logs: string[] = [];
 
   const logger = createCapturingLogger(logs);
-  const toolStack = options.toolStack?.({ repositories: storage, clock, ids, logger });
+  const toolStack = options.toolStack?.({ db, repositories: storage, clock, ids, logger });
   const toolCatalog = toolStack?.catalog ?? options.toolCatalog;
   const toolExecutor = toolStack?.executor ?? options.toolExecutor;
 

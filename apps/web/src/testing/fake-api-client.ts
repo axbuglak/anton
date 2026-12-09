@@ -28,6 +28,12 @@ export function createFakeApiClient(
     searchMemory: unexpected("searchMemory"),
     reindexMemory: unexpected("reindexMemory"),
     getMemoryStatus: unexpected("getMemoryStatus"),
+    listMemoryRecords: unexpected("listMemoryRecords"),
+    getMemoryRecord: unexpected("getMemoryRecord"),
+    editMemoryRecord: unexpected("editMemoryRecord"),
+    confirmMemoryRecord: unexpected("confirmMemoryRecord"),
+    rejectMemoryRecord: unexpected("rejectMemoryRecord"),
+    deleteMemoryRecord: unexpected("deleteMemoryRecord"),
     streamRunEvents: unexpected("streamRunEvents"),
     ...overrides,
   };

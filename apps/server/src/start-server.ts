@@ -1,7 +1,11 @@
 // Composition root: the only place that wires concrete implementations together.
 import { basename } from "node:path";
+import { createHash } from "node:crypto";
 import { createRedactor } from "@anton/agent-runtime";
 import type { AgentLimits, Redactor } from "@anton/agent-runtime";
+import { createSqliteChatRepositories, createSqliteMemoryRepository } from "@anton/database";
+import type { Permission } from "@anton/domain";
+import { createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
@@ -14,6 +18,9 @@ import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createMemoryService } from "./memory/index.js";
 import type { MemoryService } from "./memory/index.js";
+import { createIdGenerator } from "./ids/create-id-generator.js";
+import { createSecretGuard } from "./memory/secret-guard.js";
+import { registerMemoryTools } from "./tools/memory-tools.js";
 import { registerVaultToolsAndGrants } from "./tools/obsidian-tools.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
@@ -124,7 +131,25 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     });
     // Read-only and low risk. Until per-run grants (P5) the server grants exactly this, and only
     // when the vault tools exist.
-    const grantedPermissions = registerVaultToolsAndGrants(options.toolRegistry, memoryService);
+    const vaultGrants = registerVaultToolsAndGrants(options.toolRegistry, memoryService);
+    // Memory records live in SQLite, so they need no vault (ADR-0034).
+    const clock = createSystemClock();
+    const ids = createIdGenerator();
+    const memoryRecords = createMemoryRecordService({
+      repository: createSqliteMemoryRepository(database, {
+        clock,
+        ids,
+        hashContent: (text) => createHash("sha256").update(text).digest("hex"),
+      }),
+      looksLikeSecret: createSecretGuard(createConfiguredRedactor(config)),
+      deniedTopics: new Set(config.memory.deniedTopics),
+    });
+    const memoryGrants = registerMemoryTools(options.toolRegistry, {
+      memory: memoryRecords,
+      repositories: createSqliteChatRepositories(database, { clock, ids }),
+      rememberEnabled: config.memory.rememberEnabled,
+    });
+    const grantedPermissions: ReadonlySet<Permission> = lockedUnion(vaultGrants, memoryGrants);
     // Reconciles interrupted runs here, before the server listens.
     services = createChatServices({
       database,
@@ -155,6 +180,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         extraOrigins: config.allowedOrigins,
       }),
       memory: { service: memoryService },
+      memoryRecords,
       chatApi: {
         chat: services.chat,
         repositories: services.repositories,
@@ -189,6 +215,20 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     ]).catch(() => undefined);
     throw error;
   }
+}
+
+/** A copy that cannot be changed afterwards (a frozen Set still accepts `add`, so its mutators throw). */
+function lockedUnion(...sets: readonly ReadonlySet<Permission>[]): ReadonlySet<Permission> {
+  const copy = new Set(sets.flatMap((set) => [...set]));
+  const refuse = (): never => {
+    throw new TypeError("The granted permissions cannot be changed.");
+  };
+  Object.defineProperties(copy, {
+    add: { value: refuse },
+    delete: { value: refuse },
+    clear: { value: refuse },
+  });
+  return Object.freeze(copy);
 }
 
 /** Runs every step even when one throws or rejects, then rethrows the first failure. */

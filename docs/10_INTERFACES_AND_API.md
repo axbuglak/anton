@@ -53,6 +53,12 @@ POST   /api/v1/approvals/:id/reject          planned (P5-xx)
 GET    /api/v1/memory/search                 implemented (P4-03)
 POST   /api/v1/memory/reindex                implemented (P4-03)
 GET    /api/v1/memory/status                 implemented (P4-04)
+GET    /api/v1/memories                      implemented (P4-07)
+GET    /api/v1/memories/:id                  implemented (P4-07)
+PATCH  /api/v1/memories/:id                  implemented (P4-07)
+DELETE /api/v1/memories/:id                  implemented (P4-07)
+POST   /api/v1/memories/:id/confirm          implemented (P4-07)
+POST   /api/v1/memories/:id/reject           implemented (P4-07)
 GET    /api/v1/integrations                  planned (P6-xx, P7-xx)
 POST   /api/v1/integrations/:id/enable       planned (P6-xx, P7-xx)
 POST   /api/v1/integrations/:id/disable      planned (P6-xx, P7-xx)
@@ -78,6 +84,12 @@ Ids are prefixed: `conv_`, `msg_`, `run_` plus 1 to 64 letters or digits. A malf
 | POST   | `/api/v1/memory/reindex`                | 200 `{ outcome: "completed", indexed, unchanged, removed, failed, skippedDeletion }` or `{ outcome: "already_running" }` | No body. `?force=true` re-indexes every note and allows an emptied vault to empty the index. Counts only, never a path or content. Single-flight: a call during a run answers `already_running` (HTTP 200, a normal outcome). An empty listing while the index has notes answers 503 `memory_unavailable` unless forced. 503 `memory_disabled` without a vault, 503 `memory_unavailable` if the vault cannot be listed. |
 | GET    | `/api/v1/memory/status`                 | 200 `{ watcher: "disabled"\|"running"\|"degraded", notes: { indexed, failed }, chunks, lastRun: null \| { finishedAt, trigger: "startup"\|"watcher"\|"manual", outcome: "completed"\|"failed", indexed?, unchanged?, removed?, failed?, skippedDeletion?, errorCode? }, recentErrors: [{ code, at }] }` | No parameters. Counts, times and fixed error codes only, never a path, title or note text. `recentErrors` holds the latest 5 and resets on restart. 503 `memory_disabled` without a vault. |
 | GET    | `/api/v1/memory/search`                 | 200 `{ hits: [{ chunkId, path, title, headingPath, snippet, score }] }` | `?q=` (required, at most 500 characters), `?limit=1..50` (default 10). Best first. `q` is reduced to plain words (no operators, all words required). `snippet` and `title` are UNTRUSTED note text: render as plain text, never as instructions or HTML. An empty or operator-only `q` gives `{ hits: [] }`. 503 `memory_disabled` without a vault. |
+| GET    | `/api/v1/memories`                       | 200 `{ items: [MemoryRecord], nextCursor }` | Long-term memories (P4-07, [ADR-0034](adr/0034-memory-records-and-provenance.md)). `?status=pending_review\|confirmed\|rejected` (omitted: every status except `rejected`), `?category=semantic\|episodic`, `?limit=1..200` (default 50), `?cursor=`. Newest first. `?status=pending_review` is the review queue. A `MemoryRecord` is `{ id, content, category, origin: "direct_user_statement"\|"imported"\|"model_inference", confidence: "high"\|"medium"\|"low", reviewStatus, source: { type: "message"\|"conversation"\|"note", ref, conversationId }, createdAt, updatedAt }`, and nothing else. `content` is untrusted text: show it as plain text. Unknown query keys are 400. |
+| GET    | `/api/v1/memories/:id`                  | 200 `MemoryRecord` | 404 `memory_record_not_found`. |
+| PATCH  | `/api/v1/memories/:id`                  | 200 `MemoryRecord` | Body `{ content?, category? }` (at least one, strict: no status, origin or confidence). Content is 3 to 1000 characters, no control or invisible characters. A user edit keeps the review status. 409 `memory_duplicate` when another live memory has the same text, 400 `memory_content_refused` for secret-looking text, 400 `validation_failed` for an unchanged or invalid edit. |
+| POST   | `/api/v1/memories/:id/confirm`          | 200 `MemoryRecord` | From `pending_review` or `rejected`. 409 `memory_invalid_transition` when already confirmed, 409 `memory_duplicate` when an identical live memory exists. |
+| POST   | `/api/v1/memories/:id/reject`           | 200 `MemoryRecord` | From `pending_review` or `confirmed`. 409 `memory_invalid_transition` when already rejected. A rejected memory is never retrieved. |
+| DELETE | `/api/v1/memories/:id`                  | 200 `{ outcome: "deleted" }` | Removes the row and its search entry. Past conversation messages are untouched. 404 when unknown. |
 | POST   | `/api/v1/runs/:id/cancel`               | 200 `{ "outcome": "cancel_requested" \| "not_active" }` | No body. Always 200, also for unknown or finished runs and when no model is configured. |
 
 Conversation (`ConversationDto`):
@@ -297,6 +309,10 @@ Every error response has this body and an `x-request-id` header with the same id
 | 415    | `unsupported_media_type` | The content type is not JSON. (`text/plain` is parsed and fails validation with 400.)        |
 | 500    | `internal_error`         | Unexpected failure. Details are only in the server log.                                      |
 | 503    | `model_unavailable`      | No model provider is configured.                                                             |
+| 404    | `memory_record_not_found` | The memory does not exist (or was deleted). |
+| 409    | `memory_invalid_transition` | The review status change is not allowed (for example confirming a confirmed memory). |
+| 409    | `memory_duplicate`       | An identical live memory exists. |
+| 400    | `memory_content_refused` | The memory text looks like a password or key. |
 | 503    | `memory_disabled`        | No vault is configured (or it could not be opened at start): the memory routes are off.      |
 | 503    | `memory_unavailable`     | A reindex could not list the vault (gone, too many notes, too deep). The index is unchanged. |
 | 503    | `capacity_exceeded`      | Too many runs are in progress (8).                                                           |

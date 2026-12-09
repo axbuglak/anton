@@ -206,7 +206,7 @@ describe("startServer", () => {
     await expect(fetch(`${baseUrl}/api/v1/health`)).rejects.toThrow();
   });
 
-  it("sends no tools to the model when the registry is empty, as in production", async () => {
+  it("offers only memory.search when the registry starts empty, as in production", async () => {
     const provider = new FakeProvider().enqueue(textScript("ok"));
     const { baseUrl } = await start({
       withModel: true,
@@ -217,7 +217,8 @@ describe("startServer", () => {
     await sendAndWait(baseUrl, "hello");
 
     expect(provider.requests).toHaveLength(1);
-    expect(provider.requests[0]?.tools).toBeUndefined();
+    // memory.search is registered by the composition root (ADR-0034); memory.remember is opt-in.
+    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["memory.search"]);
   });
 
   it("offers a registered tool to the model", async () => {
@@ -228,7 +229,10 @@ describe("startServer", () => {
 
     await sendAndWait(baseUrl, "hello");
 
-    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["system.echo"]);
+    expect(provider.requests[0]?.tools?.map((tool) => tool.name).sort()).toEqual([
+      "memory.search",
+      "system.echo",
+    ]);
   });
 
   it("caps the offered tools at ANTON_TOOLS_MAX_OFFERED and offers search_tools when some are hidden", async () => {
@@ -447,16 +451,27 @@ describe("startServer vault tools", () => {
       OBSIDIAN_VAULT_PATH: vaultDirectory(),
       OBSIDIAN_WATCH: "false",
     });
-    expect(names).toEqual(["obsidian.read", "obsidian.search", "system.get_time"]);
+    expect(names).toEqual(["memory.search", "obsidian.read", "obsidian.search", "system.get_time"]);
   });
 
   it("has no vault tools without a vault, and still starts", async () => {
-    expect(await offeredTools({})).toEqual(["system.get_time"]);
+    expect(await offeredTools({})).toEqual(["memory.search", "system.get_time"]);
   });
 
   it("has no vault tools when the configured vault cannot be opened", async () => {
     const missing = join(tmpdir(), "anton-no-such-vault-dir");
-    expect(await offeredTools({ OBSIDIAN_VAULT_PATH: missing })).toEqual(["system.get_time"]);
+    expect(await offeredTools({ OBSIDIAN_VAULT_PATH: missing })).toEqual([
+      "memory.search",
+      "system.get_time",
+    ]);
+  });
+
+  it("registers memory.remember only with the opt-in switch", async () => {
+    expect(await offeredTools({})).not.toContain("memory.remember");
+    // Registered but never granted memory.write, so the model is not offered it either.
+    expect(await offeredTools({ MEMORY_REMEMBER_ENABLED: "true" })).not.toContain(
+      "memory.remember",
+    );
   });
 
   it("releases the database and the vault when start-up fails after the vault opened", async () => {

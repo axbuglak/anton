@@ -18,7 +18,7 @@ export interface RequesterDeps {
 }
 
 export interface RequestSpec<Output> {
-  readonly method: "GET" | "POST" | "PATCH";
+  readonly method: "GET" | "POST" | "PATCH" | "DELETE";
   readonly path: string;
   /** Sent as JSON. Omit for requests without a payload. */
   readonly body?: unknown;

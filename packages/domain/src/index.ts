@@ -157,3 +157,14 @@ export type {
   NoteIndexStoreDeps,
   NoteIndexWrite,
 } from "./note-index.js";
+export * from "./memory-record.js";
+export type {
+  MemoryListFilter,
+  MemoryPatch,
+  MemoryRepository,
+  MemoryRepositoryDeps,
+  MemorySearchHit,
+  MemoryStatusCounts,
+  NewMemory,
+} from "./memory-repository.js";
+export { createInMemoryMemoryRepository } from "./testing/in-memory-memory-repository.js";

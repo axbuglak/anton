@@ -75,7 +75,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P4-04](phase-4-memory/P4-04-vault-watcher-incremental-indexing.md) | Watcher and incremental indexing (done, generated-vault and temp-filesystem verified on macOS only; real Obsidian edit check pending) | M |
 | [P4-05](phase-4-memory/P4-05-obsidian-read-search-tools.md) | Obsidian search/read tools (done, fake provider and generated vault verified only; real vault and gateway check pending) | S |
 | [P4-06](phase-4-memory/P4-06-controlled-note-creation.md) | Controlled note creation (done, generated vault verified only; disabled by default and unable to run until P5-01) | M |
-| [P4-07](phase-4-memory/P4-07-memory-records-and-provenance.md) | Memory records, provenance, review queue | M |
+| [P4-07](phase-4-memory/P4-07-memory-records-and-provenance.md) | Memory records, provenance, review queue (done, temp SQLite and fake provider verified only; memory.remember is opt-in and unable to run until P5-01) | M |
 | [P4-08](phase-4-memory/P4-08-retrieval-into-context.md) | Retrieval into agent context | M |
 | [P4-09](phase-4-memory/P4-09-memory-browser-ui.md) | Memory/knowledge browser UI | S |
 | [P4-10](phase-4-memory/P4-10-web-search-tool.md) | Web search tool (untrusted output) | M |

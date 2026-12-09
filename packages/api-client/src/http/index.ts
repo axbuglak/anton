@@ -1,7 +1,10 @@
 import {
   cancelRunResponseSchema,
   conversationDtoSchema,
+  deleteMemoryRecordResponseSchema,
   healthResponseSchema,
+  memoryRecordDtoSchema,
+  memoryRecordPageSchema,
   memoryReindexResponseSchema,
   memorySearchResponseSchema,
   memoryStatusResponseSchema,
@@ -14,6 +17,9 @@ import {
   conversationPath,
   conversationsPath,
   healthPath,
+  memoryRecordActionPath,
+  memoryRecordPath,
+  memoryRecordsPath,
   memoryReindexPath,
   memorySearchPath,
   memoryStatusPath,
@@ -182,6 +188,55 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "GET",
         path: memoryStatusPath(),
         schema: memoryStatusResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listMemoryRecords: (listOptions) =>
+      request(() => ({
+        method: "GET",
+        path: memoryRecordsPath(listOptions),
+        schema: memoryRecordPageSchema,
+        signal: listOptions?.signal,
+      })),
+
+    getMemoryRecord: (id, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: memoryRecordPath(id),
+        schema: memoryRecordDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    editMemoryRecord: (id, patch, callOptions) =>
+      request(() => ({
+        method: "PATCH",
+        path: memoryRecordPath(id),
+        body: patch,
+        schema: memoryRecordDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    confirmMemoryRecord: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: memoryRecordActionPath(id, "confirm"),
+        schema: memoryRecordDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    rejectMemoryRecord: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: memoryRecordActionPath(id, "reject"),
+        schema: memoryRecordDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    deleteMemoryRecord: (id, callOptions) =>
+      request(() => ({
+        method: "DELETE",
+        path: memoryRecordPath(id),
+        schema: deleteMemoryRecordResponseSchema,
         signal: callOptions?.signal,
       })),
 

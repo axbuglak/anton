@@ -21,14 +21,18 @@ Automatic extraction of candidates from conversations (a later PRD, once retriev
 - Deleting a memory removes it from the index and from future context. Past conversation messages are untouched.
 
 ## Tasks
-- [ ] Migration, repository, provenance rules.
-- [ ] Tool and API routes.
-- [ ] Tests: inference stays pending, a rejected memory is never retrieved, an edit keeps the audit trail, a sensitive category is refused.
+- [x] Migration 0005, repository (SQLite and in-memory, one contract suite), provenance rules ([ADR-0034](../../adr/0034-memory-records-and-provenance.md)).
+- [x] Tool (`memory.remember` opt-in and unable to run until P5-01, `memory.search` low risk) and API routes (list, get, edit, confirm, reject, delete).
+- [x] Tests: inference stays pending, a rejected memory is never retrieved, an edit keeps the audit trail, a sensitive category is refused.
+- [ ] Manual verification (user): pending P5-01 and a model run, see `docs/live-checks.md`.
 
 ## Acceptance criteria
 - Every memory has source, timestamp, origin and review status.
 - Uncertain items never appear as confirmed facts.
 - The user can list, edit and delete memories via the API.
+
+## Status
+Done and verified on temp SQLite and the fake provider only. `memory.remember` is registered only with `MEMORY_REMEMBER_ENABLED=true` and cannot execute before the P5-01 policy. `memory.search` is its own tool (not a second source behind `obsidian.search`), see ADR-0034.
 
 ## Verification
 "Remember that I prefer X": the memory appears as confirmed with the conversation as its source. A model-inferred memory appears in the review queue.

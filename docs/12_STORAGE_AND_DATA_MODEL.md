@@ -98,15 +98,16 @@ There is no `conversation_id` column (reach it through the run) and no duration 
 - updated_at
 
 ### memories
-- id
-- content
-- category
-- source_type
-- source_reference
-- confidence/status
-- created_at
-- updated_at
-- review_status
+Implemented in P4-07 (migration `0005_memories.sql`, [ADR-0034](adr/0034-memory-records-and-provenance.md)).
+- id (prefix `mem_`), content (3 to 1000 characters), match_key (comparison form, partial unique index over non-rejected rows)
+- category: `semantic` or `episodic`
+- origin: `direct_user_statement`, `imported` or `model_inference` (decided by the application)
+- confidence: `high`, `medium` or `low` (derived from the origin)
+- review_status: `pending_review`, `confirmed` or `rejected`
+- source_type (`message`, `conversation`, `note`), source_ref, source_conversation_id (a `message` source has both, the others only the reference). No foreign key: a memory outlives its conversation
+- created_at, updated_at
+
+`memories_fts` is an external-content FTS5 table over the view of confirmed rows only, kept in step by triggers (one update trigger with two ordered statements). A deleted memory is removed (hard delete). `memory_events` is the audit trail (memory id, kind, actor, from and to status, content hashes, time) with no text and no foreign key.
 
 ### integration_accounts
 - id

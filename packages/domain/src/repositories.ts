@@ -43,6 +43,11 @@ export interface MessageRepository {
    * (message and metadata).
    */
   append(input: NewMessage): StoredMessage;
+  /**
+   * One message of that conversation, or null. A message of another conversation and an unknown
+   * id are both null, so an id reveals nothing about other conversations.
+   */
+  get(conversationId: string, messageId: string): StoredMessage | null;
   /** `sequence` ASC. Throws `conversation_not_found`. */
   list(conversationId: string, request: PageRequest): Page<StoredMessage>;
   /** The last `limit` messages, ascending. `limit` follows `resolvePageLimit` (1..MAX). */

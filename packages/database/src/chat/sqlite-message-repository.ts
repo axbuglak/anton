@@ -104,6 +104,12 @@ export function createSqliteMessageRepository(
     });
   }
 
+  function get(conversationId: string, messageId: string): StoredMessage | null {
+    const row = selectById.get(messageId);
+    if (row === undefined || row["conversation_id"] !== conversationId) return null;
+    return mapMessageRow(row);
+  }
+
   function list(conversationId: string, request: PageRequest): Page<StoredMessage> {
     const limit = resolvePageLimit(request.limit);
     const afterSequence = request.cursor === undefined ? 0 : decodeMessageCursor(request.cursor);
@@ -169,5 +175,5 @@ export function createSqliteMessageRepository(
     return Number(failStreaming.run().changes);
   }
 
-  return { append, list, listRecent, transitionStatus, failInterruptedStreaming };
+  return { append, get, list, listRecent, transitionStatus, failInterruptedStreaming };
 }

@@ -57,3 +57,16 @@ export type {
   VaultWatcherDeps,
   WatcherState,
 } from "./vault-watcher.js";
+export {
+  DEFAULT_MEMORY_SEARCH_LIMIT,
+  MAX_MEMORY_SEARCH_LIMIT,
+  REMEMBER_REFUSAL_CODES,
+  createMemoryRecordService,
+} from "./memory-records.js";
+export type {
+  MemoryRecordService,
+  MemoryRecordServiceDeps,
+  RememberOutcome,
+  RememberRefusalCode,
+  RememberRequest,
+} from "./memory-records.js";

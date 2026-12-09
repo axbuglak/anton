@@ -1,4 +1,5 @@
 import { DEFAULT_MAX_OFFERED_TOOLS } from "@anton/agent-runtime";
+import type { MemoryTopic } from "@anton/domain";
 export const ENVIRONMENTS = ["development", "production", "test"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 
@@ -98,6 +99,16 @@ export interface ObsidianConfig {
   readonly writableFolders: readonly string[];
 }
 
+export interface MemoryConfig {
+  /**
+   * Explicit opt-in for `memory.remember` (P4-07, ADR-0034). False by default. With it on the tool
+   * is registered, but it cannot run before the approval policy (P5-01) grants `memory.write`.
+   */
+  readonly rememberEnabled: boolean;
+  /** Topics `memory.remember` refuses. `credentials` is refused whatever this says. */
+  readonly deniedTopics: readonly MemoryTopic[];
+}
+
 /**
  * Validated, immutable configuration. Built once at startup by `loadConfig` and passed down
  * by the composition root. Modules never read `process.env` themselves.
@@ -123,4 +134,5 @@ export interface AppConfig {
   readonly agent: AgentConfig;
   readonly context: ContextConfig;
   readonly obsidian: ObsidianConfig;
+  readonly memory: MemoryConfig;
 }
