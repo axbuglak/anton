@@ -100,3 +100,40 @@ describe("config footguns", () => {
     }
   });
 });
+
+describe("per-tool overrides (P6-02)", () => {
+  const withTools = (tools: unknown) => ({ servers: [{ ...stdio, tools }] });
+
+  it("defaults to no entries, and an entry defaults to high risk with no permissions", () => {
+    expect(parseMcpConfig({ servers: [stdio] })[0]?.tools).toEqual({});
+    const [server] = parseMcpConfig(withTools({ read: {} }));
+    expect(server?.tools["read"]).toEqual({ risk: "high", permissions: [], enabled: true });
+  });
+
+  it("accepts a declared risk and permissions", () => {
+    const [server] = parseMcpConfig(
+      withTools({ read: { risk: "low", permissions: ["files.read"] } }),
+    );
+    expect(server?.tools["read"]).toMatchObject({ risk: "low", permissions: ["files.read"] });
+  });
+
+  it("refuses system.execute, unknown risk, unknown keys and odd tool names", () => {
+    expect(() => parseMcpConfig(withTools({ r: { permissions: ["system.execute"] } }))).toThrow(
+      McpError,
+    );
+    expect(() => parseMcpConfig(withTools({ r: { risk: "none" } }))).toThrow(McpError);
+    expect(() => parseMcpConfig(withTools({ r: { approved: true } }))).toThrow(McpError);
+    expect(() => parseMcpConfig(withTools({ "__proto__x/": {} }))).toThrow(McpError);
+  });
+
+  it("refuses two server ids that would share a tool id segment", () => {
+    expect(() =>
+      parseMcpConfig({
+        servers: [
+          { ...stdio, id: "a-b" },
+          { ...stdio, id: "a_b" },
+        ],
+      }),
+    ).toThrow(McpError);
+  });
+});

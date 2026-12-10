@@ -233,6 +233,19 @@ export function createInMemoryApprovalRepository(
         .slice(0, limit)
         .map(copy);
     },
+    listOpenByTool: (toolId) => {
+      if (typeof toolId !== "string" || !/^[a-z][a-z0-9_.]{0,63}$/.test(toolId)) {
+        throw new RepositoryError("invalid_approval");
+      }
+      return [...approvals.values()]
+        .filter(
+          (approval) =>
+            approval.toolId === toolId &&
+            (approval.status === "pending" || approval.status === "approved"),
+        )
+        .sort(byCreation)
+        .map(copy);
+    },
     decide,
     revoke,
     expire,

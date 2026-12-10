@@ -8,7 +8,12 @@ export {
   parseMcpConfig,
   resolveEnv,
 } from "./config.js";
-export type { McpHttpServerConfig, McpServerConfig, McpStdioServerConfig } from "./config.js";
+export type {
+  McpHttpServerConfig,
+  McpServerConfig,
+  McpStdioServerConfig,
+  McpToolOverride,
+} from "./config.js";
 export type {
   McpCallResult,
   McpConnection,
@@ -34,3 +39,12 @@ export {
   isAcceptableTool,
 } from "./sdk-connection.js";
 export type { SdkConnectionOptions } from "./sdk-connection.js";
+export { DEFAULT_MCP_RISK, localFacts, mapMcpTool } from "./map-tool.js";
+export type { MapOptions, MappedMcpTool, McpToolRejection } from "./map-tool.js";
+export { createMcpToolProvider } from "./tool-provider.js";
+export type {
+  McpToolProvider,
+  McpToolProviderOptions,
+  McpToolSyncReport,
+} from "./tool-provider.js";
+export { mcpToolId, toolIdSegment } from "./tool-id.js";

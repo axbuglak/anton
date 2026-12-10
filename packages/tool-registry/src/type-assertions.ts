@@ -15,7 +15,7 @@ export type ToolContextKeysAreExact = Assert<
 >;
 
 /** The runtime sees the read side only: it cannot add a tool or flip `enabled`. */
-type CatalogWriteMethods = Extract<keyof ToolCatalog, "register" | "setEnabled">;
+type CatalogWriteMethods = Extract<keyof ToolCatalog, "register" | "setEnabled" | "unregister">;
 export type ToolCatalogIsReadOnly = Assert<MutuallyAssignable<CatalogWriteMethods, never>>;
 
 /** The registry is the write side and extends the catalog. */
@@ -24,8 +24,8 @@ export type ToolRegistryExtendsCatalog = Assert<
 >;
 export type ToolRegistryHasWriteMethods = Assert<
   MutuallyAssignable<
-    Extract<keyof ToolRegistry, "register" | "setEnabled">,
-    "register" | "setEnabled"
+    Extract<keyof ToolRegistry, "register" | "setEnabled" | "unregister">,
+    "register" | "setEnabled" | "unregister"
   >
 >;
 

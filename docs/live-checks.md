@@ -503,3 +503,12 @@ Automated checks (temp databases, a concurrent writer process, a second temp dir
 | Refusals                    | Flip one byte in `anton.sqlite` in a copy, restore it. Restore into a non-empty directory.                                                   | `checksum_mismatch` and `target_not_empty`, exit 1, nothing written.                                                     |      |
 | Cron                        | Add `0 3 * * * cd <repo> && pnpm backup --out <dir> \|\| mail ...` and let it run two nights.                                                | Two backups, old ones pruned per `--keep-daily` and `--keep-weekly`, a mail only on failure.                             |      |
 | Reindex after restore       | With the vault configured, run `POST /api/v1/memory/reindex` (or restart) after restoring.                                                   | Note search works again.                                                                                                 |      |
+## P6-02 MCP tools in the registry
+
+[ADR-0045](adr/0045-mcp-tools-in-the-registry.md): verified with a local stdio fixture server, the fake provider and temp SQLite only. These checks need you, a real MCP server in `ANTON_MCP_CONFIG_FILE` and `highRiskEnabled: true` in the policy file.
+
+| Check                         | How                                                                                  | Expected                                                                                                     | Done |
+| ----------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ---- |
+| Real MCP server through Anton | Enable one real stdio server in the MCP config and start Anton.                      | Its tools show up as `mcp.<server>.<tool>` and the server connects, with no secret in the logs.              |      |
+| Approval card for an MCP tool | Ask the model to use an unconfigured tool and open the approval card in the browser. | The card names the tool, shows risk high and the exact arguments. Reject runs nothing, approve runs it once. |      |
+| Live chat discovery and call  | With the real gateway ask for something only the MCP tool can do.                    | The model finds and calls the tool, the result is framed as untrusted data and the answer completes.         |      |

@@ -189,6 +189,20 @@ export function runApprovalRepositoryContract(
         expect(() => fixture.repos.approvals.listByStatus("bogus" as "pending", 5)).toThrow();
       });
 
+      it("lists every open approval of one tool, with no row limit", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const first = fixture.repos.approvals.create(newApproval(fixture, run));
+        const rejected = fixture.repos.approvals.create(
+          newApproval(fixture, run, { argumentsHash: "b".repeat(64) }),
+        );
+        fixture.repos.approvals.revoke(rejected.id);
+        const open = fixture.repos.approvals.listOpenByTool(first.toolId);
+        expect(open.map((a) => a.id)).toEqual([first.id]);
+        expect(fixture.repos.approvals.listOpenByTool("other.tool")).toEqual([]);
+        expectCode(() => fixture.repos.approvals.listOpenByTool("Bad Id"), "invalid_approval");
+      });
+
       it("stores an empty permission list", () => {
         const fixture = setup();
         const run = createRun(fixture);

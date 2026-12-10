@@ -40,6 +40,8 @@ async function main(): Promise<void> {
     logger.warn({}, "web UI build not found (apps/web/dist): serving the API only");
   }
 
+  let revokeApprovalsForTool: ((toolId: string) => number) | undefined;
+  const toolRegistry = createNativeToolRegistry(config.environment);
   const server = await startServer({
     config,
     ...(webRoot === undefined ? {} : { webRoot }),
@@ -47,9 +49,19 @@ async function main(): Promise<void> {
     logger,
     systemPrompt,
     modelId: modelIdOf(config.gateway),
-    toolRegistry: createNativeToolRegistry(config.environment),
+    toolRegistry,
+    onApprovalRevoker: (revoke) => {
+      revokeApprovalsForTool = revoke;
+    },
   });
-  const mcp = await wireMcp(process.env, logger);
+  // After the server: MCP tools join the same registry the chat services already read (ADR-0045).
+  const mcp = await wireMcp(
+    process.env,
+    logger,
+    revokeApprovalsForTool === undefined
+      ? undefined
+      : { registry: toolRegistry, revokeApprovals: revokeApprovalsForTool },
+  );
   installShutdownHandlers({
     server: {
       close: async () => {

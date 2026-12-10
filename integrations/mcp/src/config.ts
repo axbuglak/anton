@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { PERMISSIONS, RISK_LEVELS } from "@anton/domain";
 import { z } from "zod";
 import { McpError } from "./mcp-error.js";
+import { toolIdSegment } from "./tool-id.js";
 
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 export const DEFAULT_CALL_TIMEOUT_MS = 30_000;
@@ -39,14 +41,41 @@ const envNameSchema = z
     "this host variable cannot be passed to a server",
   );
 
+// Permissions the user may declare for an MCP tool. `system.execute` is never allowed.
+const DECLARABLE_PERMISSIONS = PERMISSIONS.filter((permission) => permission !== "system.execute");
+// A raw MCP tool name as the server lists it. No leading `_` or `.`, so `__proto__` cannot be a key.
+const TOOL_NAME_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+export const MAX_TOOL_OVERRIDES = 200;
+
+/**
+ * Local, user-written facts about one MCP tool (P6-02). Risk and permissions come from here and
+ * nowhere else: a server cannot declare them. A tool without an entry is `high` risk with no
+ * permissions, so it needs approval (and `highRiskEnabled` in the policy file, ADR-0037).
+ */
+const toolOverrideSchema = z
+  .object({
+    risk: z.enum(RISK_LEVELS).default("high"),
+    permissions: z
+      .array(z.enum(DECLARABLE_PERMISSIONS))
+      .max(DECLARABLE_PERMISSIONS.length)
+      .default([]),
+    // false hides the tool from the model without disabling the server.
+    enabled: z.boolean().default(true),
+  })
+  .strict();
+
 const commonShape = {
   id: z
     .string()
     .regex(/^[a-z][a-z0-9_-]{0,31}$/, "lowercase letters, digits, - and _, max 32 characters"),
   // Off unless the user turns it on: a listed server is not a started server.
   enabled: z.boolean().default(false),
-  // Recorded for P6-02, which maps it to the tool risk. Nothing is trusted automatically.
+  // Informational only (ADR-0045): it never lowers a risk. Nothing is trusted automatically.
   trust: z.enum(["untrusted", "trusted"]).default("untrusted"),
+  tools: z
+    .record(z.string().regex(TOOL_NAME_KEY, "not a valid MCP tool name"), toolOverrideSchema)
+    .refine((tools) => Object.keys(tools).length <= MAX_TOOL_OVERRIDES, "too many tool entries")
+    .default({}),
   connectTimeoutMs: z
     .number()
     .int()
@@ -113,14 +142,25 @@ export const mcpConfigFileSchema = z
   .strict()
   .superRefine((file, ctx) => {
     const seen = new Set<string>();
+    const segments = new Set<string>();
     for (const server of file.servers) {
       if (seen.has(server.id)) {
         ctx.addIssue({ code: "custom", message: `duplicate server id "${server.id}"` });
       }
       seen.add(server.id);
+      // `a-b` and `a_b` would both become the tool ID segment `a_b`.
+      const segment = toolIdSegment(server.id);
+      if (segment === undefined || segments.has(segment)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `server id "${server.id}" is not usable in tool IDs`,
+        });
+      }
+      if (segment !== undefined) segments.add(segment);
     }
   });
 
+export type McpToolOverride = z.infer<typeof toolOverrideSchema>;
 export type McpServerConfig = z.infer<typeof serverSchema>;
 export type McpStdioServerConfig = z.infer<typeof stdioSchema>;
 export type McpHttpServerConfig = z.infer<typeof httpSchema>;

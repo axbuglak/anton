@@ -316,6 +316,12 @@ importers:
 
   integrations/mcp:
     dependencies:
+      '@anton/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@anton/tool-registry':
+        specifier: workspace:*
+        version: link:../../packages/tool-registry
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)

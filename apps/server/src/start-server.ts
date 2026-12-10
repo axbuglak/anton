@@ -8,10 +8,10 @@ import {
   createSqliteChatRepositories,
   createSqliteMemoryRepository,
 } from "@anton/database";
-import type { MemoryRepository, Permission } from "@anton/domain";
+import type { ApprovalRepository, MemoryRepository, Permission } from "@anton/domain";
 import { createKeywordRetriever, createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
-import type { PolicyEngine } from "@anton/policy";
+import type { ApprovalService, PolicyEngine } from "@anton/policy";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
 import type { ChatServices, RetrievalSettings, SystemPrompt } from "./application/index.js";
@@ -75,6 +75,11 @@ export interface StartServerOptions {
    * stdout. It is not the logger: the token is a secret and is shown once, here only.
    */
   readonly showSetupToken?: (line: string) => void;
+  /**
+   * Hands the composition root a function that revokes the open approvals of one tool and returns
+   * how many it revoked. Used when an MCP tool is redefined (ADR-0045). Called once, during start.
+   */
+  readonly onApprovalRevoker?: (revokeForTool: (toolId: string) => number) => void;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -220,6 +225,11 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             redact: createConfiguredRedactor(config),
           });
     const approvalService = approvalStack?.service;
+    if (approvalStack !== undefined) {
+      options.onApprovalRevoker?.(
+        createToolApprovalRevoker(approvalRepositories.approvals, approvalStack.service),
+      );
+    }
     const retrieval = createRetrievalSettings(config, {
       memoryService,
       memoryRepository,
@@ -389,6 +399,20 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     ]).catch(() => undefined);
     throw error;
   }
+}
+
+/** Revokes every open (pending or approved) approval of one tool. A revoked one cannot be consumed. */
+function createToolApprovalRevoker(
+  approvals: Pick<ApprovalRepository, "listOpenByTool">,
+  service: Pick<ApprovalService, "revoke">,
+): (toolId: string) => number {
+  return (toolId) => {
+    let revoked = 0;
+    for (const row of approvals.listOpenByTool(toolId)) {
+      if (service.revoke(row.id).outcome === "decided") revoked += 1;
+    }
+    return revoked;
+  };
 }
 
 const APPROVAL_SWEEP_INTERVAL_MS = 30_000;

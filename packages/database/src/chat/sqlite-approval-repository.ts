@@ -80,6 +80,10 @@ export function createSqliteApprovalRepository(
     `SELECT ${APPROVAL_COLUMNS} FROM approvals WHERE status = ?
      ORDER BY created_at ASC, id ASC LIMIT ?`,
   );
+  const selectOpenByTool = db.prepare(
+    `SELECT ${APPROVAL_COLUMNS} FROM approvals WHERE tool_id = ? AND status IN ('pending', 'approved')
+     ORDER BY created_at ASC, id ASC`,
+  );
   const insertRow = db.prepare(
     `INSERT INTO approvals (
        id, run_id, tool_id, tool_permissions, arguments_hash, summary, status, created_at, expires_at
@@ -294,6 +298,12 @@ export function createSqliteApprovalRepository(
         throw new RepositoryError("invalid_approval");
       }
       return selectByStatus.all(status, limit).map(mapApprovalRow);
+    },
+    listOpenByTool: (toolId) => {
+      if (typeof toolId !== "string" || !/^[a-z][a-z0-9_.]{0,63}$/.test(toolId)) {
+        throw new RepositoryError("invalid_approval");
+      }
+      return selectOpenByTool.all(toolId).map(mapApprovalRow);
     },
     decide,
     revoke,

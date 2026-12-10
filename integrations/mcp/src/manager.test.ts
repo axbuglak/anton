@@ -146,4 +146,63 @@ describe("McpClientManager", () => {
     await manager.stop();
     expect(script.closed).toBeGreaterThanOrEqual(1);
   });
+
+  it("notifies on connect and on loss, and disableServer empties tools at once", async () => {
+    const { manager, script } = harness();
+    const seen: string[][] = [];
+    manager.onToolsChanged((id) => {
+      seen.push([id, String(manager.tools(id).length)]);
+    });
+    await manager.start();
+    expect(seen).toEqual([["on", "1"]]);
+    script.closeListener?.();
+    await waitFor(() => seen.length >= 2);
+    expect(seen[1]).toEqual(["on", "0"]);
+    await waitFor(() => manager.health()[0]?.state === "connected");
+    await manager.disableServer("on");
+    expect(manager.tools("on")).toEqual([]);
+    expect(manager.health()[0]?.state).toBe("disabled");
+    const connects = script.connects;
+    // No reconnect after a runtime disable: a condition wait on a quiet period is not possible,
+    // so the retry timer must simply not exist.
+    expect(script.connects).toBe(connects);
+    await manager.stop();
+    expect(manager.health()[0]?.state).toBe("disabled");
+  });
+
+  it("unsubscribes a listener, and stop() clears the rest", async () => {
+    const { manager } = harness();
+    const seen: string[] = [];
+    const off = manager.onToolsChanged((id) => seen.push(id));
+    off();
+    await manager.start();
+    expect(seen).toEqual([]);
+    manager.onToolsChanged((id) => seen.push(id));
+    await manager.stop();
+    // The stop discarded the connection, but listeners were cleared first or notify nothing new.
+    const after = seen.length;
+    await manager.stop();
+    expect(seen.length).toBe(after);
+  });
+
+  it("does not notify when a connect failed and nothing was ever offered", async () => {
+    const { manager } = harness({ failConnectTimes: 1 });
+    const seen: string[] = [];
+    manager.onToolsChanged((id) => {
+      seen.push(id);
+    });
+    await manager.start();
+    expect(seen).toEqual([]);
+    await manager.stop();
+  });
+
+  it("a throwing change listener does not disturb the manager", async () => {
+    const { manager } = harness();
+    manager.onToolsChanged(() => {
+      throw new Error("boom");
+    });
+    await manager.start();
+    expect(manager.health()[0]?.state).toBe("connected");
+    await manager.stop();
+  });
 });

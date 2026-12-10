@@ -100,6 +100,9 @@ function toModelFacingTool(metadata: ToolMetadata): ModelFacingTool {
 export function createToolRegistry(): ToolRegistry {
   // A Map, not an object: IDs such as "__proto__" or "constructor" stay plain keys.
   const tools = new Map<string, RegisteredTool>();
+  // An enabled flag the application set with setEnabled survives unregister and register of the
+  // same ID (an MCP tool that went away and came back keeps being switched off).
+  const flagged = new Map<string, boolean>();
 
   /** Registration order. Callers that need an order sort it themselves. */
   function matchingMetadata(filter: ToolFilter): ToolMetadata[] {
@@ -123,7 +126,7 @@ export function createToolRegistry(): ToolRegistry {
       implementation,
       whenEnabled: Object.freeze({ ...metadata, enabled: true }),
       whenDisabled: Object.freeze({ ...metadata, enabled: false }),
-      enabled: metadata.enabled,
+      enabled: flagged.get(metadata.id) ?? metadata.enabled,
     });
   }
 
@@ -133,6 +136,16 @@ export function createToolRegistry(): ToolRegistry {
     const entry = tools.get(id);
     if (entry === undefined) throw new ToolRegistryError("unknown_tool");
     entry.enabled = enabled;
+    flagged.set(id, enabled);
+  }
+
+  function unregister(id: string): boolean {
+    const entry = tools.get(id);
+    if (entry === undefined) return false;
+    // Only a dynamic provider's tools can go: a native tool stays for the process lifetime.
+    if (entry.whenEnabled.source === "native")
+      throw new ToolRegistryError("invalid_tool_definition");
+    return tools.delete(id);
   }
 
   function get(id: string): ToolMetadata | undefined {
@@ -187,5 +200,5 @@ export function createToolRegistry(): ToolRegistry {
     return Object.freeze(visible.map(toModelFacingTool));
   }
 
-  return { register, setEnabled, get, resolve, list, search, listForModel };
+  return { register, setEnabled, unregister, get, resolve, list, search, listForModel };
 }

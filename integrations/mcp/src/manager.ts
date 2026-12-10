@@ -42,11 +42,22 @@ export interface McpClientManager {
   health(): readonly McpServerHealth[];
   /** Tools from the last successful discovery of a connected server. */
   tools(serverId: string): readonly McpToolDescriptor[];
+  /**
+   * Called with the server id whenever what `tools(serverId)` returns may have changed: after a
+   * (re)connect and after a loss, a call timeout or stop. A throwing listener is logged and never
+   * disturbs the manager.
+   */
+  onToolsChanged(listener: (serverId: string) => void): () => void;
   callTool(
     serverId: string,
     tool: string,
     args: Readonly<Record<string, unknown>>,
   ): Promise<McpCallResult>;
+  /**
+   * Turns a server off for the rest of the process: the connection closes, no reconnect is tried
+   * and `tools()` is empty at once. The config file stays the only way to turn it back on (restart).
+   */
+  disableServer(serverId: string): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -66,6 +77,7 @@ interface Entry {
   failedAttempts: number;
   retryTimer: NodeJS.Timeout | undefined;
   connectedAt: number | undefined;
+  disabledAtRuntime: boolean;
 }
 
 function withGuard<T>(work: Promise<T>, ms: number, code: McpErrorCode): Promise<T> {
@@ -91,6 +103,7 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
   const now = options.now ?? Date.now;
   const entries = new Map<string, Entry>();
   let stopped = false;
+  const changeListeners: ((serverId: string) => void)[] = [];
   // A function so lint does not narrow the flag across awaits: stop() can run during them.
   const isStopped = (): boolean => stopped;
 
@@ -104,7 +117,19 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       failedAttempts: 0,
       retryTimer: undefined,
       connectedAt: undefined,
+      disabledAtRuntime: false,
     });
+  }
+
+  function notifyChanged(entry: Entry): void {
+    for (const listener of changeListeners) {
+      try {
+        listener(entry.config.id);
+      } catch {
+        // Never the error itself: a listener may quote tool data.
+        options.logger?.warn({ serverId: entry.config.id }, "mcp change listener failed");
+      }
+    }
   }
 
   function entryOf(serverId: string): Entry {
@@ -115,14 +140,18 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
 
   async function discard(entry: Entry): Promise<void> {
     const connection = entry.connection;
+    const hadTools = entry.tools.length > 0;
     entry.connection = undefined;
     entry.tools = [];
     // close() failing must not stop shutdown or a reconnect.
     await connection?.close().catch(() => undefined);
+    // After the tools are gone: a listener must never see a stale tool list. Nothing to tell when
+    // no tool was ever offered (a failed connect attempt).
+    if (hadTools) notifyChanged(entry);
   }
 
   function scheduleRetry(entry: Entry): void {
-    if (stopped) return;
+    if (stopped || entry.disabledAtRuntime) return;
     entry.state = "reconnecting";
     const delay = Math.min(
       initialMs * BACKOFF_FACTOR ** Math.max(entry.failedAttempts - 1, 0),
@@ -154,7 +183,7 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
   }
 
   async function attempt(entry: Entry): Promise<void> {
-    if (stopped) return;
+    if (stopped || entry.disabledAtRuntime) return;
     entry.state = entry.failedAttempts > 0 ? "reconnecting" : "connecting";
     const connection = options.createConnection(entry.config);
     entry.connection = connection;
@@ -177,6 +206,7 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       entry.state = "connected";
       entry.lastErrorCode = undefined;
       entry.connectedAt = now();
+      notifyChanged(entry);
       options.logger?.info(
         { serverId: entry.config.id, toolCount: tools.length },
         "mcp server connected",
@@ -220,6 +250,14 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       return entry.state === "connected" ? entry.tools : [];
     },
 
+    onToolsChanged(listener) {
+      changeListeners.push(listener);
+      return () => {
+        const index = changeListeners.indexOf(listener);
+        if (index >= 0) changeListeners.splice(index, 1);
+      };
+    },
+
     async callTool(serverId, tool, args) {
       const entry = entryOf(serverId);
       const connection = entry.connection;
@@ -242,6 +280,15 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       }
     },
 
+    async disableServer(serverId) {
+      const entry = entryOf(serverId);
+      entry.disabledAtRuntime = true;
+      if (entry.retryTimer !== undefined) clearTimeout(entry.retryTimer);
+      entry.retryTimer = undefined;
+      entry.state = "disabled";
+      await discard(entry);
+    },
+
     async stop() {
       stopped = true;
       await Promise.all(
@@ -249,9 +296,10 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
           if (entry.retryTimer !== undefined) clearTimeout(entry.retryTimer);
           entry.retryTimer = undefined;
           await discard(entry);
-          if (entry.config.enabled) entry.state = "stopped";
+          if (entry.config.enabled && !entry.disabledAtRuntime) entry.state = "stopped";
         }),
       );
+      changeListeners.length = 0;
     },
   };
 }

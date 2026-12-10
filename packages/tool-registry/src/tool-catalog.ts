@@ -78,4 +78,10 @@ export interface ToolRegistry extends ToolCatalog {
    * `enabled` is not a boolean (checked first), unknown_tool.
    */
   setEnabled(id: string, enabled: boolean): void;
+  /**
+   * Removes a tool for good (a dynamic provider such as MCP whose server dropped it or changed
+   * its schema). Returns false when no such tool exists. A call already resolved keeps its own
+   * copy of the implementation; the next `resolve` finds nothing. Native tools are never removed.
+   */
+  unregister(id: string): boolean;
 }

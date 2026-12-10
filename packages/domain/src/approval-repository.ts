@@ -80,6 +80,12 @@ export interface ApprovalRepository {
    */
   listByStatus(status: ApprovalStatus, limit: number): readonly Approval[];
   /**
+   * Every open (`pending` or `approved`) approval for one tool id, oldest first, no row limit.
+   * Used to revoke the approvals of a tool whose definition may have changed (ADR-0045). Throws
+   * `invalid_approval` for a malformed tool id.
+   */
+  listOpenByTool(toolId: string): readonly Approval[];
+  /**
    * Compare-and-swap from `pending` to `approved` or `rejected`, only while it has not expired
    * and only while the run is `awaiting_approval` (P5-03, ADR-0039).
    * Throws `approval_not_found` or `invalid_approval` (an actor or decision outside the closed

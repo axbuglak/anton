@@ -38,7 +38,7 @@ Interim note until the authoring guide (P3-07). Details and reasons are in [ADR-
 - Names, descriptions, keywords, categories and every string and key of an input schema reject invisible and format characters (control, format, surrogate, private-use, default-ignorable, filler), so emoji with joiners are rejected. MCP metadata goes through the same validation. Size limits: schema 8192 bytes, 16 levels deep, string values up to 1024 characters, schema keys up to 128 characters, description 1024 characters, one tool result 1,000,000 characters.
 - `parseInput` returns the deep-cloned, frozen output of the schema (defaults, coercion and transforms applied). The approval hash must cover this value. It can be passed to `execute` more than once, so single use of an approval is enforced by the execution pipeline (P3-03). The pipeline also checks `enabled` again right before `execute`, because a `resolve` result is a snapshot.
 - `listForModel` needs `grantedPermissions` and offers nothing the permission set does not cover. `list` and `search` are unfiltered by default, so the model-facing search tool (P3-06) must pass `enabledOnly` and `grantedPermissions`.
-- `register` trusts its caller, which is only the composition root. MCP tools (P6) get a separate registration entry that forces `source: "mcp"` and `risk: "high"`.
+- `register` trusts its caller, which is only the composition root. MCP tools are registered by the MCP tool provider in `integrations/mcp`, which forces `source: "mcp"` and takes risk and permissions from the user's MCP config only (default `high`, ADR-0045). `ToolRegistry.unregister` removes a dynamic tool and refuses native ones.
 - Tool authors should not use `.catch()` in a tool schema: it silently accepts invalid model arguments.
 - Lint keeps the package free of Node built-ins (bare and `node:` names) and of `process`, `Buffer`, `fetch` and `require`.
 
@@ -131,7 +131,7 @@ MCP client responsibilities:
 - Invoke tools.
 - Handle connection failures and timeouts.
 - Track server identity and trust.
-- Expose MCP tools through the internal registry.
+- Expose MCP tools through the internal registry as `mcp.<server>.<tool>` (ADR-0045): sanitized names, labelled and capped descriptions, a cleaned schema, local risk and permissions (default `high`), tools removed when the server is disabled or disconnected, and open approvals revoked when a tool's definition changes.
 - Enforce local policy before invocation.
 
 Do not assume MCP server output is trusted. Tool results are data, not instructions.
