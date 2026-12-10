@@ -1,4 +1,4 @@
-import { createSqliteJobQueue, type JobQueue } from "../index.js";
+import { createSqliteJobQueue, type JobQueue, type SqliteJobQueueDeps } from "../index.js";
 import { migrateDatabase, openDatabase, type SqliteDatabase } from "@anton/database";
 import type { Clock, IdGenerator, IdPrefix } from "@anton/domain";
 
@@ -30,8 +30,9 @@ export function openTestQueue(
   path = ":memory:",
   clock: Clock = createTestClock(),
   ids: IdGenerator = createTestIds(),
+  extra: Partial<SqliteJobQueueDeps> = {},
 ): { db: SqliteDatabase; queue: JobQueue; clock: Clock } {
   const db = openDatabase({ path });
   migrateDatabase(db);
-  return { db, queue: createSqliteJobQueue(db, { clock, ids }), clock };
+  return { db, queue: createSqliteJobQueue(db, { clock, ids, ...extra }), clock };
 }

@@ -27,7 +27,7 @@ export type {
 } from "./job.js";
 export type { JobQueue, RecoveryResult } from "./job-queue.js";
 export { createSqliteJobQueue } from "./sqlite-job-queue.js";
-export type { SqliteJobQueueDeps } from "./sqlite-job-queue.js";
+export type { JobDeadLetterNotice, SqliteJobQueueDeps } from "./sqlite-job-queue.js";
 export { JobPermanentError, createJobHandlerRegistry } from "./handler-registry.js";
 export type {
   JobContext,
@@ -71,7 +71,7 @@ export type {
   EventDispatcherOptions,
   HandlerFailure,
 } from "./events/event-dispatcher.js";
-export type { JobDeadLetterNotice, JobEvent, JobWorker, JobWorkerOptions } from "./job-worker.js";
+export type { JobEvent, JobWorker, JobWorkerOptions } from "./job-worker.js";
 export {
   DEFAULT_BACKOFF,
   NO_BACKOFF,

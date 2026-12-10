@@ -48,7 +48,20 @@ export function wireJobs(parts: {
   readonly eventDefinitions?: readonly EventDefinition[];
 }): JobsStack {
   const { logger } = parts;
-  const queue = createSqliteJobQueue(parts.database, { clock: parts.clock, ids: parts.ids });
+  // The dead-letter port covers every way a job ends failed. P7-05 replaces this log line.
+  const queue = createSqliteJobQueue(parts.database, {
+    clock: parts.clock,
+    ids: parts.ids,
+    onDeadLetter: (notice) => {
+      logger.warn(
+        { jobId: notice.jobId, type: notice.type, attempts: notice.attempts },
+        "job dead-lettered",
+      );
+    },
+    onError: (code) => {
+      logger.error({ code }, "job queue error");
+    },
+  });
   const handlers = createJobHandlerRegistry();
   const recovery = queue.recoverExpired({ ignoreLease: true });
   logger.info(
@@ -65,13 +78,6 @@ export function wireJobs(parts: {
     tools: parts.tools ?? DENY_ALL_TOOLS,
     workerId: WORKER_ID,
     backoff: DEFAULT_BACKOFF,
-    // The notification port: P7-05 replaces this log line (and P7-02 may pause a schedule here).
-    onDeadLetter: (notice) => {
-      logger.warn(
-        { jobId: notice.jobId, type: notice.type, attempts: notice.attempts },
-        "job dead-lettered",
-      );
-    },
     onEvent: (event) => {
       logger.info({ ...event }, "job event");
     },

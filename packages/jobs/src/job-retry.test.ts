@@ -22,14 +22,17 @@ afterEach(() => {
 const NO_TOOLS: JobToolCaller = {
   call: () => Promise.resolve({ status: "denied", reasonCode: "none" }),
 };
+const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const payloadSchema = z.object({ n: z.number() });
 
 function setup(backoff = { ...DEFAULT_BACKOFF, jitter: 0 }) {
   const clock = createTestClock();
-  const rig = openTestQueue(":memory:", clock);
+  const notices: JobDeadLetterNotice[] = [];
+  const rig = openTestQueue(":memory:", clock, undefined, {
+    onDeadLetter: (n) => void notices.push(n),
+  });
   opened.push(rig.db);
   const handlers = createJobHandlerRegistry();
-  const notices: JobDeadLetterNotice[] = [];
   const worker = createJobWorker({
     queue: rig.queue,
     handlers,
@@ -38,7 +41,6 @@ function setup(backoff = { ...DEFAULT_BACKOFF, jitter: 0 }) {
     leaseMs: 60_000,
     pollIntervalMs: 5,
     backoff,
-    onDeadLetter: (n) => notices.push(n),
   });
   const guard = createEffectGuard(rig.db, { clock });
   return { ...rig, clock, handlers, notices, worker, guard };
@@ -163,31 +165,101 @@ describe("retry through the queue", () => {
     expect(notices).toHaveLength(1);
   });
 
-  it("a broken dead-letter notifier does not change the job", async () => {
-    const clock = createTestClock();
-    const rig = openTestQueue(":memory:", clock);
+  it("a throwing, rejecting or slow notifier never changes or blocks the job", async () => {
+    const cases: [() => void | Promise<void>, string[]][] = [
+      [
+        () => {
+          throw new Error("boom");
+        },
+        ["dead_letter_notify_failed"],
+      ],
+      [() => Promise.reject(new Error("boom")), ["dead_letter_notify_failed"]],
+      [() => new Promise<void>(() => undefined), []], // never settles
+    ];
+    for (const [notifier, expectedErrors] of cases) {
+      const errors: string[] = [];
+      const rig = openTestQueue(":memory:", createTestClock(), undefined, {
+        onDeadLetter: notifier,
+        onError: (c) => errors.push(c),
+      });
+      opened.push(rig.db);
+      const handlers = createJobHandlerRegistry();
+      const worker = createJobWorker({
+        queue: rig.queue,
+        handlers,
+        tools: NO_TOOLS,
+        workerId: "w1",
+      });
+      handlers.register({
+        type: "demo",
+        payloadSchema,
+        run: () => Promise.reject(new JobPermanentError("bad")),
+      });
+      const { job } = rig.queue.enqueue({ type: "demo", payload: { n: 1 } });
+      expect(await worker.runOnce()).toBe(true);
+      expect(rig.queue.get(job.id)?.status).toBe("failed");
+      await flush();
+      expect(errors).toEqual(expectedErrors);
+    }
+  });
+
+  it("rejects an invalid backoff when the worker is built", () => {
+    const rig = openTestQueue();
     opened.push(rig.db);
-    const handlers = createJobHandlerRegistry();
-    const errors: string[] = [];
-    const worker = createJobWorker({
-      queue: rig.queue,
-      handlers,
-      tools: NO_TOOLS,
-      workerId: "w1",
-      onDeadLetter: () => {
-        throw new Error("boom");
-      },
-      onError: (c) => errors.push(c),
-    });
-    handlers.register({
+    expect(() =>
+      createJobWorker({
+        queue: rig.queue,
+        handlers: createJobHandlerRegistry(),
+        tools: NO_TOOLS,
+        workerId: "w1",
+        backoff: { ...DEFAULT_BACKOFF, jitter: 5 },
+      }),
+    ).toThrow();
+  });
+});
+
+describe("dead letter on every failed path", () => {
+  it("notifies for recovery, rejected approvals and too many pauses, once each", async () => {
+    const { queue, clock, notices } = setup();
+    // Recovery: not replay safe.
+    const crashed = queue.enqueue({ type: "demo", payload: { n: 1 } }).job;
+    queue.claimNext("w", 1000);
+    clock.advance(5000);
+    queue.recoverExpired();
+    // Recovery: attempts used up.
+    const spent = queue.enqueue({
       type: "demo",
-      payloadSchema,
-      run: () => Promise.reject(new JobPermanentError("bad")),
-    });
-    const { job } = rig.queue.enqueue({ type: "demo", payload: { n: 1 } });
-    await worker.runOnce();
-    expect(rig.queue.get(job.id)?.status).toBe("failed");
-    expect(errors).toEqual(["dead_letter_notify_failed"]);
+      payload: { n: 2 },
+      replaySafe: true,
+      maxAttempts: 1,
+    }).job;
+    queue.claimNext("w", 1000);
+    clock.advance(5000);
+    queue.recoverExpired();
+    queue.recoverExpired(); // repeating does not notify again
+    // Rejected approval.
+    const rejected = queue.enqueue({ type: "demo", payload: { n: 3 } }).job;
+    const c = queue.claimNext("w", 1000);
+    if (c === undefined) throw new Error("no claim");
+    queue.awaitApproval(c, "apr_1");
+    queue.resolveApproval(rejected.id, "apr_1", false);
+    // Too many pauses.
+    const paused = queue.enqueue({ type: "demo", payload: { n: 4 } }).job;
+    for (let i = 0; i < 6; i += 1) {
+      const claim = queue.claimNext("w", 1000);
+      if (claim === undefined) throw new Error("no claim");
+      queue.awaitApproval(claim, `apr_${String(i)}`);
+      if (queue.get(paused.id)?.status === "awaiting_approval") {
+        queue.resolveApproval(paused.id, `apr_${String(i)}`, true);
+      }
+    }
+    await flush();
+    expect(notices.map((n) => n.jobId).sort()).toEqual(
+      [crashed.id, spent.id, rejected.id, paused.id].sort(),
+    );
+    expect(notices.find((n) => n.jobId === crashed.id)?.errorCodes).toEqual([
+      "interrupted_not_replayed",
+    ]);
   });
 });
 
@@ -280,6 +352,40 @@ describe("idempotent side effects", () => {
     expect(calls).toBe(2);
   });
 
+  it("refuses an async effect and rolls back", async () => {
+    const { db, guard } = setup();
+    db.exec("CREATE TABLE sent (id INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT)");
+    expect(() =>
+      guard.runAtomic("send", "ka", ((tx: SqliteDatabase) => {
+        tx.prepare("INSERT INTO sent (what) VALUES ('x')").run();
+        return Promise.reject(new Error("late"));
+      }) as unknown as () => undefined),
+    ).toThrow("synchronous");
+    await flush();
+    expect(guard.hasCompleted("send", "ka")).toBe(false);
+    expect(db.prepare("SELECT count(*) AS c FROM sent").get()?.["c"]).toBe(0);
+  });
+
+  it("pruning finished jobs also removes their markers", () => {
+    const { queue, db, clock, guard } = setup();
+    queue.enqueue({ type: "send", payload: { n: 1 }, idempotencyKey: "slot-1" });
+    const plain = queue.enqueue({ type: "send", payload: { n: 2 } }).job;
+    const live = queue.enqueue({ type: "send", payload: { n: 3 }, idempotencyKey: "slot-3" }).job;
+    for (let i = 0; i < 2; i += 1) {
+      const claim = queue.claimNext("w", 1000);
+      if (claim === undefined) throw new Error("no claim");
+      guard.runAtomic("send", effectKey(claim.job), () => undefined);
+      queue.complete(claim);
+    }
+    guard.runAtomic("send", effectKey(live), () => undefined);
+    clock.advance(10_000);
+    expect(queue.pruneFinished(clock.now())).toBe(2);
+    expect(guard.hasCompleted("send", "slot-1")).toBe(false);
+    expect(guard.hasCompleted("send", plain.id)).toBe(false);
+    expect(guard.hasCompleted("send", "slot-3")).toBe(true);
+    expect(db.prepare("SELECT count(*) AS c FROM job_effect_markers").get()?.["c"]).toBe(1);
+  });
+
   it("validates scope and key", () => {
     const { guard } = setup();
     expect(() => guard.hasCompleted("Bad Scope", "k")).toThrow();
@@ -330,6 +436,12 @@ describe("user actions", () => {
     if (claim === undefined) throw new Error("no claim");
     queue.fail(claim, "interrupted_not_replayed");
     expect(queue.retryFailed(crashed.id)).toBe("not_retryable");
+    // Not replay safe: refused whatever the code.
+    const unsafe = queue.enqueue({ type: "demo", payload: { n: 4 } }).job;
+    const c3 = queue.claimNext("w9", 1000);
+    if (c3 === undefined) throw new Error("no claim");
+    queue.fail(c3, "handler_error");
+    expect(queue.retryFailed(unsafe.id)).toBe("not_retryable");
     expect(queue.retryFailed(id)).toBe("retried");
   });
 

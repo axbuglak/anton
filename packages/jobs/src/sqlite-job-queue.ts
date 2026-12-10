@@ -28,9 +28,27 @@ import {
 import { MAX_RETRY_DELAY_LIMIT_MS } from "./retry-policy.js";
 import type { JobQueue, RecoveryResult } from "./job-queue.js";
 
+/**
+ * Told once per job that ends `failed` by ANY path: a handler failure, no handler, a bad payload,
+ * too many approval pauses, a rejected approval, recovery out of attempts or not replayable.
+ * Ids, type, attempt count and closed codes only, never a payload or a message. The call is
+ * detached (never awaited, errors caught), so an async or slow notifier cannot block the queue.
+ * P7-02 and P7-05 build on this port.
+ */
+export interface JobDeadLetterNotice {
+  readonly jobId: string;
+  readonly type: string;
+  readonly attempts: number;
+  /** The code of every attempt that has one, oldest first. */
+  readonly errorCodes: readonly string[];
+}
+
 export interface SqliteJobQueueDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
+  readonly onDeadLetter?: (notice: JobDeadLetterNotice) => void | Promise<void>;
+  /** Told a closed code when the notifier itself fails. */
+  readonly onError?: (code: string) => void;
 }
 
 const isoSchema = z.string().refine((v) => new Date(v).toISOString() === v);
@@ -189,6 +207,34 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
     return true;
   };
 
+  /** After commit. Never throws and never waits for the notifier. */
+  const notifyFailed = (jobIds: readonly string[]): void => {
+    const notify = deps.onDeadLetter;
+    if (notify === undefined) return;
+    for (const jobId of jobIds) {
+      try {
+        const job = readJob(jobId);
+        if (job === undefined || job.status !== "failed") continue;
+        const errorCodes = db
+          .prepare("SELECT error_code FROM job_attempts WHERE job_id = ? ORDER BY attempt_number")
+          .all(jobId)
+          .flatMap((row) => (typeof row["error_code"] === "string" ? [row["error_code"]] : []));
+        const notice = { jobId, type: job.type, attempts: job.attempts, errorCodes };
+        void Promise.resolve()
+          .then(() => notify(notice))
+          .catch(() => {
+            deps.onError?.("dead_letter_notify_failed");
+          });
+      } catch {
+        deps.onError?.("dead_letter_notify_failed");
+      }
+    }
+  };
+  const settledFailed = (jobId: string, wrote: boolean): boolean => {
+    if (wrote) notifyFailed([jobId]);
+    return wrote;
+  };
+
   return {
     enqueue(input) {
       const { payloadText, maxAttempts } = validateEnqueue(input);
@@ -296,7 +342,7 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
       ) {
         throw invalid("Invalid retry delay");
       }
-      return withTransaction(db, () => {
+      const wrote = withTransaction(db, () => {
         const row = db
           .prepare(
             `SELECT attempts, max_attempts, replay_safe, cancel_requested FROM jobs
@@ -329,11 +375,12 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
           errorCode,
         );
       });
+      return settledFailed(claim.job.id, wrote);
     },
 
     awaitApproval(claim, approvalId) {
       if (!/^apr_[A-Za-z0-9_]{1,64}$/.test(approvalId)) throw invalid("Invalid approval id");
-      return withTransaction(db, () => {
+      const wrote = withTransaction(db, () => {
         const row = db
           .prepare(
             `SELECT pauses, cancel_requested FROM jobs
@@ -370,10 +417,11 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
           null,
         );
       });
+      return settledFailed(claim.job.id, wrote);
     },
 
     resolveApproval(jobId, approvalId, approved) {
-      return withTransaction(db, () => {
+      const wrote = withTransaction(db, () => {
         const stamp = now();
         const sql = approved
           ? `UPDATE jobs SET status = 'queued', scheduled_at = ?, updated_at = ?
@@ -383,12 +431,19 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
              WHERE id = ? AND approval_id = ? AND status = 'awaiting_approval'`;
         return Number(db.prepare(sql).run(stamp, stamp, jobId, approvalId).changes) > 0;
       });
+      return settledFailed(jobId, wrote);
     },
 
     pruneFinished(olderThan) {
       const cutoff = olderThan.toISOString();
       return withTransaction(db, () => {
         const final = "status IN ('succeeded', 'failed', 'cancelled') AND finished_at < ?";
+        // Markers go with their jobs. They are keyed by the effect key: the job's idempotency
+        // key, else its id (see effectKey).
+        db.prepare(
+          `DELETE FROM job_effect_markers WHERE idempotency_key IN
+             (SELECT COALESCE(idempotency_key, id) FROM jobs WHERE ${final})`,
+        ).run(cutoff);
         db.prepare(
           `DELETE FROM job_attempts WHERE job_id IN (SELECT id FROM jobs WHERE ${final})`,
         ).run(cutoff);
@@ -402,6 +457,8 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
         if (row === undefined) return "not_found";
         const job = toJob(row);
         if (job.status !== "failed") return "not_failed";
+        // A job that may have acted is never run again by a button, whatever its failure code.
+        if (!job.replaySafe) return "not_retryable";
         // A rejected approval, a paused-too-often job and a crashed non-replayable job are not
         // reopened by a button: a person must decide again through the proper path.
         if (NOT_MANUALLY_RETRYABLE.includes(job.lastErrorCode ?? "")) return "not_retryable";
@@ -496,6 +553,7 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
           (status === "queued" ? requeued : status === "failed" ? failed : cancelled).push(job.id);
         }
       });
+      notifyFailed(failed);
       return { requeued, failed, cancelled };
     },
 

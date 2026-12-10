@@ -1,24 +1,18 @@
 import type { JobClaim } from "./job.js";
 import { JOB_ERROR_CODES } from "./job.js";
 import type { JobQueue } from "./job-queue.js";
-import { NO_BACKOFF, decideRetry, errorCodeOf, type BackoffPolicy } from "./retry-policy.js";
+import {
+  NO_BACKOFF,
+  createBackoffPolicy,
+  decideRetry,
+  errorCodeOf,
+  type BackoffPolicy,
+} from "./retry-policy.js";
 import {
   type JobHandlerRegistry,
   type JobHandlerOutcome,
   type JobToolCaller,
 } from "./handler-registry.js";
-
-/**
- * Told when a job is dead-lettered (final `failed` after a handler failure). A port with no
- * concrete notifier here: P7-05 supplies one. Closed codes and ids only, never a payload or a
- * message. `errorCodes` is the code of every attempt, oldest first.
- */
-export interface JobDeadLetterNotice {
-  readonly jobId: string;
-  readonly type: string;
-  readonly attempts: number;
-  readonly errorCodes: readonly string[];
-}
 
 /** What a worker reports about a job: ids, a status and a closed code. Never the payload. */
 export interface JobEvent {
@@ -47,7 +41,6 @@ export interface JobWorkerOptions {
   readonly recoverIntervalMs?: number;
   /** Backoff and the unknown-error rule. Default: retry at once, one retry for unknown errors. */
   readonly backoff?: BackoffPolicy;
-  readonly onDeadLetter?: (notice: JobDeadLetterNotice) => void;
   readonly onEvent?: (event: JobEvent) => void;
   /** Told the closed code of a worker-level failure (never a message). */
   readonly onError?: (code: string) => void;
@@ -71,7 +64,8 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
   const pollMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const recoverMs = options.recoverIntervalMs ?? DEFAULT_RECOVER_INTERVAL_MS;
-  const backoff = options.backoff ?? NO_BACKOFF;
+  // Fail fast at construction, with the same rules as createBackoffPolicy.
+  const backoff = createBackoffPolicy(options.backoff ?? NO_BACKOFF);
   let recoverTimer: NodeJS.Timeout | undefined;
   const emit = (event: JobEvent): void => {
     try {
@@ -158,19 +152,6 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
     }
   }
 
-  function notifyDeadLetter(jobId: string, type: string, attempts: number): void {
-    if (options.onDeadLetter === undefined) return;
-    try {
-      const errorCodes = queue
-        .listAttempts(jobId)
-        .flatMap((attempt) => (attempt.errorCode === null ? [] : [attempt.errorCode]));
-      options.onDeadLetter({ jobId, type, attempts, errorCodes });
-    } catch {
-      // A broken notifier must never change what happens to a job.
-      options.onError?.("dead_letter_notify_failed");
-    }
-  }
-
   // Never leave a job running with no heartbeat: fall back to a fixed, valid code.
   function forceFail(claim: JobClaim): void {
     try {
@@ -226,7 +207,6 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
     const after = queue.get(claim.job.id);
     const retrying = after?.status === "queued" || after?.status === "scheduled";
     finish(claim, retrying ? "retrying" : "failed", code);
-    if (after?.status === "failed") notifyDeadLetter(after.id, after.type, after.attempts);
   }
 
   async function runOnce(): Promise<boolean> {

@@ -28,3 +28,12 @@ P7-01 retried any handler error at once and treated a thrown error as retryable 
 - Jobs survive restart mid-backoff. A flaky handler waits longer each time and stops at the cap.
 - Handlers that act must use the guard or stay `replay_safe: false`.
 - `runChecked` is at-least-once by design and says so.
+
+## Review follow-ups
+
+- `retryFailed` refuses a job that is not `replay_safe` (`not_retryable`), whatever its failure code: a job that may have acted is not run again by a button.
+- `pruneFinished` deletes the `job_effect_markers` of the jobs it prunes in the same transaction (matched on the effect key: the idempotency key, else the job id). A recurring job must put its slot or run id in the idempotency key (`daily-digest:2026-12-10`), never a fixed key, or every run after the first is skipped by its marker. `effectKey` documents this.
+- `runAtomic` takes a synchronous effect (`SyncEffect`, an async function does not compile) and throws `invalid_input` at runtime when the effect returns a thenable, inside the transaction, so the write rolls back.
+- The dead-letter port moved from the worker to the queue (`SqliteJobQueueDeps.onDeadLetter`), so ONE path covers every terminal `failed`: handler failure, no handler, bad payload, `too_many_approval_pauses`, `approval_rejected`, and recovery out of attempts or `interrupted_not_replayed`. It fires after commit, once per transition, detached (`Promise.resolve().then(...).catch(...)`, never awaited), so a slow, async or throwing notifier cannot block the loop or leave an unhandled rejection; a failure is reported as the closed code `dead_letter_notify_failed` through `onError`. P7-02 (pause a failing schedule) and P7-05 (notify) build on it.
+- `createJobWorker` validates `backoff` with `createBackoffPolicy` at construction and fails fast.
+- `runChecked` is at-least-once and not mutually exclusive: a crash between effect and marker repeats it, and two workers (or a replay racing a slow first run) can both pass the check. Use it only against a target that accepts the key or tolerates a repeat; prefer `runAtomic` for anything in SQLite.
