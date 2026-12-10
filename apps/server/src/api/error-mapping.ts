@@ -3,6 +3,7 @@ import type { ApiErrorCode } from "@anton/shared";
 import { MemoryRecordError, type MemoryRecordErrorCode } from "@anton/domain";
 import { MemoryIndexError } from "@anton/memory";
 import { SendMessageError, type SendMessageErrorCode } from "../application/index.js";
+import { ApprovalRequestError, type ApprovalRequestErrorCode } from "./approval-errors.js";
 import { RequestValidationError, type ValidationField } from "./validation.js";
 
 const VALIDATION_FAILED_MESSAGE = "The request is not valid.";
@@ -121,6 +122,25 @@ export const MEMORY_RECORD_ERROR_MAPPING: Record<MemoryRecordErrorCode, ApiError
   },
 };
 
+export const APPROVAL_REQUEST_ERROR_MAPPING: Record<ApprovalRequestErrorCode, ApiErrorMapping> = {
+  stale: {
+    status: 409,
+    code: "approval_stale",
+    message: "This approval can no longer be decided.",
+  },
+  expired: { status: 409, code: "approval_expired", message: "This approval has expired." },
+  not_reviewable: {
+    status: 409,
+    code: "approval_not_reviewable",
+    message: "The full request cannot be shown, so it cannot be approved.",
+  },
+  hash_mismatch: {
+    status: 409,
+    code: "approval_hash_mismatch",
+    message: "The approval does not match what was shown.",
+  },
+};
+
 const MEMORY_UNAVAILABLE_MAPPING: ApiErrorMapping = {
   status: 503,
   code: "memory_unavailable",
@@ -163,6 +183,9 @@ export function resolveApiError(error: unknown): ResolvedApiError | undefined {
   }
   if (error instanceof SendMessageError) {
     return resolveFromMapping(lookup(SEND_MESSAGE_ERROR_MAPPING, error.code));
+  }
+  if (error instanceof ApprovalRequestError) {
+    return resolveFromMapping(lookup(APPROVAL_REQUEST_ERROR_MAPPING, error.code));
   }
   if (error instanceof MemoryIndexError) {
     // Every run-level code (vault gone, too many notes, too deep) is "try again after fixing the vault".

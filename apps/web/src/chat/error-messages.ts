@@ -49,6 +49,16 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
     retryable: false,
   },
   memory_duplicate: { message: "An identical memory already exists.", retryable: false },
+  approval_stale: { message: "This approval can no longer be decided.", retryable: false },
+  approval_expired: { message: "This approval has expired.", retryable: false },
+  approval_not_reviewable: {
+    message: "The full request could not be shown, so it cannot be approved. You can reject it.",
+    retryable: false,
+  },
+  approval_hash_mismatch: {
+    message: "The request changed since you looked at it. Reload and review it again.",
+    retryable: false,
+  },
   memory_content_refused: {
     message: "That text looks like a password or key and cannot be stored.",
     retryable: false,

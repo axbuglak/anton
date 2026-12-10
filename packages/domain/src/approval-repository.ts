@@ -74,6 +74,12 @@ export interface ApprovalRepository {
   /** `createdAt` ASC, then `id` ASC. Throws `run_not_found`. */
   listByRun(runId: string): readonly Approval[];
   /**
+   * Approvals in one status, `createdAt` ASC then `id` ASC, at most `limit` (1..200). Read-only,
+   * for the approval list (P5-04). The status is stored, so an overdue `pending` row is still
+   * listed as pending until the sweep expires it: the caller compares `expiresAt` itself.
+   */
+  listByStatus(status: ApprovalStatus, limit: number): readonly Approval[];
+  /**
    * Compare-and-swap from `pending` to `approved` or `rejected`, only while it has not expired
    * and only while the run is `awaiting_approval` (P5-03, ADR-0039).
    * Throws `approval_not_found` or `invalid_approval` (an actor or decision outside the closed

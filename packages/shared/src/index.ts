@@ -7,6 +7,8 @@ export type {
   AntonEvent,
   AntonEventInput,
   AntonEventType,
+  ApprovalDecidedEvent,
+  ApprovalRequiredEvent,
   AssistantDeltaEvent,
   AssistantMessageEvent,
   RunCancelledEvent,

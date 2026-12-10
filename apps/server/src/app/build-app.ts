@@ -1,5 +1,6 @@
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { ChatApiDeps } from "../api/chat-api-deps.js";
+import { registerApprovalRoutes, type ApprovalApiDeps } from "../api/approval-routes.js";
 import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
 import { registerMemoryRecordRoutes } from "../api/memory-record-routes.js";
@@ -64,6 +65,8 @@ export interface AppDependencies {
   readonly memory?: { readonly service: MemoryService | undefined };
   /** The memory record routes (P4-07). Absent in tests that do not need them. */
   readonly memoryRecords?: MemoryRecordService;
+  /** The approval routes (P5-04). Absent when the server has no tools to approve. */
+  readonly approvalApi?: ApprovalApiDeps;
   /** Only tests pass this, to shorten the defaults. */
   readonly timeouts?: ServerTimeouts;
 }
@@ -112,6 +115,10 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
 
   if (dependencies.memoryRecords !== undefined) {
     registerMemoryRecordRoutes(app, dependencies.memoryRecords);
+  }
+
+  if (dependencies.approvalApi !== undefined) {
+    registerApprovalRoutes(app, dependencies.approvalApi);
   }
 
   if (dependencies.chatApi !== undefined) {

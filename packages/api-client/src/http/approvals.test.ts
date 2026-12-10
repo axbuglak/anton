@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, UnexpectedResponseError } from "../errors.js";
+import type { FetchLike } from "../types.js";
+import { InvalidArgumentError, createApiClient } from "./index.js";
+
+vi.mock("../sse/index.js", () => ({ streamRunEvents: vi.fn() }));
+
+const ID = "apr_01ABC";
+const HASH = "a".repeat(64);
+const dto = {
+  id: ID,
+  runId: "run_01",
+  conversationId: "conv_01",
+  toolId: "obsidian.create",
+  toolName: "obsidian.create",
+  risk: "medium",
+  summary: "Create note",
+  status: "pending",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  expiresAt: "2026-01-01T00:10:00.000Z",
+  decidedAt: null,
+  overdue: false,
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function clientWith(respond: () => Response) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetch: FetchLike = (input, init) => {
+    calls.push({ url: String(input), init: init ?? {} });
+    return Promise.resolve(respond());
+  };
+  return { client: createApiClient({ baseUrl: "http://x", fetch }), calls };
+}
+
+describe("approval client methods", () => {
+  it("lists with an optional status filter", async () => {
+    const { client, calls } = clientWith(() => json({ items: [dto], hasMore: false }));
+    expect((await client.listApprovals()).items).toHaveLength(1);
+    await client.listApprovals({ status: "rejected" });
+    expect(calls[0]?.url).toBe("http://x/api/v1/approvals");
+    expect(calls[1]?.url).toBe("http://x/api/v1/approvals?status=rejected");
+  });
+
+  it("reads a detail and validates the body", async () => {
+    const body = {
+      ...dto,
+      argumentsHash: HASH,
+      arguments: { state: "shown", text: "{}", truncated: false },
+    };
+    const { client } = clientWith(() => json(body));
+    expect((await client.getApproval(ID)).arguments.state).toBe("shown");
+    const bad = clientWith(() => json({ ...body, extra: 1 }));
+    await expect(bad.client.getApproval(ID)).rejects.toBeInstanceOf(UnexpectedResponseError);
+  });
+
+  it("posts approve with only the echoed hash, and reject with an empty body", async () => {
+    const { client, calls } = clientWith(() =>
+      json({ outcome: "decided", status: "approved", resumed: true }),
+    );
+    await client.approve(ID, { argumentsHash: HASH });
+    await client.reject(ID);
+    expect(calls.map((call) => call.url)).toEqual([
+      `http://x/api/v1/approvals/${ID}/approve`,
+      `http://x/api/v1/approvals/${ID}/reject`,
+    ]);
+    expect(calls.map((call) => call.init.method)).toEqual(["POST", "POST"]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ argumentsHash: HASH });
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({});
+  });
+
+  it("maps a stale answer to an ApiError and refuses a malformed id before any request", async () => {
+    const { client, calls } = clientWith(() =>
+      json({ error: { code: "approval_stale", message: "x", requestId: "r" } }, 409),
+    );
+    await expect(client.approve(ID, { argumentsHash: HASH })).rejects.toMatchObject({
+      code: "approval_stale",
+      status: 409,
+    });
+    await expect(client.approve(ID, { argumentsHash: HASH })).rejects.toBeInstanceOf(ApiError);
+    const before = calls.length;
+    await expect(client.approve("../x", { argumentsHash: HASH })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    expect(calls.length).toBe(before);
+  });
+});

@@ -108,3 +108,11 @@ describe("routePath", () => {
     }
   });
 });
+
+describe("approvals route", () => {
+  it("maps /approvals both ways", () => {
+    expect(parseRoute("/approvals", "/")).toEqual({ kind: "approvals" });
+    expect(parseRoute("/approvals/x", "/")).toEqual({ kind: "not_found" });
+    expect(routePath({ kind: "approvals" }, "/anton/")).toBe("/anton/approvals");
+  });
+});

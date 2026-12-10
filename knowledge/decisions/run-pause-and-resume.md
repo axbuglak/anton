@@ -25,3 +25,4 @@ Recorded in docs/adr/0039-run-pause-and-resume.md (ADR-0039). Verified with the 
 - [Durable run state machine](durable-run-state-machine.md)
 - [Tool execution pipeline](../architecture/tool-execution-pipeline.md)
 - [Approval integrity](../requirements/approval-integrity.md)
+- [Approval API and UI (P5-04)](approval-api-and-ui.md)

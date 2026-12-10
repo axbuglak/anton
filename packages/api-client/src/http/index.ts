@@ -1,5 +1,8 @@
 import {
+  approvalDetailSchema,
+  approvalListSchema,
   cancelRunResponseSchema,
+  decideApprovalResponseSchema,
   conversationDtoSchema,
   deleteMemoryRecordResponseSchema,
   healthResponseSchema,
@@ -15,6 +18,9 @@ import {
 } from "@anton/shared";
 import type { AntonEvent } from "@anton/shared";
 import {
+  approvalActionPath,
+  approvalPath,
+  approvalsPath,
   conversationPath,
   conversationsPath,
   healthPath,
@@ -247,6 +253,40 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "DELETE",
         path: memoryRecordPath(id),
         schema: deleteMemoryRecordResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listApprovals: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: approvalsPath(callOptions?.status),
+        schema: approvalListSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getApproval: (id, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: approvalPath(id),
+        schema: approvalDetailSchema,
+        signal: callOptions?.signal,
+      })),
+
+    approve: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: approvalActionPath(id, "approve"),
+        body: { argumentsHash: callOptions.argumentsHash },
+        schema: decideApprovalResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    reject: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: approvalActionPath(id, "reject"),
+        body: {},
+        schema: decideApprovalResponseSchema,
         signal: callOptions?.signal,
       })),
 

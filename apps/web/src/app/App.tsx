@@ -1,5 +1,7 @@
 import type { ApiClient } from "@anton/api-client";
 import { useCallback, useState } from "react";
+import { ApprovalBadge } from "../approvals/ApprovalBadge.js";
+import { ApprovalsProvider } from "../approvals/ApprovalsProvider.js";
 import { ComposerFocusProvider } from "../conversations/composer-focus.js";
 import { RoutedChat } from "../conversations/RoutedChat.js";
 import { useConversationList } from "../conversations/use-conversation-list.js";
@@ -55,7 +57,12 @@ function Workspace() {
     <ComposerFocusProvider>
       <AppShell
         status={<ConnectionIndicator status={status} />}
-        headerNav={<KnowledgeLink />}
+        headerNav={
+          <>
+            <ApprovalBadge />
+            <KnowledgeLink />
+          </>
+        }
         sidebar={({ closeSidebar }) => (
           <WorkspaceSidebar list={list} toasts={toasts.controller} closeSidebar={closeSidebar} />
         )}
@@ -74,7 +81,9 @@ function Workspace() {
 function RoutedWorkspace() {
   return (
     <RouterProvider>
-      <Workspace />
+      <ApprovalsProvider>
+        <Workspace />
+      </ApprovalsProvider>
     </RouterProvider>
   );
 }

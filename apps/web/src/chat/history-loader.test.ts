@@ -402,7 +402,7 @@ describe("loadHistory with tool activity", () => {
 });
 
 describe("loadHistory of a run paused for approval", () => {
-  const call = { id: "call_1", toolName: "obsidian.create", argumentsPreview: null };
+  const call = { id: "call_1", toolName: "obsidian.create", argumentsPreview: "{}" };
   const pages = [
     {
       items: [

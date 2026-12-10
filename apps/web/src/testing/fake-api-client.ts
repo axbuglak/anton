@@ -37,6 +37,11 @@ export function createFakeApiClient(
     confirmMemoryRecord: unexpected("confirmMemoryRecord"),
     rejectMemoryRecord: unexpected("rejectMemoryRecord"),
     deleteMemoryRecord: unexpected("deleteMemoryRecord"),
+    // The shell polls the pending list on every page: by default nothing is waiting.
+    listApprovals: () => Promise.resolve({ items: [], hasMore: false }),
+    getApproval: unexpected("getApproval"),
+    approve: unexpected("approve"),
+    reject: unexpected("reject"),
     streamRunEvents: unexpected("streamRunEvents"),
     ...overrides,
   };

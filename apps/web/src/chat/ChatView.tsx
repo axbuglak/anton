@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { InlineApprovals } from "../approvals/InlineApprovals.js";
 import type { ChatMessage, RunStatus } from "./chat-types.js";
 import { Composer } from "./Composer.js";
 import { MessageList } from "./MessageList.js";
@@ -75,6 +76,10 @@ export function ChatView({
         onReloadHistory={() => {
           run.reloadHistory();
         }}
+      />
+      <InlineApprovals
+        conversationId={conversationId}
+        awaitingApproval={run.status === "awaiting_approval"}
       />
       <RunNotice
         error={run.error}

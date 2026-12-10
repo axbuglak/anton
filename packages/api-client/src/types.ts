@@ -1,5 +1,9 @@
 import type {
   AntonEvent,
+  ApprovalDetail,
+  ApprovalList,
+  ApprovalDto,
+  DecideApprovalResponse,
   CancelRunResponse,
   DeleteMemoryRecordResponse,
   ConversationDto,
@@ -60,6 +64,16 @@ export interface MemoryRecordListOptions extends ListOptions {
   readonly category?: "semantic" | "episodic";
 }
 
+export interface ApprovalListOptions extends CallOptions {
+  /** Default `pending`. */
+  readonly status?: ApprovalDto["status"];
+}
+
+export interface ApproveOptions extends CallOptions {
+  /** The hash the user saw. The server refuses the decision when it differs. */
+  readonly argumentsHash: string;
+}
+
 export interface ReconnectInfo {
   readonly attempt: number;
   readonly delayMs: number;
@@ -116,5 +130,12 @@ export interface ApiClient {
   confirmMemoryRecord(id: string, options?: CallOptions): Promise<MemoryRecordDto>;
   rejectMemoryRecord(id: string, options?: CallOptions): Promise<MemoryRecordDto>;
   deleteMemoryRecord(id: string, options?: CallOptions): Promise<DeleteMemoryRecordResponse>;
+  /** Ids, server summaries and times only: never the arguments. */
+  listApprovals(options?: ApprovalListOptions): Promise<ApprovalList>;
+  /** The exact arguments, plain text, for a pending approval only. Summary and arguments are untrusted. */
+  getApproval(id: string, options?: CallOptions): Promise<ApprovalDetail>;
+  /** Rejects with `ApiError` (409 `approval_stale`, `approval_expired`, `approval_hash_mismatch`, `approval_not_reviewable`). */
+  approve(id: string, options: ApproveOptions): Promise<DecideApprovalResponse>;
+  reject(id: string, options?: CallOptions): Promise<DecideApprovalResponse>;
   streamRunEvents(runId: string, options?: StreamOptions): AsyncGenerator<AntonEvent, void, void>;
 }

@@ -12,6 +12,7 @@ import "./styles/markdown.css";
 import "./styles/conversations.css";
 import "./styles/toast.css";
 import "./styles/memory.css";
+import "./styles/approvals.css";
 
 const container = document.getElementById("root");
 if (container === null) {

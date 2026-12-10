@@ -48,6 +48,7 @@ export interface TestClock extends Clock {
 export interface Session {
   readonly services: ChatServices;
   readonly stack: ApprovalStack;
+  readonly registry: ReturnType<typeof createNativeToolRegistry>;
   readonly useCases: ApprovalUseCases;
   readonly provider: FakeProvider;
   readonly events: AntonEvent[];
@@ -166,6 +167,7 @@ export function createRig(options: RigOptions = {}) {
     session = {
       services,
       stack,
+      registry,
       useCases,
       provider,
       events,

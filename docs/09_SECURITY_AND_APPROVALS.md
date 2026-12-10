@@ -201,6 +201,8 @@ Record:
 
 Avoid logging sensitive content unnecessarily. Audit metadata should be sufficient to reconstruct what happened without copying entire private documents into logs.
 
+## 9.11 Approval API and UI (P5-04)
+
+The user decides in the web app or over HTTP (`GET /api/v1/approvals`, `GET /api/v1/approvals/:id`, `POST .../approve` and `.../reject`, ADR-0040). The actor is always the server's `user`, the request cannot choose it, and there is no bulk or "remember" route. The card shows the server-built summary, the tool's display name and risk, the exact arguments and the full hash. The arguments are read at request time from the paused call, re-verified against the approval's hash, redacted, capped, served in the detail of a pending approval only, and never stored, listed, logged or sent in events. Approve may echo the hash the user saw, and a different hash is refused before anything changes. All of it is shown as plain text. If the arguments cannot be verified, Approve is not offered.
 
 ---
-

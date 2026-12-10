@@ -7,6 +7,7 @@ import {
   assertValidLookup,
   assertValidRunId,
   assertValidNewApproval,
+  isApprovalStatus,
   type Approval,
   type ApprovalActor,
   type ApprovalChangeResult,
@@ -74,6 +75,10 @@ export function createSqliteApprovalRepository(
   );
   const selectByRun = db.prepare(
     `SELECT ${APPROVAL_COLUMNS} FROM approvals WHERE run_id = ? ORDER BY created_at ASC, id ASC`,
+  );
+  const selectByStatus = db.prepare(
+    `SELECT ${APPROVAL_COLUMNS} FROM approvals WHERE status = ?
+     ORDER BY created_at ASC, id ASC LIMIT ?`,
   );
   const insertRow = db.prepare(
     `INSERT INTO approvals (
@@ -224,6 +229,12 @@ export function createSqliteApprovalRepository(
       assertValidRunId(runId);
       if (runExists.get(runId) === undefined) throw new RepositoryError("run_not_found", runId);
       return selectByRun.all(runId).map(mapApprovalRow);
+    },
+    listByStatus: (status, limit) => {
+      if (!isApprovalStatus(status) || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+        throw new RepositoryError("invalid_approval");
+      }
+      return selectByStatus.all(status, limit).map(mapApprovalRow);
     },
     decide,
     revoke,

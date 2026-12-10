@@ -1,4 +1,4 @@
-import { conversationIdSchema, memoryIdSchema, runIdSchema } from "@anton/shared";
+import { approvalIdSchema, conversationIdSchema, memoryIdSchema, runIdSchema } from "@anton/shared";
 import { InvalidArgumentError } from "./http/invalid-argument-error.js";
 
 const API_PREFIX = "/api/v1";
@@ -98,4 +98,17 @@ export function memoryRecordPath(id: string): string {
 
 export function memoryRecordActionPath(id: string, action: "confirm" | "reject"): string {
   return `${memoryRecordPath(id)}/${action}`;
+}
+
+export function approvalsPath(status?: string): string {
+  const base = `${API_PREFIX}/approvals`;
+  return status === undefined ? base : `${base}?${new URLSearchParams({ status }).toString()}`;
+}
+
+export function approvalPath(id: string): string {
+  return `${API_PREFIX}/approvals/${pathSegment(approvalIdSchema, "id", id)}`;
+}
+
+export function approvalActionPath(id: string, action: "approve" | "reject"): string {
+  return `${approvalPath(id)}/${action}`;
 }

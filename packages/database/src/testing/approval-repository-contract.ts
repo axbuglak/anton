@@ -175,6 +175,20 @@ export function runApprovalRepositoryContract(
         expect(fixture.repos.approvals.get(input.id)).toEqual(created);
       });
 
+      it("lists by status, oldest first and bounded, and refuses a bad status or limit", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const first = fixture.repos.approvals.create(newApproval(fixture, run));
+        expect(fixture.repos.approvals.listByStatus("pending", 10).map((a) => a.id)).toEqual([
+          first.id,
+        ]);
+        expect(fixture.repos.approvals.listByStatus("rejected", 10)).toEqual([]);
+        expect(fixture.repos.approvals.listByStatus("pending", 1)).toHaveLength(1);
+        expect(() => fixture.repos.approvals.listByStatus("pending", 0)).toThrow();
+        expect(() => fixture.repos.approvals.listByStatus("pending", 201)).toThrow();
+        expect(() => fixture.repos.approvals.listByStatus("bogus" as "pending", 5)).toThrow();
+      });
+
       it("stores an empty permission list", () => {
         const fixture = setup();
         const run = createRun(fixture);

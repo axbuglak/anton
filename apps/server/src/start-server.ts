@@ -19,6 +19,7 @@ import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
 import { createServerPolicy } from "./policy/create-policy.js";
+import { createApprovalQueries } from "./approval/approval-queries.js";
 import { createApprovalStack } from "./approval/approval-wiring.js";
 import { createApprovalUseCases } from "./approval/decide-approval.js";
 import type { ApprovalUseCases } from "./approval/decide-approval.js";
@@ -208,25 +209,6 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             runResultBudgetChars: config.agent.runResultBudgetChars,
           }),
     });
-    const app = buildApp({
-      loggerInstance: createPinoLogger(loggerOptionsFor(config)),
-      version: readPackageVersion(),
-      now: () => Date.now(),
-      access: createAccessPolicy({
-        port: config.server.port,
-        extraOrigins: config.allowedOrigins,
-      }),
-      memory: { service: memoryService },
-      memoryRecords,
-      chatApi: {
-        chat: services.chat,
-        repositories: services.repositories,
-        bus: services.bus,
-        redactor: createConfiguredRedactor(config),
-        sse: createSseServices({ logger }),
-      },
-    });
-    const chatServices = services;
     approvalUseCases =
       approvalService === undefined || services.chat === undefined
         ? undefined
@@ -238,6 +220,42 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             chat: services.chat,
             logger,
           });
+    const approvalApi =
+      approvalUseCases === undefined || options.toolRegistry === undefined
+        ? undefined
+        : {
+            useCases: approvalUseCases,
+            approvals: services.repositories.approvals,
+            clock,
+            queries: createApprovalQueries({
+              approvals: services.repositories.approvals,
+              runs: services.repositories.runs,
+              messages: services.repositories.messages,
+              catalog: options.toolRegistry,
+              redact: createConfiguredRedactor(config),
+              clock,
+            }),
+          };
+    const app = buildApp({
+      loggerInstance: createPinoLogger(loggerOptionsFor(config)),
+      version: readPackageVersion(),
+      now: () => Date.now(),
+      access: createAccessPolicy({
+        port: config.server.port,
+        extraOrigins: config.allowedOrigins,
+      }),
+      memory: { service: memoryService },
+      memoryRecords,
+      ...(approvalApi === undefined ? {} : { approvalApi }),
+      chatApi: {
+        chat: services.chat,
+        repositories: services.repositories,
+        bus: services.bus,
+        redactor: createConfiguredRedactor(config),
+        sse: createSseServices({ logger }),
+      },
+    });
+    const chatServices = services;
     // Overdue approvals expire at startup, so a run waiting on one continues with "expired".
     // Never aborts the start: the sweep logs its own failures.
     try {

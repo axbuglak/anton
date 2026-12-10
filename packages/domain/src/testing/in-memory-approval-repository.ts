@@ -1,5 +1,6 @@
 import {
   APPROVAL_DECISION_STATUS,
+  isApprovalStatus,
   isOpenApprovalStatus,
   type Approval,
   type ApprovalActor,
@@ -220,6 +221,16 @@ export function createInMemoryApprovalRepository(
       return [...approvals.values()]
         .filter((approval) => approval.runId === runId)
         .sort(byCreation)
+        .map(copy);
+    },
+    listByStatus: (status, limit) => {
+      if (!isApprovalStatus(status) || !Number.isInteger(limit) || limit < 1 || limit > 200) {
+        throw new RepositoryError("invalid_approval");
+      }
+      return [...approvals.values()]
+        .filter((approval) => approval.status === status)
+        .sort(byCreation)
+        .slice(0, limit)
         .map(copy);
     },
     decide,

@@ -418,3 +418,15 @@ P5-03 ([ADR-0039](adr/0039-run-pause-and-resume.md)): pause, resume, restart, ex
 | Decide after the restart       | Approve the pending approval through the `decideApproval` use case (or the P5-04 UI).                                       | The run resumes, the note appears once, and the model answers. Approving a second time changes nothing.                                  |      |
 | Kill the server mid-tool       | Make a slow tool call run, kill the server during it, start again.                                                          | The run is `interrupted`, its call is `interrupted`, and nothing is run again.                                                           |      |
 | Expiry                         | Let an approval pass its lifetime (10 minutes by default) while the server runs.                                            | Within about 30 seconds the run continues with "expired" and the model says it was not done.                                             |      |
+
+## P5-04 approval API and UI
+
+P5-04 ([ADR-0040](adr/0040-approval-api-and-ui.md)): the routes and the card were verified with the fake provider, generated vaults, temp SQLite and jsdom only. These checks need you, a vault (`OBSIDIAN_WRITE_ENABLED=true`, `OBSIDIAN_WRITABLE_FOLDERS=Anton/Inbox`) and the real gateway.
+
+| Check                      | How                                                                                                              | Expected                                                                                                                         | Done |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Reject once, approve once  | In the browser ask Anton to create a note. See the card, click Reject, then ask again and click Approve.         | The first time no file is written and the model says you declined. The second time the note appears once and the model answers.  |      |
+| What you see is what runs  | Compare the arguments block and the summary with the file that was created.                                      | Same folder, title and text. The hash can be expanded in full. Approve is not focused when the card appears.                     |      |
+| Badge from another chat    | Start a request in one conversation, open another one, then use the Approvals link in the header.                | The count is shown, the list has the card with an "Open conversation" link, and deciding there continues the run.                |      |
+| Expiry and keyboard        | Let a card sit past its lifetime. Operate a card with the keyboard only.                                         | The card shows it expired with no buttons. Tab reaches Reject, Approve and the hash expander, and focus moves to the outcome.    |      |
+
