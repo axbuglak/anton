@@ -28,6 +28,7 @@ import {
   type LockoutCheck,
   type LockoutLimiter,
 } from "./lockout-limiter.js";
+import { WEB_UI_ROUTE_PATTERN, isApiPath } from "../app/serve-web.js";
 import type { SessionStreams } from "./session-streams.js";
 import { generateSessionToken, hashToken } from "./tokens.js";
 
@@ -203,8 +204,15 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
     const credential = resolveCredential(request);
     request.credential = credential;
     const routePattern = request.routeOptions.url;
+    // The built UI (static, secret-free) must load before pairing. Its catch-all route is public
+    // for non-API paths only: an unknown /api path is still protected, with no route oracle.
+    const isWebUi =
+      routePattern === WEB_UI_ROUTE_PATTERN &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      !isApiPath(request.url);
     const isPublic =
-      routePattern !== undefined && PUBLIC_ROUTES.has(`${request.method} ${routePattern}`);
+      isWebUi ||
+      (routePattern !== undefined && PUBLIC_ROUTES.has(`${request.method} ${routePattern}`));
     if (isPublic) return;
 
     if (credential.kind !== "valid") {

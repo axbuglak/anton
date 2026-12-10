@@ -1,0 +1,85 @@
+# Production image (P10-01, ADR-0060). Build from the repo root:
+#   docker build -f infrastructure/docker/Containerfile.production -t anton:local .
+#   multi-arch: docker buildx build --platform linux/amd64,linux/arm64 -f ... -t anton:local .
+# Nothing here needs a native toolchain: SQLite is node:sqlite (built into Node), the only build
+# script in the workspace is esbuild, and it is a dev-only tool that never reaches the runtime stage.
+ARG NODE_IMAGE=node:24-bookworm-slim
+
+# ---- build: full install, compile the server packages, build the web UI ----
+FROM ${NODE_IMAGE} AS build
+ENV CI=true
+WORKDIR /app
+RUN corepack enable
+COPY . .
+RUN pnpm install --frozen-lockfile \
+ && pnpm exec tsc -b tsconfig.build.json \
+ && pnpm --filter @anton/web build
+
+# ---- prod-deps: production dependencies of the server and its workspace packages only ----
+FROM ${NODE_IMAGE} AS prod-deps
+ENV CI=true
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/server/package.json apps/server/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY packages/agent-runtime/package.json packages/agent-runtime/package.json
+COPY packages/api-client/package.json packages/api-client/package.json
+COPY packages/database/package.json packages/database/package.json
+COPY packages/domain/package.json packages/domain/package.json
+COPY packages/memory/package.json packages/memory/package.json
+COPY packages/model-providers/package.json packages/model-providers/package.json
+COPY packages/policy/package.json packages/policy/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/tool-registry/package.json packages/tool-registry/package.json
+COPY integrations/obsidian/package.json integrations/obsidian/package.json
+RUN pnpm install --prod --frozen-lockfile --filter "@anton/server..."
+
+# ---- runtime ----
+FROM ${NODE_IMAGE} AS runtime
+ENV NODE_ENV=production \
+    ANTON_DATABASE_PATH=/data/anton.sqlite
+WORKDIR /app
+
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/package.json ./package.json
+COPY --from=prod-deps /app/apps/server/node_modules ./apps/server/node_modules
+COPY --from=prod-deps /app/packages ./packages
+COPY --from=prod-deps /app/integrations ./integrations
+COPY --from=prod-deps /app/apps/server/package.json ./apps/server/package.json
+
+# Compiled output only (no src/, no tests, no tsbuildinfo). Each package keeps its package.json
+# from prod-deps, so the workspace links resolve to dist/.
+COPY --from=build /app/apps/server/dist ./apps/server/dist
+# The system prompt must ship next to dist/ or the server refuses to start (ADR-0024).
+COPY --from=build /app/apps/server/prompts ./apps/server/prompts
+COPY --from=build /app/packages/agent-runtime/dist ./packages/agent-runtime/dist
+COPY --from=build /app/packages/database/dist ./packages/database/dist
+COPY --from=build /app/packages/database/migrations ./packages/database/migrations
+COPY --from=build /app/packages/domain/dist ./packages/domain/dist
+COPY --from=build /app/packages/memory/dist ./packages/memory/dist
+COPY --from=build /app/packages/model-providers/dist ./packages/model-providers/dist
+COPY --from=build /app/packages/policy/dist ./packages/policy/dist
+COPY --from=build /app/packages/shared/dist ./packages/shared/dist
+COPY --from=build /app/packages/tool-registry/dist ./packages/tool-registry/dist
+COPY --from=build /app/integrations/obsidian/dist ./integrations/obsidian/dist
+# The web UI: index.html and assets/ only, nothing else from apps/web (the server serves nothing
+# else either). Source maps are dropped if a build ever emits them.
+COPY --from=build /app/apps/web/dist/index.html ./apps/web/dist/index.html
+COPY --from=build /app/apps/web/dist/assets ./apps/web/dist/assets
+RUN find ./apps/web/dist -name "*.map" -delete \
+ && rm -f ./apps/web/package.json \
+ && mkdir -p /data && chown node:node /data
+
+USER node
+# Loopback by default, as everywhere else. The Compose file sets the non-loopback bind together
+# with ANTON_AUTH_MODE=required and the origin allowlist, which the server demands (ADR-0042).
+ENV ANTON_HOST=127.0.0.1 ANTON_PORT=3000
+EXPOSE 3000
+VOLUME ["/data"]
+
+# Node's fetch, no curl in the slim image. The Host sent is 127.0.0.1:<port>, always allowed.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.ANTON_PORT||3000)+'/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+CMD ["node", "apps/server/dist/main.js"]

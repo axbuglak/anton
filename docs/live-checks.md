@@ -460,3 +460,7 @@ The security suite ([ADR-0043](adr/0043-security-test-suite.md), [review](securi
 | Pair a phone over Tailscale    | Set `ANTON_HOST` to the Tailscale address and `ANTON_ALLOWED_ORIGINS` to the HTTPS URL, put HTTPS in front, then pair.     | Pairing works over HTTPS only (Secure cookie). Plain http does not sign in.                                                      |      |
 | Revoke a session               | Pair a second browser, then revoke it from Sessions in the first.                                                          | The second browser loses access on its next action, and an open answer stream in it stops.                                       |      |
 | Read the audit timeline        | After the approval flow open `/audit` for the run.                                                                         | run.started through run.finished in order, linked to the approval and execution ids, with no note text, prompt or path in a row. |      |
+
+## P10-01 production image (user)
+
+Verified once with podman on an arm64 Linux VM: the image built, ran as uid 1000 with a read-only root, served `/c/<id>` with the three headers, kept `/api` JSON, contained only `index.html` and `assets/`, and had no `.env*` file. Not verified: Docker itself, amd64, `docker compose up` with `compose.production.yaml`, the `HEALTHCHECK` (podman's default OCI format drops it; build with `--format docker` or let Compose's `healthcheck:` run it), a data-persistence restart, the vault override mount permissions, and a chat round trip with a real browser.

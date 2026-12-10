@@ -57,6 +57,8 @@ export interface ApiHarnessOptions {
   /** False builds the app without a provider, so `chat` is undefined. Defaults to true. */
   readonly withModel?: boolean;
   readonly maxSseConnections?: number;
+  /** Serves a built web UI directory (P10-01). */
+  readonly webRoot?: string;
   /** Shortened server timeouts, to prove their behaviour without waiting. */
   readonly timeouts?: ServerTimeouts;
   /** Replaces the system clock, so a test can order timestamps without waiting for real time. */
@@ -443,6 +445,7 @@ export class ApiHarness {
         access,
         ...(this.options.timeouts === undefined ? {} : { timeouts: this.options.timeouts }),
         memoryRecords,
+        ...(this.options.webRoot === undefined ? {} : { webRoot: this.options.webRoot }),
         ...(this.options.onRoute === undefined ? {} : { onRoute: this.options.onRoute }),
         ...(authStore === undefined
           ? {}

@@ -1,0 +1,58 @@
+# Production Compose for a Linux host (P10-01, ADR-0060). From the repo root:
+#   cp infrastructure/docker/env.production.example .env.production   # then edit it
+#   docker compose -f infrastructure/docker/compose.production.yaml up -d --build
+#   docker compose -f infrastructure/docker/compose.production.yaml logs anton | grep "SETUP TOKEN"
+# To mount an Obsidian vault add the override file:
+#   docker compose -f infrastructure/docker/compose.production.yaml \
+#                  -f infrastructure/docker/compose.vault.yaml up -d
+# Secrets live in .env.production (gitignored and dockerignored), never in the image.
+name: anton
+
+services:
+  anton:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Containerfile.production
+    image: anton:local
+    env_file:
+      - path: ../../.env.production
+        required: true
+    environment:
+      NODE_ENV: production
+      # Inside the container the server must listen on all interfaces so the published port
+      # reaches it. The server only starts like that with ANTON_AUTH_MODE=required and an
+      # ANTON_ALLOWED_ORIGINS list (set in .env.production), and refuses to start otherwise.
+      ANTON_HOST: 0.0.0.0
+      ANTON_PORT: "3000"
+      ANTON_DATABASE_PATH: /data/anton.sqlite
+    # Published on the host's loopback only. Reaching it from other devices is a deliberate
+    # step (Tailscale, P10-04): change this line, never publish on a public interface.
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - anton-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # No Docker socket, no elevated mode, no host network.
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 256
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  anton-data:

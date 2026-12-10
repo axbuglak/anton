@@ -13,6 +13,7 @@ import { registerMessageRoutes } from "../api/message-routes.js";
 import { registerRunRoutes } from "../api/run-routes.js";
 import { registerAuth, registerLocalhostActor } from "../auth/register-auth.js";
 import type { AuthDeps } from "../auth/register-auth.js";
+import { isApiPath, registerWebUi } from "./serve-web.js";
 import { registerSseShutdown } from "../sse/register-sse-shutdown.js";
 import { enforceAccessPolicy, type AccessPolicy } from "./access-policy.js";
 import { registerJsonBodyParser } from "./json-body-parser.js";
@@ -73,6 +74,8 @@ export interface AppDependencies {
   readonly approvalApi?: ApprovalApiDeps;
   /** The read-only audit routes (P5-05). */
   readonly auditApi?: AuditApiDeps;
+  /** The built web UI directory (P10-01). Absent in development and tests: no UI is served. */
+  readonly webRoot?: string;
   /** Only tests pass this, to shorten the defaults. */
   readonly timeouts?: ServerTimeouts;
   /**
@@ -109,6 +112,15 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
   // onSend runs for error responses too, so every response carries the ID.
   app.addHook("onSend", (request, reply, payload, done) => {
     reply.header(REQUEST_ID_HEADER, request.id);
+    done(null, payload);
+  });
+
+  // API answers carry session-scoped data: never cached by a browser or proxy. SSE hijacks its
+  // reply and writes its own headers, so it does not pass here.
+  app.addHook("onSend", (request, reply, payload, done) => {
+    if (isApiPath(request.url) && reply.getHeader("cache-control") === undefined) {
+      void reply.header("cache-control", "no-store");
+    }
     done(null, payload);
   });
 
@@ -156,6 +168,9 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     registerRunRoutes(app, dependencies.chatApi);
     registerSseShutdown(app, dependencies.chatApi.sse.registry);
   }
+
+  // Last: the UI answers every GET that no API route took (ADR-0060).
+  if (dependencies.webRoot !== undefined) registerWebUi(app, dependencies.webRoot);
 
   return app;
 }

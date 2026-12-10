@@ -1,0 +1,16 @@
+# Override: mounts an Obsidian vault. Set ANTON_VAULT_DIR to the vault's absolute host path.
+# The vault is read-only, except its Anton/ folder, which is the only place Anton may write
+# (ADR-0028, ADR-0033). The Anton/ folder must exist on the host before the first start.
+# The container user (uid 1000, "node") needs write permission on Anton/ and read on the rest.
+services:
+  anton:
+    environment:
+      OBSIDIAN_VAULT_PATH: /vault
+    volumes:
+      - type: bind
+        source: ${ANTON_VAULT_DIR:?set ANTON_VAULT_DIR to the vault path}
+        target: /vault
+        read_only: true
+      - type: bind
+        source: ${ANTON_VAULT_DIR:?set ANTON_VAULT_DIR to the vault path}/Anton
+        target: /vault/Anton

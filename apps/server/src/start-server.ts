@@ -66,6 +66,8 @@ export interface StartServerOptions {
    * Omit it for no tools (tests).
    */
   readonly toolRegistry?: ToolRegistry;
+  /** The built web UI directory. Production entry only: absent means API only (P10-01). */
+  readonly webRoot?: string;
   /**
    * Where the one-time setup token line goes (`required` mode, no owner yet). Defaults to
    * stdout. It is not the logger: the token is a secret and is shown once, here only.
@@ -298,6 +300,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         access,
         streams: createSessionStreams(),
       },
+      ...(options.webRoot === undefined ? {} : { webRoot: options.webRoot }),
       memory: { service: memoryService },
       memoryRecords,
       auditApi: { audit },

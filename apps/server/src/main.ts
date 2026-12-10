@@ -9,6 +9,7 @@ import { createLogger } from "./logging/create-logger.js";
 import { createModelProvider, modelIdOf } from "./providers/create-model-provider.js";
 import { createProviderCallLogger } from "./providers/log-provider-call.js";
 import { loggerOptionsFor, startServer } from "./start-server.js";
+import { defaultWebRoot } from "./app/serve-web.js";
 import { createNativeToolRegistry } from "./tools/native-tools.js";
 import { wireMcp } from "./wire-mcp.js";
 
@@ -33,8 +34,15 @@ async function main(): Promise<void> {
     );
   }
 
+  // The UI is served in production only (Vite serves it in development, ADR-0060).
+  const webRoot = config.environment === "production" ? defaultWebRoot() : undefined;
+  if (config.environment === "production" && webRoot === undefined) {
+    logger.warn({}, "web UI build not found (apps/web/dist): serving the API only");
+  }
+
   const server = await startServer({
     config,
+    ...(webRoot === undefined ? {} : { webRoot }),
     modelProvider,
     logger,
     systemPrompt,
