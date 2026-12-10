@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-server",
+  "description": "The configured Anton server origin may call the three bridge commands and nothing else. Keep the URL equal to serverOrigin in desktop.config.json.",
+  "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:3000/*"]
+  },
+  "permissions": ["allow-open-or-focus", "allow-notify", "allow-set-badge"]
+}

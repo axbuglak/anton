@@ -64,3 +64,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0067](0067-web-search-limits-and-privacy.md)                        | Web search limits, privacy and failure behaviour        | Accepted | 2026-12-10 |
 | [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
 | [0071](0071-pwa-static-files-served-by-the-backend.md)               | PWA static files served by the backend                  | Accepted | 2026-12-10 |
+| [0072](0072-desktop-shell-security-configuration.md)                 | Desktop shell security configuration                    | Accepted | 2026-12-10 |

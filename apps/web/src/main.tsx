@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.js";
 import { readApiBaseUrl } from "./config/api-base-url.js";
+import { DesktopQuickInputFocus } from "./desktop/DesktopQuickInputFocus.js";
 import { registerServiceWorker } from "./pwa/register-service-worker.js";
 import { createRootOptions } from "./root-options.js";
 import "./styles/theme.css";
@@ -24,6 +25,7 @@ if (container === null) {
 createRoot(container, createRootOptions(import.meta.env.DEV)).render(
   <StrictMode>
     <App createClient={() => createApiClient({ baseUrl: readApiBaseUrl() })} />
+    <DesktopQuickInputFocus />
   </StrictMode>,
 );
 

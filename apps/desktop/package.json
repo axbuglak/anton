@@ -1,0 +1,7 @@
+{
+  "name": "@anton/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "macOS shell: a Tauri 2 window that loads the configured Anton server origin. No UI and no secrets are bundled."
+}
