@@ -24,7 +24,9 @@
     "auth:revoke-all": "pnpm --filter @anton/server auth:revoke-all",
     "memory:bench": "pnpm --filter @anton/server memory:bench",
     "retrieval:eval": "pnpm --filter @anton/server retrieval:eval",
-    "dev:fake": "pnpm --filter @anton/server dev:fake"
+    "dev:fake": "pnpm --filter @anton/server dev:fake",
+    "container:podman": "podman compose -f infrastructure/docker/compose.yaml up --build",
+    "container:docker": "docker compose -f infrastructure/docker/compose.yaml up --build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

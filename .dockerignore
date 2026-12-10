@@ -14,7 +14,12 @@ node_modules/
 dist/
 **/dist/
 coverage/
-*.tsbuildinfo
+# Incremental build state must go with dist/: a copied tsbuildinfo without its dist/ makes
+# `tsc -b` skip the build and every workspace import fails with TS6305. `**/` is required,
+# a bare pattern only matches the build-context root.
+**/*.tsbuildinfo
+**/.cache/
+.log/
 
 .git/
 .claude/
