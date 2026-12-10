@@ -41,3 +41,31 @@ export {
   createJobWorker,
 } from "./job-worker.js";
 export type { JobEvent, JobWorker, JobWorkerOptions } from "./job-worker.js";
+export {
+  EVENT_CATEGORIES,
+  EventDispatchError,
+  MAX_EVENT_ID_CHARS,
+  defineEvent,
+} from "./events/event.js";
+export type {
+  AppEvent,
+  EnqueueFromHandler,
+  EventCategory,
+  EventDefinition,
+  EventErrorCode,
+  EventHandler,
+  HandlerContext,
+  HandlerFailureCode,
+} from "./events/event.js";
+export {
+  DEFAULT_DEDUPE_MAX_AGE_MS,
+  DEFAULT_DEDUPE_MAX_ROWS,
+  DEFAULT_HANDLER_TIMEOUT_MS,
+  createEventDispatcher,
+} from "./events/event-dispatcher.js";
+export type {
+  DispatchResult,
+  EventDispatcher,
+  EventDispatcherOptions,
+  HandlerFailure,
+} from "./events/event-dispatcher.js";

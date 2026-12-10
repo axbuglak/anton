@@ -2,8 +2,11 @@ import type { SqliteDatabase } from "@anton/database";
 import type { Clock, IdGenerator } from "@anton/domain";
 import {
   createJobHandlerRegistry,
+  createEventDispatcher,
   createJobWorker,
   createSqliteJobQueue,
+  type EventDefinition,
+  type EventDispatcher,
   type JobHandlerRegistry,
   type JobQueue,
   type JobToolCaller,
@@ -24,6 +27,8 @@ export interface JobsStack {
   readonly queue: JobQueue;
   /** Later PRDs register their job types here, before or after start. */
   readonly handlers: JobHandlerRegistry;
+  /** Application reactions; slow work is only queued (ADR-0052). Not the run SSE bus. */
+  readonly events: EventDispatcher;
   stop(): Promise<void>;
 }
 
@@ -38,6 +43,8 @@ export function wireJobs(parts: {
   readonly ids: IdGenerator;
   readonly logger: Logger;
   readonly tools?: JobToolCaller;
+  /** Event types later PRDs declare. Empty until then. */
+  readonly eventDefinitions?: readonly EventDefinition[];
 }): JobsStack {
   const { logger } = parts;
   const queue = createSqliteJobQueue(parts.database, { clock: parts.clock, ids: parts.ids });
@@ -63,6 +70,15 @@ export function wireJobs(parts: {
       logger.error({ code }, "job worker error");
     },
   });
+  const events = createEventDispatcher({
+    database: parts.database,
+    queue,
+    clock: parts.clock,
+    definitions: parts.eventDefinitions ?? [],
+    onHandlerError: (failure) => {
+      logger.error({ ...failure }, "event handler failed");
+    },
+  });
   worker.start();
-  return { queue, handlers, stop: () => worker.stop() };
+  return { queue, handlers, events, stop: () => worker.stop() };
 }
