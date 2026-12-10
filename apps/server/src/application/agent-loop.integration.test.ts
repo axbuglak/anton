@@ -747,6 +747,7 @@ describe("failures inside the loop", { timeout: TEST_TIMEOUT_MS }, () => {
         buildToolStack(parts, {
           executor: () => ({
             execute: () => Promise.reject(new ToolPipelineError("intent_not_recorded")),
+            executeOrPause: () => Promise.reject(new ToolPipelineError("intent_not_recorded")),
           }),
         }),
     });

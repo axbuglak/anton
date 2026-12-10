@@ -49,6 +49,7 @@ export {
   RUN_STATUSES,
   RUN_TRANSITIONS,
   RUN_TRANSITION_REASONS,
+  RECONCILED_RUN_STATUSES,
   TERMINAL_RUN_STATUSES,
   TRANSIENT_RUN_STATUSES,
   assertRunTransition,
@@ -131,6 +132,9 @@ export {
 export type {
   AntonEvent,
   AntonEventInput,
+  ApprovalDecidedEvent,
+  ApprovalDecidedStatus,
+  ApprovalRequiredEvent,
   AntonEventType,
   AssistantDeltaEvent,
   AssistantMessageEvent,

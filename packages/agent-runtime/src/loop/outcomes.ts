@@ -90,6 +90,14 @@ export function internalFailureOutcome(run: RunContext, error: unknown, text = "
   };
 }
 
+export function awaitingApprovalOutcome(run: RunContext, approvalId: string): LoopOutcome {
+  run.deps.logger.info(
+    { runId: run.input.runId, round: run.state.round, approvalId },
+    "Agent run paused for approval.",
+  );
+  return { kind: "awaiting_approval", approvalId };
+}
+
 export function cancelledOutcome(run: RunContext, text = ""): LoopOutcome {
   return {
     kind: "cancelled",

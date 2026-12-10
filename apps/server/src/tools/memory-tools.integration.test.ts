@@ -198,7 +198,11 @@ describe("memory.remember through the real pipeline (user policy file allows it)
       source: { type: "message", conversationId: harness.runOf(runId).conversationId },
     });
     expect(saved?.source.ref).toBe(harness.runOf(runId).userMessageId);
-    expect(lastToolText(harness)).toContain("Saved as a confirmed memory");
+    // The exact fixed text: the model is never told whether the memory is confirmed (stored state).
+    expect(lastToolText(harness)).toContain(
+      '{\\"status\\":\\"accepted\\",\\"message\\":\\"The memory was handed to the application. Whether it becomes a confirmed memory is decided by the application, not by you: do not tell the user it is stored as fact.\\"}',
+    );
+    expect(lastToolText(harness)).not.toContain("mem_");
     // Searchable at once.
     expect(memory.search("dark mode")).toHaveLength(1);
   });
@@ -219,7 +223,7 @@ describe("memory.remember through the real pipeline (user policy file allows it)
       confidence: "low",
       source: { type: "conversation" },
     });
-    expect(lastToolText(harness)).toContain("NOT a confirmed memory");
+    expect(lastToolText(harness)).toContain("do not tell the user it is stored as fact");
     expect(memory.search("night owl")).toEqual([]);
   });
 

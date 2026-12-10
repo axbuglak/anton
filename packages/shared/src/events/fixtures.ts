@@ -32,6 +32,23 @@ export const VALID_EVENTS: readonly AntonEvent[] = [
   },
   {
     ...ENVELOPE,
+    type: "approval.required",
+    payload: {
+      approvalId: "apr_01ABC",
+      callOrdinal: 1,
+      toolId: "obsidian.create",
+      risk: "medium",
+      summary: 'Create note (obsidian.create, medium risk); Folder: "Anton/Inbox"',
+      expiresAt: "2026-01-02T03:14:05.678Z",
+    },
+  },
+  {
+    ...ENVELOPE,
+    type: "approval.decided",
+    payload: { approvalId: "apr_01ABC", status: "approved" },
+  },
+  {
+    ...ENVELOPE,
     type: "run.completed",
     payload: {
       messageId: "msg_01DEF",

@@ -8,6 +8,7 @@ export interface ToolActivityProps {
 // Text for every status, so the meaning never rests on colour or an icon alone.
 const STATUS_LABEL: Record<ToolActivityStatus, string> = {
   running: "Running",
+  waiting: "Waiting for your approval",
   done: "Done",
   failed: "Failed",
   rejected: "Not allowed",

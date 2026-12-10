@@ -14,6 +14,7 @@ import type {
   ModelTurnResult,
   RunStatePort,
   ToolCompletedPayload,
+  ApprovalRequiredPayload,
   ToolRequestedPayload,
   ToolResultMeta,
   ToolRoundMeta,
@@ -159,7 +160,8 @@ export type RecordedLoopEvent =
   | { readonly type: "assistantMessage"; readonly messageId: string; readonly text: string }
   | ({ readonly type: "toolRequested" } & ToolRequestedPayload)
   | ({ readonly type: "toolStarted" } & ToolStartedPayload)
-  | ({ readonly type: "toolCompleted" } & ToolCompletedPayload);
+  | ({ readonly type: "toolCompleted" } & ToolCompletedPayload)
+  | ({ readonly type: "approvalRequired" } & ApprovalRequiredPayload);
 
 export interface RecordingLoopEvents extends LoopEvents {
   readonly events: readonly RecordedLoopEvent[];
@@ -184,6 +186,10 @@ export function createRecordingLoopEvents(journal: Journal = []): RecordingLoopE
     toolCompleted(payload) {
       events.push({ type: "toolCompleted", ...payload });
       journal.push(`event.toolCompleted ${String(payload.callOrdinal)}`);
+    },
+    approvalRequired(payload) {
+      events.push({ type: "approvalRequired", ...payload });
+      journal.push(`event.approvalRequired ${String(payload.callOrdinal)}`);
     },
   };
 }
@@ -235,6 +241,10 @@ export function createScriptedToolExecutor(
       journal.push(`executor.execute ${call.id}`);
       const step = typeof steps === "function" ? steps() : steps[calls.length - 1];
       return resolveStep(step ?? succeededResult(call), [call, scope]);
+    },
+    // The scripted executor never pauses: a pausing test supplies its own executor.
+    executeOrPause(call, scope) {
+      return this.execute(call, scope);
     },
   };
 }

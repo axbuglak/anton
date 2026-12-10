@@ -27,8 +27,10 @@ import type { ToolExecutionRepository } from "../tool-execution-repository.js";
 
 export interface ApprovalStoreLookups {
   runExists(runId: string): boolean;
-  /** True while the run is not in a terminal status. */
-  runIsActive(runId: string): boolean;
+  /** True while the run is paused for a decision (`awaiting_approval`). */
+  runAwaitsApproval(runId: string): boolean;
+  /** True while the run executes a call it was resumed for (`tool_running`). */
+  runIsExecuting(runId: string): boolean;
 }
 
 function copy(approval: Approval): Approval {
@@ -133,7 +135,7 @@ export function createInMemoryApprovalRepository(
         decidedAt: now,
         decidedBy: actor,
       }),
-      (current) => !isOverdue(current, now) && lookups.runIsActive(current.runId),
+      (current) => !isOverdue(current, now) && lookups.runAwaitsApproval(current.runId),
     );
   }
 
@@ -184,7 +186,7 @@ export function createInMemoryApprovalRepository(
     if (current.runId !== input.execution.runId) {
       return { outcome: "refused", reason: "run_mismatch", actualStatus: current.status };
     }
-    if (!lookups.runIsActive(current.runId)) {
+    if (!lookups.runIsExecuting(current.runId)) {
       return { outcome: "refused", reason: "run_not_active", actualStatus: current.status };
     }
     // `begin` validates before it stores, so when it throws nothing has changed, the approval

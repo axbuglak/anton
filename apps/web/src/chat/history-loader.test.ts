@@ -400,3 +400,39 @@ describe("loadHistory with tool activity", () => {
     expect(messages.map((m) => m.toolCalls?.[0]?.status)).toEqual(["done", "failed"]);
   });
 });
+
+describe("loadHistory of a run paused for approval", () => {
+  const call = { id: "call_1", toolName: "obsidian.create", argumentsPreview: null };
+  const pages = [
+    {
+      items: [
+        messageDto({ id: "msg_u", sequence: 1, role: "user", text: "save it" }),
+        messageDto({ id: "msg_a", sequence: 2, role: "assistant", text: "", toolCalls: [call] }),
+      ],
+      nextCursor: null,
+    },
+  ];
+
+  it("shows the call without a result as waiting while its run is paused", async () => {
+    const { api } = clientWithPages(pages);
+
+    const { messages } = await loadHistory(
+      api,
+      TEST_CONVERSATION_ID,
+      new AbortController().signal,
+      {
+        pausedRun: true,
+      },
+    );
+
+    expect(messages[1]?.toolCalls?.[0]?.status).toBe("waiting");
+  });
+
+  it("still reads a call without a result as failed when the run is not paused", async () => {
+    const { api } = clientWithPages(pages);
+
+    const { messages } = await loadHistory(api, TEST_CONVERSATION_ID, new AbortController().signal);
+
+    expect(messages[1]?.toolCalls?.[0]?.status).toBe("failed");
+  });
+});

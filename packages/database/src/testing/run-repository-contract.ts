@@ -3,6 +3,7 @@ import {
   RUN_ERROR_CODE_VALUES,
   RUN_STATUSES,
   TERMINAL_RUN_STATUSES,
+  RECONCILED_RUN_STATUSES,
   TRANSIENT_RUN_STATUSES,
   assistantMessage,
   userMessage,
@@ -962,7 +963,8 @@ export function runRunRepositoryContract(
     describe("interruptUnfinished", () => {
       it("interrupts every transient run with one history row each", () => {
         const fixture = setup();
-        const runs = TRANSIENT_RUN_STATUSES.map((status) => runIn(fixture, status));
+        // `awaiting_approval` waits for a person and survives a restart (ADR-0039).
+        const runs = RECONCILED_RUN_STATUSES.map((status) => runIn(fixture, status));
         fixture.clock.tick();
 
         const interruptedIds = fixture.repos.runs.interruptUnfinished("server_restart");
@@ -1019,10 +1021,25 @@ export function runRunRepositoryContract(
         const fixture = setup();
         expect(fixture.repos.runs.interruptUnfinished("server_restart")).toEqual([]);
 
-        const stuck = runIn(fixture, "awaiting_approval");
+        const stuck = runIn(fixture, "tool_running");
         fixture.repos.runs.interruptUnfinished("server_restart");
 
         expect(createRun(fixture, stuck.conversationId).status).toBe("received");
+      });
+
+      it("leaves a run that waits for approval untouched, and lists it", () => {
+        const fixture = setup();
+        const waiting = runIn(fixture, "awaiting_approval");
+        const running = runIn(fixture, "tool_running");
+
+        const interrupted = fixture.repos.runs.interruptUnfinished("server_restart");
+
+        expect(interrupted).toEqual([running.id]);
+        expect(fixture.repos.runs.get(waiting.id)).toEqual(waiting);
+        expect(fixture.repos.runs.listAwaitingApproval().map((run) => run.id)).toEqual([
+          waiting.id,
+        ]);
+        expect(fixture.repos.runs.listTransitions(waiting.id).at(-1)?.to).toBe("awaiting_approval");
       });
 
       it("keeps links and error fields of the run it interrupts", () => {

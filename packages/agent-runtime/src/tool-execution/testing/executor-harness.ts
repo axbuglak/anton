@@ -7,6 +7,7 @@ import type {
   ToolRegistry,
   ValidatedInput,
 } from "@anton/tool-registry";
+import type { ApprovalGate } from "../approval-gate.js";
 import type {
   PolicyGate,
   Scheduler,
@@ -147,6 +148,8 @@ export interface HarnessOptions {
   readonly maxResultChars?: number;
   readonly executorOptions?: ToolExecutorOptions;
   readonly scheduler?: Scheduler;
+  /** The approval port. Absent: `require_approval` is a hard stop. */
+  readonly approvals?: ApprovalGate;
 }
 
 export function createExecutorHarness(options: HarnessOptions = {}): ExecutorHarness {
@@ -163,6 +166,7 @@ export function createExecutorHarness(options: HarnessOptions = {}): ExecutorHar
     logger,
     scheduler: options.scheduler ?? NEVER_FIRING_SCHEDULER,
     ...(options.maxResultChars === undefined ? {} : { maxResultChars: options.maxResultChars }),
+    ...(options.approvals === undefined ? {} : { approvals: options.approvals }),
   };
   const executor = createToolExecutor(deps, options.executorOptions);
   return {

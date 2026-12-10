@@ -1,6 +1,6 @@
 import { ApiError, NetworkError, ReplayGapError, StreamAbandonedError } from "@anton/api-client";
 import type { ApiClient, StreamOptions } from "@anton/api-client";
-import type { MessageDto } from "@anton/shared";
+import type { MessageDto, RunDto } from "@anton/shared";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { Activity, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
   TEST_RUN_ID,
   TEST_SECOND_ASSISTANT_MESSAGE_ID,
   TEST_USER_MESSAGE_ID,
+  approvalRequired,
   assistantMessage,
   delta,
   resetEventSeq,
@@ -68,6 +69,8 @@ interface Server {
   messages: MessageDto[];
   /** Makes `getConversation` fail from the very first call (the mount effect runs inside render). */
   conversationError?: Error;
+  /** What the stored run says. Default: `completed`, so a lost stream reloads as before. */
+  runStatus?: RunDto["status"];
 }
 
 function replayGap(): ReplayGapError {
@@ -115,6 +118,24 @@ function setup(setupOptions: SetupOptions = {}) {
       : Promise.reject(server.conversationError),
   );
   const listMessages = vi.fn(() => Promise.resolve({ items: server.messages, nextCursor: null }));
+  const getRun = vi.fn((id: string) =>
+    Promise.resolve({
+      id,
+      conversationId: TEST_CONVERSATION_ID,
+      status: server.runStatus ?? "completed",
+      providerId: "fake",
+      modelId: null,
+      userMessageId: TEST_USER_MESSAGE_ID,
+      assistantMessageId: null,
+      startedAt: "2026-01-02T03:04:05.000Z",
+      updatedAt: "2026-01-02T03:04:05.000Z",
+      completedAt: null,
+      error: null,
+      finishReason: null,
+      usage: null,
+      sources: [],
+    } as RunDto),
+  );
   const streamRunEvents = vi.fn((runId: string, options?: StreamOptions) => {
     if (options !== undefined) streamOptions.push(options);
     return run.stream(runId, options);
@@ -125,6 +146,7 @@ function setup(setupOptions: SetupOptions = {}) {
     createConversation,
     getConversation,
     listMessages,
+    getRun,
     streamRunEvents,
   });
 
@@ -1643,5 +1665,54 @@ describe("tool activity", () => {
       status: "done",
       resultPreview: HOSTILE,
     });
+  });
+});
+
+describe("a run paused for approval", () => {
+  it("stays attached and waiting when the stream says run_not_found after a restart", async () => {
+    const harness = setup({ server: { runStatus: "awaiting_approval" } });
+    await startRun(harness);
+    harness.run.push(runStarted());
+    await settle();
+
+    harness.run.fail(apiError("run_not_found", 404));
+    await settle();
+
+    expect(harness.result.current.status).toBe("awaiting_approval");
+    expect(harness.result.current.error).toBeNull();
+    // Stop stays available: the run is still the conversation's active run.
+    expect(harness.result.current.canSend).toBe(false);
+    act(() => {
+      harness.result.current.cancel();
+    });
+    expect(harness.cancelRun).toHaveBeenCalledWith(TEST_RUN_ID, expect.anything());
+  });
+
+  it("shows the waiting state after a reload while the run is paused (no events to replay)", async () => {
+    const harness = setup({
+      server: { activeRunId: TEST_RUN_ID, runStatus: "awaiting_approval" },
+    });
+    await settle();
+
+    expect(harness.result.current.status).toBe("awaiting_approval");
+    expect(harness.result.current.canSend).toBe(false);
+  });
+
+  it("approval.required then a closed stream with no terminal event does not read as failed", async () => {
+    const harness = setup({ server: { runStatus: "awaiting_approval" } });
+    await startRun(harness);
+    harness.run.push(runStarted());
+    harness.run.push(assistantMessage("Saving."));
+    harness.run.push(toolRequested());
+    harness.run.push(toolStarted());
+    harness.run.push(approvalRequired());
+    await settle();
+    expect(harness.result.current.status).toBe("awaiting_approval");
+
+    harness.run.end();
+    await settle();
+
+    expect(harness.result.current.status).not.toBe("failed");
+    expect(harness.result.current.error).toBeNull();
   });
 });

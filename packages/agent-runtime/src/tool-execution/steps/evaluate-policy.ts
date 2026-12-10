@@ -53,9 +53,9 @@ export interface EvaluatePolicyDeps {
  * `policy_error`. Logged by sanitized class or a fixed label only, never by the content of what
  * the gate said.
  *
- * `require_approval` is a HARD STOP until the approval flow exists (P5-02, P5-03): the call is
- * rejected, never runs, and the row records the decision. P5-03 replaces that branch with the
- * approval step.
+ * `require_approval` is a rejection HERE (the row records the decision): the executor turns it
+ * into a pause only when it was started through `executeOrPause` and has an approval gate, and
+ * otherwise it stays a hard stop (P5-03, ADR-0039).
  */
 export function createEvaluatePolicyStep(deps: EvaluatePolicyDeps): Step {
   const deny = (draft: ExecutionDraft, toolId: string, errorClass: string, message: string) => {
@@ -83,6 +83,9 @@ export function createEvaluatePolicyStep(deps: EvaluatePolicyDeps): Step {
     }
     switch (outcome.decision) {
       case "allow":
+        // A tool that still lacks its permission can only run through an approval: an `allow`
+        // (a policy file loosened it) must not turn into a grant (ADR-0037, ADR-0039).
+        if (draft.pendingGrant === true) return { kind: "reject", reason: "permission_denied" };
         return { kind: "continue", draft: { ...draft, policy: outcome } };
       case "deny":
       case "require_approval":

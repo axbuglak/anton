@@ -19,6 +19,9 @@ import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
 import { createServerPolicy } from "./policy/create-policy.js";
+import { createApprovalStack } from "./approval/approval-wiring.js";
+import { createApprovalUseCases } from "./approval/decide-approval.js";
+import type { ApprovalUseCases } from "./approval/decide-approval.js";
 import { createMemoryService } from "./memory/index.js";
 import type { MemoryService } from "./memory/index.js";
 import { createIdGenerator } from "./ids/create-id-generator.js";
@@ -131,6 +134,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   }
   let services: ChatServices | undefined;
   let memoryService: MemoryService | undefined;
+  let approvalUseCases: ApprovalUseCases | undefined;
+  let sweepTimer: NodeJS.Timeout | undefined;
   try {
     // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
     // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
@@ -162,6 +167,19 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       rememberEnabled: config.memory.rememberEnabled,
     });
     const grantedPermissions: ReadonlySet<Permission> = lockedUnion(vaultGrants, memoryGrants);
+    // The approval service shares the clock and ids of the repositories (ADR-0038, ADR-0039).
+    const approvalRepositories = createSqliteChatRepositories(database, { clock, ids });
+    const approvalStack =
+      options.toolRegistry === undefined
+        ? undefined
+        : createApprovalStack({
+            approvals: approvalRepositories.approvals,
+            registry: options.toolRegistry,
+            clock,
+            ids,
+            redact: createConfiguredRedactor(config),
+          });
+    const approvalService = approvalStack?.service;
     const retrieval = createRetrievalSettings(config, {
       memoryService,
       memoryRepository,
@@ -177,6 +195,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       redactor: createConfiguredRedactor(config),
       grantedPermissions,
       policy,
+      ...(approvalStack === undefined ? {} : { approvals: approvalStack.wiring }),
       ...(retrieval === undefined ? {} : { retrieval }),
       // The run bounds apply with or without tools, so they are never conditional.
       agentLimits: toAgentLimits(config.agent),
@@ -208,12 +227,41 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       },
     });
     const chatServices = services;
+    approvalUseCases =
+      approvalService === undefined || services.chat === undefined
+        ? undefined
+        : createApprovalUseCases({
+            service: approvalService,
+            approvals: services.repositories.approvals,
+            runs: services.repositories.runs,
+            bus: services.bus,
+            chat: services.chat,
+            logger,
+          });
+    // Overdue approvals expire at startup, so a run waiting on one continues with "expired".
+    // Never aborts the start: the sweep logs its own failures.
+    try {
+      approvalUseCases?.sweepExpiredApprovals();
+    } catch (error) {
+      logger.error(
+        { errorClass: error instanceof Error ? error.name : "unknown" },
+        "approval sweep failed",
+      );
+    }
+    sweepTimer = approvalUseCases === undefined ? undefined : startSweep(approvalUseCases);
     const watchedMemory = memoryService;
     // The watcher stops before the chat services and the database, and one failing step never
     // skips the next.
     const server = createShutdownCloser(
       createServicesCloser(app, {
-        shutdown: () => runAll([() => watchedMemory?.close(), () => chatServices.shutdown()]),
+        shutdown: () =>
+          runAll([
+            () => {
+              if (sweepTimer !== undefined) clearInterval(sweepTimer);
+            },
+            () => watchedMemory?.close(),
+            () => chatServices.shutdown(),
+          ]),
       }),
       database,
     );
@@ -225,6 +273,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   } catch (error) {
     // Start-up failed after the database opened: release everything, each step on its own.
     await runAll([
+      () => {
+        if (sweepTimer !== undefined) clearInterval(sweepTimer);
+      },
       () => memoryService?.close(),
       () => services?.shutdown(),
       () => {
@@ -233,6 +284,22 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     ]).catch(() => undefined);
     throw error;
   }
+}
+
+const APPROVAL_SWEEP_INTERVAL_MS = 30_000;
+
+/** Expires overdue approvals on a timer. Unref'd, so it never keeps the process alive. */
+function startSweep(useCases: ApprovalUseCases): NodeJS.Timeout {
+  const timer = setInterval(() => {
+    // Nothing may escape a timer callback: an uncaught throw would take the server down.
+    try {
+      useCases.sweepExpiredApprovals();
+    } catch {
+      // The sweep logs its own failures; this guard only keeps the process alive.
+    }
+  }, APPROVAL_SWEEP_INTERVAL_MS);
+  timer.unref();
+  return timer;
 }
 
 /**

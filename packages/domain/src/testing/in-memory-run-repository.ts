@@ -2,7 +2,12 @@ import type { Message } from "../messages.js";
 import type { ChatRepositoryDeps } from "../repositories.js";
 import { RepositoryError } from "../repository-errors.js";
 import type { NewRun, Run, RunChange, RunStatus, RunTransitionRecord } from "../run.js";
-import { TRANSIENT_RUN_STATUSES, assertRunTransition, isTerminalRunStatus } from "../run.js";
+import {
+  RECONCILED_RUN_STATUSES,
+  TRANSIENT_RUN_STATUSES,
+  assertRunTransition,
+  isTerminalRunStatus,
+} from "../run.js";
 import type { RunRepository } from "../run-repository.js";
 import type { NewRunSource, RunSource } from "../retrieval.js";
 import {
@@ -25,6 +30,11 @@ export interface RunStoreLookups {
 
 function copyRun(run: Run): Run {
   return { ...run, usage: run.usage === null ? null : { ...run.usage } };
+}
+
+/** A run waiting for a person survives a restart (ADR-0039): everything else was executing. */
+function isReconciled(status: RunStatus): boolean {
+  return (RECONCILED_RUN_STATUSES as readonly RunStatus[]).includes(status);
 }
 
 function isTransient(status: RunStatus): boolean {
@@ -168,7 +178,7 @@ export function createInMemoryRunRepository(
     const now = nowIso();
     // Ordered by id, like the SQLite repository.
     const unfinished = [...runs.values()]
-      .filter((run) => isTransient(run.status))
+      .filter((run) => isReconciled(run.status))
       .sort((first, second) => (first.id < second.id ? -1 : 1));
     for (const run of unfinished) {
       runs.set(run.id, { ...run, status: "interrupted", updatedAt: now, completedAt: now });
@@ -193,6 +203,19 @@ export function createInMemoryRunRepository(
       return run === null ? null : copyRun(run);
     },
     interruptUnfinished,
+    listAwaitingApproval: () =>
+      [...runs.values()]
+        .filter((run) => run.status === "awaiting_approval")
+        .sort((first, second) =>
+          first.startedAt === second.startedAt
+            ? first.id < second.id
+              ? -1
+              : 1
+            : first.startedAt < second.startedAt
+              ? -1
+              : 1,
+        )
+        .map(copyRun),
     recordSources(runId, entries: readonly NewRunSource[]) {
       assertValidRunSources(entries);
       requireRun(runId);

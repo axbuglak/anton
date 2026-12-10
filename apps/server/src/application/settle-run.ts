@@ -1,5 +1,6 @@
-import type { LoopOutcome } from "@anton/agent-runtime";
+import type { EndedOutcome } from "@anton/agent-runtime";
 import type {
+  ApprovalRequiredEvent,
   Clock,
   JsonObject,
   MessageRepository,
@@ -54,6 +55,8 @@ export interface RunContext {
   openMessageId: string | null;
   /** The newest assistant message of the run, for the end-of-run log line and the first placeholder. */
   lastMessageId: string;
+  /** `approval.required` waiting for the slot to be released (see `parkRun`). */
+  pendingApprovalEvent?: ApprovalRequiredEvent["payload"];
   /** Makes `settle` idempotent: the first outcome wins. */
   settled: boolean;
   /** Cancels the run deadline timer. `settle` calls it, so no timer outlives its run. */
@@ -76,7 +79,7 @@ export type SettleTrigger = "deadline";
 
 export type SettleRun = (
   context: RunContext,
-  outcome: LoopOutcome,
+  outcome: EndedOutcome,
   trigger?: SettleTrigger,
 ) => void;
 
@@ -89,7 +92,7 @@ export type SettleRun = (
 export function createRunSettler(deps: SettleDeps): SettleRun {
   const { messages, runTracker, activeRuns, providerId, clock, logger } = deps;
 
-  function settle(context: RunContext, outcome: LoopOutcome, trigger?: SettleTrigger): void {
+  function settle(context: RunContext, outcome: EndedOutcome, trigger?: SettleTrigger): void {
     if (context.settled) {
       return;
     }
@@ -123,9 +126,9 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   // final write of a completed answer fails.
   function persist(
     context: RunContext,
-    outcome: LoopOutcome,
+    outcome: EndedOutcome,
     trigger: SettleTrigger | undefined,
-  ): LoopOutcome {
+  ): EndedOutcome {
     const { runId } = context.run;
     switch (outcome.kind) {
       case "completed":
@@ -154,8 +157,8 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
 
   function persistCompleted(
     context: RunContext,
-    outcome: Extract<LoopOutcome, { kind: "completed" }>,
-  ): LoopOutcome {
+    outcome: Extract<EndedOutcome, { kind: "completed" }>,
+  ): EndedOutcome {
     const { runId } = context.run;
     try {
       transition(
@@ -182,8 +185,8 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
 
   function persistFailedWrite(
     context: RunContext,
-    outcome: Extract<LoopOutcome, { kind: "completed" }>,
-  ): LoopOutcome {
+    outcome: Extract<EndedOutcome, { kind: "completed" }>,
+  ): EndedOutcome {
     const error = safeRunError("internal", false);
     tryTransition(context, outcome.finalMessageId, "failed", outcome.text);
     advanceRunTerminal(context.run.runId, {
@@ -269,7 +272,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   }
 
   function completionMetadata(
-    outcome: Extract<LoopOutcome, { kind: "completed" }>,
+    outcome: Extract<EndedOutcome, { kind: "completed" }>,
     contextMetadata: ContextMetadata,
   ): JsonObject {
     const { inputTokens, outputTokens, costUsd } = storableUsage(outcome.usage);
@@ -283,7 +286,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
     };
   }
 
-  function publishTerminal(context: RunContext, outcome: LoopOutcome): void {
+  function publishTerminal(context: RunContext, outcome: EndedOutcome): void {
     const { publisher } = context;
     switch (outcome.kind) {
       case "completed":
@@ -316,7 +319,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
   // The bus refusing the event as invalid must not leave the run without a terminal event: a live
   // run is never evicted, so enough of them would exhaust the bus. A fixed `run.failed` always
   // passes the schema. A closed bus is the one refusal that is only logged: nothing can be done.
-  function tryPublish(context: RunContext, outcome: LoopOutcome, publish: () => void): void {
+  function tryPublish(context: RunContext, outcome: EndedOutcome, publish: () => void): void {
     try {
       publish();
     } catch (error) {
@@ -330,7 +333,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
     }
   }
 
-  function publishFallbackFailure(context: RunContext, outcome: LoopOutcome): void {
+  function publishFallbackFailure(context: RunContext, outcome: EndedOutcome): void {
     try {
       context.publisher.failed(terminalMessageId(outcome), safeRunError("internal", false));
     } catch (error) {
@@ -345,7 +348,7 @@ export function createRunSettler(deps: SettleDeps): SettleRun {
 }
 
 /** The message a terminal event names: the answer that was stored, or the one left open. */
-function terminalMessageId(outcome: LoopOutcome): string | null {
+function terminalMessageId(outcome: EndedOutcome): string | null {
   return outcome.kind === "completed" ? outcome.finalMessageId : outcome.openMessageId;
 }
 

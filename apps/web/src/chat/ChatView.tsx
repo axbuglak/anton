@@ -56,7 +56,8 @@ export function ChatView({
   onFocusHandled,
 }: ChatViewProps): ReactElement {
   const run = useRun({ conversationId, onConversationCreated });
-  const isBusy = run.status === "sending" || run.status === "streaming";
+  const isBusy =
+    run.status === "sending" || run.status === "streaming" || run.status === "awaiting_approval";
   useTerminalTransition(run.status, onConversationActivity);
 
   if (run.historyState === "not_found" && notFound !== undefined) {

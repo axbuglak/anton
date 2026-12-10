@@ -36,6 +36,13 @@ export interface ChatServiceDeps {
   readonly runResultBudgetChars?: number;
   /** Permissions granted to every run. Defaults to none (empty until P5). */
   readonly grantedPermissions?: ReadonlySet<Permission>;
+  /**
+   * What the model may be offered: the grant plus the permissions only an approved call can hold
+   * (ADR-0039). Offering is not running. Defaults to `grantedPermissions`.
+   */
+  readonly offerablePermissions?: ReadonlySet<Permission>;
+  /** Reads and cancels the approvals of a paused run. Absent: runs never pause. */
+  readonly approvalControl?: ApprovalControl;
   /** Estimated input tokens the context builder aims for (P3-05). */
   readonly contextBudgetTokens: number;
   /**
@@ -55,6 +62,21 @@ export interface SendMessageInput {
   readonly text: unknown;
 }
 
+/** What the chat service needs from the approval layer to cancel a paused run. */
+export interface ApprovalControl {
+  /** Revokes every open approval of the run and returns the ids that changed. */
+  revokeOpen(runId: string): readonly string[];
+  /** Moves overdue approvals to expired, so a run waiting on one can be resumed with "expired". */
+  expireDue(): readonly string[];
+}
+
+export interface ResumeRunResult {
+  readonly outcome: "resumed" | "not_resumable";
+  /** Why not: fixed codes, never content. */
+  readonly reason?:
+    "not_found" | "not_awaiting" | "still_pending" | "busy" | "shutting_down" | "unreadable";
+}
+
 export interface CancelRunResult {
   readonly outcome: "cancel_requested" | "not_active";
 }
@@ -63,6 +85,12 @@ export interface ChatService {
   /** Throws `SendMessageError` before any run starts. Otherwise answers at once and runs in the background. */
   sendMessage(input: SendMessageInput): { readonly runId: string };
   cancelRun(runId: string): CancelRunResult;
+  /**
+   * Continues a run paused for approval, after its approval was decided or expired. Idempotent
+   * and race-safe: the first caller wins a compare-and-swap of the run state, every other caller
+   * gets `not_resumable`. The model can never reach it (ADR-0039).
+   */
+  resumeRun(runId: string): ResumeRunResult;
   /** Read only. Null when the conversation has no run. A run being cancelled still counts. */
   activeRunId(conversationId: string): string | null;
   /** Refuses new sends, aborts active runs and resolves when all of them have settled. */

@@ -1,4 +1,6 @@
 import type {
+  ApprovalDecidedEvent,
+  ApprovalRequiredEvent,
   AssistantDeltaEvent,
   AssistantMessageEvent,
   RunCancelledEvent,
@@ -192,5 +194,34 @@ export function runCancelled(
       messageId:
         overrides.messageId === undefined ? TEST_ASSISTANT_MESSAGE_ID : overrides.messageId,
     },
+  };
+}
+
+export function approvalRequired(
+  overrides: EnvelopeOverrides & { readonly callOrdinal?: number } = {},
+): ApprovalRequiredEvent {
+  return {
+    ...envelope(overrides),
+    type: "approval.required",
+    payload: {
+      approvalId: "apr_TEST1",
+      callOrdinal: overrides.callOrdinal ?? 1,
+      toolId: "obsidian.create",
+      risk: "medium",
+      summary: "Create note (obsidian.create, medium risk)",
+      expiresAt: "2026-01-02T03:14:05.000Z",
+    },
+  };
+}
+
+export function approvalDecided(
+  overrides: EnvelopeOverrides & {
+    readonly status?: "approved" | "rejected" | "expired" | "revoked";
+  } = {},
+): ApprovalDecidedEvent {
+  return {
+    ...envelope(overrides),
+    type: "approval.decided",
+    payload: { approvalId: "apr_TEST1", status: overrides.status ?? "approved" },
   };
 }

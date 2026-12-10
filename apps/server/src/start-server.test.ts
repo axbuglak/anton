@@ -469,10 +469,55 @@ describe("startServer vault tools", () => {
 
   it("registers memory.remember only with the opt-in switch", async () => {
     expect(await offeredTools({})).not.toContain("memory.remember");
-    // Registered but never granted memory.write, so the model is not offered it either.
-    expect(await offeredTools({ MEMORY_REMEMBER_ENABLED: "true" })).not.toContain(
-      "memory.remember",
-    );
+    // Offered, because an approved call can hold memory.write for itself (ADR-0039). It is never
+    // part of the run's blanket grant, so it still cannot run without an approval.
+    expect(await offeredTools({ MEMORY_REMEMBER_ENABLED: "true" })).toContain("memory.remember");
+  });
+
+  it("a failed start leaves no approval sweep timer behind", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "anton-start-timer-"));
+    directories.push(directory);
+    const blocker = createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, LOOPBACK_HOST, resolve));
+    const { port } = blocker.address() as AddressInfo;
+    const created: NodeJS.Timeout[] = [];
+    const cleared: unknown[] = [];
+    const realSet = globalThis.setInterval;
+    const realClear = globalThis.clearInterval;
+    globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+      const timer = realSet(...args);
+      created.push(timer);
+      return timer;
+    }) as typeof setInterval;
+    globalThis.clearInterval = ((timer: Parameters<typeof clearInterval>[0]) => {
+      cleared.push(timer);
+      realClear(timer);
+    }) as typeof clearInterval;
+    try {
+      const config = loadConfig({
+        NODE_ENV: "test",
+        ANTON_HOST: LOOPBACK_HOST,
+        ANTON_PORT: String(port),
+        ANTON_DATABASE_PATH: join(directory, "anton.sqlite"),
+        ANTON_LOG_LEVEL: "silent",
+      });
+      await expect(
+        startServer({
+          config,
+          modelProvider: new FakeProvider(),
+          logger: createLogger(loggerOptionsFor(config)),
+          systemPrompt: TEST_SYSTEM_PROMPT,
+          toolRegistry: createNativeToolRegistry("test"),
+        }),
+      ).rejects.toThrow();
+      const sweeps = created.filter((timer) => cleared.includes(timer));
+      // Every interval this start created was cleared by the failed-start path.
+      expect(sweeps.length).toBe(created.length);
+    } finally {
+      globalThis.setInterval = realSet;
+      globalThis.clearInterval = realClear;
+      await new Promise((resolve) => blocker.close(resolve));
+    }
   });
 
   it("releases the database and the vault when start-up fails after the vault opened", async () => {

@@ -1,5 +1,7 @@
 import type {
   AntonEventInput,
+  ApprovalDecidedEvent,
+  ApprovalRequiredEvent,
   EventBus,
   RunError,
   RunUsage,
@@ -32,6 +34,8 @@ export interface RunPublisher {
   toolRequested(payload: ToolRequestedEvent["payload"]): void;
   toolStarted(payload: ToolStartedEvent["payload"]): void;
   toolCompleted(payload: ToolCompletedEvent["payload"]): void;
+  approvalRequired(payload: ApprovalRequiredEvent["payload"]): void;
+  approvalDecided(payload: ApprovalDecidedEvent["payload"]): void;
   completed(messageId: string, finishReason: "stop" | "length", usage: RunUsage): void;
   failed(messageId: string | null, error: RunError): void;
   cancelled(messageId: string | null): void;
@@ -67,6 +71,12 @@ export function createRunPublisher(bus: EventBus, ids: RunPublisherIds): RunPubl
     },
     toolCompleted: (payload) => {
       publish({ ...envelope, type: "tool.completed", payload });
+    },
+    approvalRequired: (payload) => {
+      publish({ ...envelope, type: "approval.required", payload });
+    },
+    approvalDecided: (payload) => {
+      publish({ ...envelope, type: "approval.decided", payload });
     },
     completed: (messageId, finishReason, usage) => {
       publish({

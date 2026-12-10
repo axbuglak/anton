@@ -33,6 +33,17 @@ function seqOfJson(json: unknown): number | null {
 }
 
 /**
+ * An approval event whose payload does not validate is skipped, not fatal: it only announces a
+ * pause, and a stream that dies on it would hide the run's real end. The server cleans the summary
+ * before publishing, so this is a second line of defence (ADR-0039).
+ */
+function isApprovalFrame(json: unknown): boolean {
+  if (typeof json !== "object" || json === null) return false;
+  const { type } = json as { type?: unknown };
+  return type === "approval.required" || type === "approval.decided";
+}
+
+/**
  * Classifies one frame: no data (a `retry:` hint), a known event, or one to skip. Garbage is a
  * protocol error with a fixed message: the data itself is never echoed.
  */
@@ -50,7 +61,7 @@ export function contentOfFrame(frame: SseFrame): FrameContent {
   if (parsed.ok) {
     return { kind: "event", event: parsed.event };
   }
-  if (parsed.reason === "malformed") {
+  if (parsed.reason === "malformed" && !isApprovalFrame(json)) {
     throw new StreamProtocolError();
   }
   return { kind: "skipped", seq: seqOfJson(json) ?? seqOfFrameId(frame.id) };

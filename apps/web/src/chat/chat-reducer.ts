@@ -124,11 +124,32 @@ function currentRunStart(messages: readonly ChatMessage[]): number {
 /** No event can follow a terminal one, so a row still running will never finish: it failed. */
 function settleRunningCalls(messages: readonly ChatMessage[]): readonly ChatMessage[] {
   return messages.map((message) =>
-    message.toolCalls?.some((call) => call.status === "running") === true
+    message.toolCalls?.some((call) => call.status === "running" || call.status === "waiting") ===
+    true
       ? {
           ...message,
           toolCalls: message.toolCalls.map((call) =>
-            call.status === "running" ? { ...call, status: "failed" as const } : call,
+            call.status === "running" || call.status === "waiting"
+              ? { ...call, status: "failed" as const }
+              : call,
+          ),
+        }
+      : message,
+  );
+}
+
+/** The paused call is not running: its spinner stops until the decision. */
+function markCallsWaiting(
+  messages: readonly ChatMessage[],
+  callOrdinal: number,
+): readonly ChatMessage[] {
+  const key = `call_${String(callOrdinal)}`;
+  return messages.map((message) =>
+    message.toolCalls?.some((call) => call.key === key && call.status === "running") === true
+      ? {
+          ...message,
+          toolCalls: message.toolCalls.map((call) =>
+            call.key === key ? { ...call, status: "waiting" as const } : call,
           ),
         }
       : message,
@@ -261,6 +282,32 @@ function applyEvent(state: ChatState, event: AntonEvent): ChatState {
         status: toolStatusOf(event.payload.outcome.status),
         durationMs: event.payload.durationMs,
       }));
+    // The approval card is P5-04. Until then the run just waits, and a reload shows the state.
+    case "approval.required":
+      // Nothing is running now: the call row stops its spinner and the run reads as waiting.
+      return {
+        ...state,
+        messages: markCallsWaiting(state.messages, event.payload.callOrdinal),
+        run: { ...state.run, status: "awaiting_approval" },
+      };
+    case "approval.decided":
+      // Back to streaming: the run is about to continue (or end with its own terminal event).
+      return state.run.status === "awaiting_approval"
+        ? {
+            ...state,
+            messages: state.messages.map((message) =>
+              message.toolCalls?.some((call) => call.status === "waiting") === true
+                ? {
+                    ...message,
+                    toolCalls: message.toolCalls.map((call) =>
+                      call.status === "waiting" ? { ...call, status: "running" as const } : call,
+                    ),
+                  }
+                : message,
+            ),
+            run: { ...state.run, status: "streaming" },
+          }
+        : state;
   }
 }
 
@@ -408,6 +455,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return rejectSend(state, action.error);
     case "runAccepted":
       return acceptRun(state, action.runId);
+    case "pausedRunFound":
+      // The server holds a run that waits for approval but has no events to replay.
+      return state.run.runId === null
+        ? state
+        : { ...state, run: { ...state.run, status: "awaiting_approval", isReconnecting: false } };
     case "streamEvent":
       return applyStreamEvent(state, action.event);
     case "deltaFlushed":

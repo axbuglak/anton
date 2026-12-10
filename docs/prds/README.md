@@ -86,7 +86,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 |---|---|---|
 | [P5-01](phase-5-policy/P5-01-permission-and-risk-policy.md) | Permission model and risk policy (done, unit, integration and fake-provider verified only; `require_approval` is a hard stop until P5-03, so the default install still cannot write notes or save memories) | M |
 | [P5-02](phase-5-policy/P5-02-approval-records-and-hashing.md) | Approval records and argument hashing (done, unit, contract, migration, two-connection concurrency and temp SQLite verified only; the service has no caller yet, so `require_approval` is still a hard stop until P5-03) | M |
-| [P5-03](phase-5-policy/P5-03-run-pause-and-resume.md) | Run pause and resume on approval | M |
+| [P5-03](phase-5-policy/P5-03-run-pause-and-resume.md) | Run pause and resume on approval (done, unit, integration and fake-provider verified only, with a real restart over a temp SQLite file; there is no approval API or UI until P5-04, so a decision is only possible through the `decideApproval` use case, and the real gateway has never paused a run) | M |
 | [P5-04](phase-5-policy/P5-04-approval-api-and-ui.md) | Approval API and UI | M |
 | [P5-05](phase-5-policy/P5-05-audit-events.md) | Audit events | S |
 | [P5-06](phase-5-policy/P5-06-client-auth-and-sessions.md) | Client auth and sessions | M |

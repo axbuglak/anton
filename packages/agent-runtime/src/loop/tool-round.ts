@@ -1,7 +1,9 @@
 import { assistantMessage } from "@anton/domain";
 import type { ToolCall, Usage } from "@anton/domain";
-import type { ToolCallScope } from "../tool-execution/contracts.js";
+import { isAwaitingApproval } from "../tool-execution/contracts.js";
+import type { ToolAwaitingApproval, ToolCallScope } from "../tool-execution/contracts.js";
 import {
+  awaitingApprovalOutcome,
   cancelledOutcome,
   internalFailureOutcome,
   limitOutcome,
@@ -43,7 +45,12 @@ export async function runToolRound(
   try {
     for (const call of request.toolCalls) state.seenCallIds.add(call.id);
     const messageId = storeRound(run, request);
-    return await executeCalls(run, request, messageId);
+    return await executeCalls(run, {
+      calls: request.toolCalls,
+      offeredToolIds: request.offeredToolIds,
+      messageId,
+      resumed: false,
+    });
   } catch (error) {
     // While the round is not stored, the open message still holds the model's text.
     return internalFailureOutcome(run, error, state.openMessageId === null ? "" : request.text);
@@ -79,13 +86,44 @@ function storeRound(run: RunContext, request: ToolRoundRequest): string {
   return messageId;
 }
 
-async function executeCalls(
+interface CallsToExecute {
+  readonly calls: readonly ToolCall[];
+  readonly offeredToolIds: ReadonlySet<string>;
+  readonly messageId: string;
+  /** True when the first call is the one the run was paused on (it was announced already). */
+  readonly resumed: boolean;
+}
+
+/**
+ * Finishes the round a paused run was in (P5-03, ADR-0039): the first pending call is the one the
+ * approval was for, the rest of the round follows as usual. Same executor, same event shapes, same
+ * limits: there is no second code path for resume.
+ */
+export async function resumeToolRound(
   run: RunContext,
-  request: ToolRoundRequest,
-  messageId: string,
+  offeredToolIds: ReadonlySet<string>,
 ): Promise<LoopOutcome | null> {
+  const { resume } = run.input;
+  if (resume === undefined) throw new Error("The loop has no state to resume from.");
+  try {
+    return await executeCalls(run, {
+      calls: resume.pendingCalls,
+      offeredToolIds,
+      messageId: resume.roundMessageId,
+      resumed: true,
+    });
+  } catch (error) {
+    return internalFailureOutcome(run, error);
+  }
+}
+
+async function executeCalls(run: RunContext, round: CallsToExecute): Promise<LoopOutcome | null> {
   const { deps, input, state } = run;
-  for (const call of request.toolCalls) {
+  const { messageId } = round;
+  const request = { offeredToolIds: round.offeredToolIds };
+  for (const [index, call] of round.calls.entries()) {
+    // The paused call was announced before the pause: it is not announced twice.
+    const isResumedCall = round.resumed && index === 0;
     if (input.signal.aborted) return cancelledOutcome(run);
     if (wallClockExceeded(run)) {
       finishRound(run);
@@ -95,8 +133,10 @@ async function executeCalls(
     state.ordinal += 1;
     const callOrdinal = state.ordinal;
     const toolId = offeredToolId(deps.catalog, request.offeredToolIds, call.name);
-    deps.events.toolRequested({ messageId, callOrdinal, toolId });
-    deps.events.toolStarted({ callOrdinal, toolId });
+    if (!isResumedCall) {
+      deps.events.toolRequested({ messageId, callOrdinal, toolId });
+      deps.events.toolStarted({ callOrdinal, toolId });
+    }
 
     const scope: ToolCallScope = {
       runId: input.runId,
@@ -106,9 +146,16 @@ async function executeCalls(
       offeredToolIds: request.offeredToolIds,
       grantedPermissions: deps.grantedPermissions,
       resultBudget: state.resultBudget,
+      ...(isResumedCall ? { resumedFromApproval: true } : {}),
     };
     const startedAtMs = deps.clock.now().getTime();
-    const result = await deps.executor.execute(call, scope);
+    const result = await deps.executor.executeOrPause(call, scope);
+    if (isAwaitingApproval(result)) {
+      // A cancel (user, deadline or shutdown) that fired while policy or the gate ran must win:
+      // pausing now would park a run nobody can stop. The server revokes the approval it created.
+      if (isAborted(input.signal)) return cancelledOutcome(run);
+      return pauseForApproval(run, result);
+    }
     const durationMs = Math.max(0, Math.round(deps.clock.now().getTime() - startedAtMs));
 
     state.executionsUsed += 1;
@@ -133,6 +180,28 @@ async function executeCalls(
   }
   finishRound(run);
   return null;
+}
+
+/**
+ * The call needs the user's decision. The run state is persisted BEFORE the event is published, so
+ * a client that sees `approval.required` finds the run waiting. Nothing stays open in memory: the
+ * round message is settled, earlier results are stored, and the pending calls are rebuilt from
+ * those rows on resume.
+ */
+function pauseForApproval(run: RunContext, paused: ToolAwaitingApproval): LoopOutcome {
+  const { deps, state } = run;
+  state.ordinal = paused.callOrdinal;
+  deps.runState.advance("awaiting_approval", "approval_required");
+  const approval = paused.awaitingApproval;
+  deps.events.approvalRequired({
+    approvalId: approval.approvalId,
+    callOrdinal: paused.callOrdinal,
+    toolId: approval.toolId,
+    risk: approval.risk,
+    summary: approval.summary,
+    expiresAt: approval.expiresAt,
+  });
+  return awaitingApprovalOutcome(run, approval.approvalId);
 }
 
 /** Only an offered tool is named in events: a registered but hidden one is not the client's business. */

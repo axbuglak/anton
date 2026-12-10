@@ -14,6 +14,8 @@ function announcementFor(status: RunStatus): string {
     case "sending":
     case "streaming":
       return "Assistant is answering";
+    case "awaiting_approval":
+      return "Waiting for your approval";
     case "completed":
       return "Answer complete";
     case "cancelled":

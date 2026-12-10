@@ -60,9 +60,17 @@ export async function consumeRunEvents(params: ConsumeRunEventsParams): Promise<
   return "ended";
 }
 
+/** A 404 on the stream: the server lost the event buffer (a restart) but may still hold the run. */
+export function isRunNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "run_not_found";
+}
+
 export interface FollowRunParams extends ConsumeRunEventsParams {
-  /** The stream cannot continue, but the server may still hold the run: reload and reattach. */
-  readonly onRecoverable: () => void;
+  /**
+   * The stream cannot continue, but the server may still hold the run: reload and reattach.
+   * `bufferGone` is true for a 404 on the stream: the run may be paused and waiting.
+   */
+  readonly onRecoverable: (reason?: { readonly bufferGone: boolean }) => void;
   /** Nothing to recover from: show the error. */
   readonly onFatal: (error: unknown) => void;
 }
@@ -81,7 +89,8 @@ export async function followRun(params: FollowRunParams): Promise<void> {
     if (outcome === "ended" && !params.signal.aborted) params.onRecoverable();
   } catch (error) {
     if (params.signal.aborted) return;
-    if (isRecoverableStreamError(error)) params.onRecoverable();
-    else params.onFatal(error);
+    if (isRecoverableStreamError(error)) {
+      params.onRecoverable(isRunNotFound(error) ? { bufferGone: true } : undefined);
+    } else params.onFatal(error);
   }
 }

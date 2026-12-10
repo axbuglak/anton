@@ -9,6 +9,7 @@ import {
   type IdPrefix,
   type JsonValue,
   type Permission,
+  type RunStatus,
 } from "@anton/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -60,6 +61,22 @@ const BASE_TOOL: ApprovalToolFacts = {
   permissions: ["files.write"],
 };
 
+/** Moves a run along legal edges, like the loop does (ADR-0039). */
+function moveRun(repos: ChatRepositories, runId: string, path: readonly RunStatus[]): void {
+  let expected = repos.runs.get(runId)?.status ?? "received";
+  for (const next of path) {
+    repos.runs.transition(runId, { expected, next, reason: "request_sent" });
+    expected = next;
+  }
+}
+
+const PAUSED_PATH: readonly RunStatus[] = [
+  "context_building",
+  "model_running",
+  "tool_policy_check",
+  "awaiting_approval",
+];
+
 function setup(options: { ttlMs?: number } = {}): Harness {
   const clock = createClock();
   const ids = createIds();
@@ -71,6 +88,8 @@ function setup(options: { ttlMs?: number } = {}): Harness {
     providerId: "fake",
     modelId: null,
   });
+  // Paused for approval: the only status a decision is accepted in (ADR-0039).
+  moveRun(repos, run.id, PAUSED_PATH);
   const tool: Harness["tool"] = { current: BASE_TOOL };
   const service = createApprovalService({
     approvals: repos.approvals,
@@ -101,6 +120,8 @@ function setup(options: { ttlMs?: number } = {}): Harness {
 function approvedId(harness: Harness): string {
   const approval = harness.service.request(harness.call);
   harness.service.decide(approval.id, "approve", "user");
+  // Resume: the run leaves the pause before the approval can be consumed.
+  moveRun(harness.repos, harness.call.runId, ["tool_running"]);
   return approval.id;
 }
 
@@ -236,7 +257,7 @@ describe("ApprovalService.decide, revoke, expireDue", () => {
 
     const other = harness.service.request({ ...harness.call, input: { folder: "B", body: "x" } });
     harness.clock.advance(TEN_MINUTES_MS);
-    expect(harness.service.expireDue()).toBe(1);
+    expect(harness.service.expireDue()).toHaveLength(1);
     expect(harness.repos.approvals.get(other.id)?.status).toBe("expired");
   });
 });
@@ -459,6 +480,7 @@ describe("ApprovalService.consumeForExecution", () => {
       providerId: "fake",
       modelId: null,
     });
+    moveRun(harness.repos, otherRun.id, [...PAUSED_PATH, "tool_running"]);
 
     expect(
       harness.service.consumeForExecution(
@@ -577,7 +599,7 @@ describe("ApprovalService review hardening", () => {
     const harness = setup();
     const id = approvedId(harness);
     harness.repos.runs.transition(harness.call.runId, {
-      expected: "received",
+      expected: "tool_running",
       next: "cancelled",
       reason: "user_cancel",
     });

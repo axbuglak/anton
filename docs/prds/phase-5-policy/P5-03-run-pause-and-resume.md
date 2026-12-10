@@ -20,9 +20,9 @@ The approval API and UI (P5-04).
 - The idempotency key from the tool execution prevents a double side effect if resume is triggered twice.
 
 ## Tasks
-- [ ] Implement the pause and the resume.
-- [ ] Tests: approve and continue, reject and continue, expire and continue, restart while awaiting then approve, double resume executes once, cancel while awaiting.
-- [ ] Add `approval.required` and `approval.decided` to the event contract.
+- [x] Implement the pause and the resume.
+- [x] Tests: approve and continue, reject and continue, expire and continue, restart while awaiting then approve, double resume executes once, cancel while awaiting.
+- [x] Add `approval.required` and `approval.decided` to the event contract.
 
 ## Acceptance criteria
 - A high-risk call does not execute until approved.

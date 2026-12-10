@@ -6,7 +6,6 @@ import type { Page, PageRequest } from "../pagination.js";
 import { resolvePageLimit } from "../pagination.js";
 import type { ChatRepositories, ChatRepositoryDeps } from "../repositories.js";
 import { RepositoryError } from "../repository-errors.js";
-import { isTerminalRunStatus } from "../run.js";
 import { createInMemoryApprovalRepository } from "./in-memory-approval-repository.js";
 import { createInMemoryRunRepository } from "./in-memory-run-repository.js";
 import { createInMemoryToolExecutionRepository } from "./in-memory-tool-execution-repository.js";
@@ -329,10 +328,8 @@ export function createInMemoryChatRepositories(deps: ChatRepositoryDeps): ChatRe
       deps,
       {
         runExists: (runId) => runs.get(runId) !== null,
-        runIsActive: (runId) => {
-          const run = runs.get(runId);
-          return run !== null && !isTerminalRunStatus(run.status);
-        },
+        runAwaitsApproval: (runId) => runs.get(runId)?.status === "awaiting_approval",
+        runIsExecuting: (runId) => runs.get(runId)?.status === "tool_running",
       },
       toolExecutions,
     ),

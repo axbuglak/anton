@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RepositoryError } from "./repository-errors.js";
 import {
   IllegalRunTransitionError,
+  RECONCILED_RUN_STATUSES,
   RUN_STATUSES,
   RUN_TRANSITIONS,
   TERMINAL_RUN_STATUSES,
@@ -41,6 +42,8 @@ const LEGAL_EDGES: readonly (readonly [RunStatus, RunStatus])[] = [
   ["awaiting_approval", "failed"],
   ["awaiting_approval", "cancelled"],
   ["awaiting_approval", "interrupted"],
+  // P5-03: a call in a round needs the user's approval, so the run pauses (ADR-0039).
+  ["tool_running", "awaiting_approval"],
   ["tool_running", "continuing_model"],
   ["tool_running", "failed"],
   ["tool_running", "cancelled"],
@@ -101,14 +104,22 @@ describe("run status lists", () => {
     expect(new Set([...TRANSIENT, ...TERMINAL])).toEqual(new Set(RUN_STATUSES));
   });
 
-  it("lists exactly the 33 legal edges the test spells out", () => {
-    expect(LEGAL_EDGES).toHaveLength(33);
-    expect(new Set(LEGAL_EDGES.map(([from, to]) => `${from}>${to}`)).size).toBe(33);
-    expect(RUN_STATUSES.flatMap((from) => RUN_TRANSITIONS[from])).toHaveLength(33);
+  it("lists exactly the 34 legal edges the test spells out", () => {
+    expect(LEGAL_EDGES).toHaveLength(34);
+    expect(new Set(LEGAL_EDGES.map(([from, to]) => `${from}>${to}`)).size).toBe(34);
+    expect(RUN_STATUSES.flatMap((from) => RUN_TRANSITIONS[from])).toHaveLength(34);
   });
 
   it("has a table entry for every status", () => {
     expect(Object.keys(RUN_TRANSITIONS).sort()).toEqual([...RUN_STATUSES].sort());
+  });
+});
+
+describe("restart reconciliation set", () => {
+  it("is every transient status except the one that waits for a person", () => {
+    expect([...RECONCILED_RUN_STATUSES]).toEqual(
+      TRANSIENT.filter((status) => status !== "awaiting_approval"),
+    );
   });
 });
 

@@ -148,8 +148,8 @@ export interface ApprovalService {
     execution: Pick<NewToolExecution, "id" | "idempotencyKey" | "policy">,
   ): ApprovalConsumption;
   revoke(id: string): ApprovalDecisionResult;
-  /** Moves every overdue open approval to `expired`. Returns how many. */
-  expireDue(): number;
+  /** Moves every overdue open approval to `expired`. Returns their ids, sorted. */
+  expireDue(): readonly string[];
 }
 
 function notFoundAsValue(action: () => ApprovalChangeResult): ApprovalDecisionResult {
@@ -341,8 +341,8 @@ export function createApprovalService(deps: ApprovalServiceDeps): ApprovalServic
     return notFoundAsValue(() => deps.approvals.revoke(id));
   }
 
-  function expireDue(): number {
-    return deps.approvals.expireDue().length;
+  function expireDue(): readonly string[] {
+    return deps.approvals.expireDue();
   }
 
   return { request, decide, verifyForExecution, consumeForExecution, revoke, expireDue };

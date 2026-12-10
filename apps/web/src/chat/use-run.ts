@@ -110,7 +110,11 @@ export function useRun(options: UseRunOptions): UseRunResult {
         // Conversation first: a run that ends between the two reads then shows up as finished
         // history, while the other order could pair a stale "streaming" row with "no active run".
         const { activeRunId } = await api.getConversation(conversationId, { signal });
-        const history = await loadHistory(api, conversationId, signal);
+        const activeRun =
+          activeRunId === null ? null : await api.getRun(activeRunId, { signal }).catch(() => null);
+        const history = await loadHistory(api, conversationId, signal, {
+          pausedRun: activeRun?.status === "awaiting_approval",
+        });
         if (signal.aborted || attempt !== recoveryCountRef.current) return SUPERSEDED;
         dispatch({ type: "historyLoaded", ...history });
         setHistoryState("ready");
@@ -121,6 +125,8 @@ export function useRun(options: UseRunOptions): UseRunResult {
           return { kind: "idle", messages: history.messages };
         }
         dispatch({ type: "runAccepted", runId: activeRunId });
+        // A paused run has no live stream to wait for: show it as waiting right away.
+        if (activeRun?.status === "awaiting_approval") dispatch({ type: "pausedRunFound" });
         setAttachEpoch((epoch) => epoch + 1);
         if (wantedCancel) {
           stopRequestedRef.current = true;
@@ -148,17 +154,48 @@ export function useRun(options: UseRunOptions): UseRunResult {
     [api, latestHistoryState, requestCancel, takeCancelRequest],
   );
 
-  const recoverFromStreamTrouble = useCallback((): void => {
-    const conversationId = currentConversationId();
-    // A send in flight replaces this run anyway, and a reload now would wipe its message.
-    if (conversationId === null || sendInFlightRef.current) return;
-    if (incidentRef.current) {
-      dispatch({ type: "streamLost", error: CONNECTION_LOST_ERROR });
-      return;
-    }
-    dispatch({ type: "reconnecting", value: true });
-    void reloadAndReattach(conversationId);
-  }, [currentConversationId, reloadAndReattach]);
+  const continueRecovery = useCallback(
+    (conversationId: string): void => {
+      if (incidentRef.current) {
+        dispatch({ type: "streamLost", error: CONNECTION_LOST_ERROR });
+        return;
+      }
+      dispatch({ type: "reconnecting", value: true });
+      void reloadAndReattach(conversationId);
+    },
+    [reloadAndReattach],
+  );
+
+  const recoverFromStreamTrouble = useCallback(
+    (reason?: { readonly bufferGone: boolean }): void => {
+      const conversationId = currentConversationId();
+      // A send in flight replaces this run anyway, and a reload now would wipe its message.
+      if (conversationId === null || sendInFlightRef.current) return;
+      const targetRunId = latestState.current.run.runId;
+      if (reason?.bufferGone !== true || targetRunId === null) {
+        continueRecovery(conversationId);
+        return;
+      }
+      // After a restart the server has no event buffer for a run that waits for the user's
+      // approval. That is not a failure: ask for the stored run and stay attached if it waits.
+      const { signal } = scopeRef.current;
+      api.getRun(targetRunId, { signal }).then(
+        (run) => {
+          if (signal.aborted || latestState.current.run.runId !== targetRunId) return;
+          if (run.status === "awaiting_approval") {
+            incidentRef.current = false;
+            dispatch({ type: "pausedRunFound" });
+            return;
+          }
+          continueRecovery(conversationId);
+        },
+        () => {
+          if (!signal.aborted) continueRecovery(conversationId);
+        },
+      );
+    },
+    [api, continueRecovery, currentConversationId, latestState],
+  );
 
   /** A fresh scope and the flags that belonged to the old one. */
   const startNewScope = useCallback((): void => {
@@ -255,7 +292,8 @@ export function useRun(options: UseRunOptions): UseRunResult {
   const send = useCallback(
     async (text: string): Promise<{ readonly accepted: boolean }> => {
       const { status } = latestState.current.run;
-      const isBusy = status === "sending" || status === "streaming";
+      const isBusy =
+        status === "sending" || status === "streaming" || status === "awaiting_approval";
       // While history loads, its arrival would replace the optimistic message and the run.
       const historyBlocksSend =
         latestHistoryState.current === "loading" || latestHistoryState.current === "not_found";
@@ -336,7 +374,7 @@ export function useRun(options: UseRunOptions): UseRunResult {
       dispatch({ type: "stopRequested" });
       return;
     }
-    if (status !== "streaming" || activeRunId === null) return;
+    if ((status !== "streaming" && status !== "awaiting_approval") || activeRunId === null) return;
     stopRequestedRef.current = true;
     dispatch({ type: "stopRequested" });
     requestCancel(activeRunId);
@@ -356,7 +394,10 @@ export function useRun(options: UseRunOptions): UseRunResult {
     void reloadAndReattach(id);
   }, [currentConversationId, reloadAndReattach]);
 
-  const isBusy = state.run.status === "sending" || state.run.status === "streaming";
+  const isBusy =
+    state.run.status === "sending" ||
+    state.run.status === "streaming" ||
+    state.run.status === "awaiting_approval";
   const sources = useRunSources(state.run.runId, state.run.status);
 
   return {

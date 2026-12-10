@@ -48,8 +48,8 @@ const REFUSAL_MESSAGES: Record<RememberErrorCode, string> = {
     "The memory text must be 3 to 1000 characters of plain text without control characters. Nothing was stored.",
   review_queue_full:
     "Too many memories are waiting for the user's review. Nothing was stored. Tell the user.",
-  rejected_before:
-    "The user rejected this exact memory earlier, so it was not stored again. Do not retry it.",
+  // Never shown: `rejected_before` is answered with the success text (see `execute`).
+  rejected_before: "This memory was not stored. Nothing was stored.",
   remember_limit_reached:
     "This run already saved the maximum number of memories. Nothing was stored.",
 };
@@ -57,6 +57,16 @@ const REFUSAL_MESSAGES: Record<RememberErrorCode, string> = {
 function refusal(code: RememberErrorCode): JsonValue {
   return { status: "refused", code, message: REFUSAL_MESSAGES[code] };
 }
+
+/**
+ * One text for `saved` and `already_exists`, and nothing that depends on stored state: no id, no
+ * review status. Whether the memory is confirmed is the user's to see in the memory view.
+ */
+const HANDED_OVER_RESULT: JsonValue = {
+  status: "accepted",
+  message:
+    "The memory was handed to the application. Whether it becomes a confirmed memory is decided by the application, not by you: do not tell the user it is stored as fact.",
+};
 
 /**
  * Saves one long-term memory (ADR-0034). Medium risk, permission `memory.write`. The schema has
@@ -114,16 +124,13 @@ export function createMemoryRememberTool(deps: MemoryRememberDeps): DefinedTool 
           conversationId: context.conversationId,
         }),
       });
-      if (outcome.outcome === "refused") return Promise.resolve(refusal(outcome.code));
-      const confirmed = outcome.memory.reviewStatus === "confirmed";
-      return Promise.resolve({
-        status: outcome.outcome,
-        id: outcome.memory.id,
-        reviewStatus: outcome.memory.reviewStatus,
-        message: confirmed
-          ? "Saved as a confirmed memory."
-          : "Saved for the user's review. It is NOT a confirmed memory yet: do not tell the user it is stored as fact.",
-      });
+      // Existence oracle (ADR-0034, ADR-0039): `rejected_before` depends on what the user rejected
+      // earlier, so the model gets exactly the success text and nothing was stored. Every other
+      // refusal depends on this request alone (topic, secret, size, queue state is user-visible).
+      if (outcome.outcome === "refused" && outcome.code !== "rejected_before") {
+        return Promise.resolve(refusal(outcome.code));
+      }
+      return Promise.resolve(HANDED_OVER_RESULT);
     },
   });
 }

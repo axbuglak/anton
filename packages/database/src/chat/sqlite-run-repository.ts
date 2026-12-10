@@ -1,5 +1,6 @@
 import {
   RepositoryError,
+  RECONCILED_RUN_STATUSES,
   RUN_STATUSES,
   TRANSIENT_RUN_STATUSES,
   assertRunTransition,
@@ -36,6 +37,7 @@ const SQLITE_CONSTRAINT_UNIQUE = 2067;
 const statusSchema = z.enum(RUN_STATUSES);
 
 // Spelled out exactly like the partial index in migration 0002, so SQLite can use the index.
+const RECONCILED_LIST = RECONCILED_RUN_STATUSES.map((status) => `'${status}'`).join(", ");
 const TRANSIENT_LIST = TRANSIENT_RUN_STATUSES.map((status) => `'${status}'`).join(", ");
 
 /** The lookup behind `findActiveByConversation`. Exported so a test can prove the partial index serves it. */
@@ -60,8 +62,12 @@ export function createSqliteRunRepository(
   );
   const selectById = db.prepare(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = ?`);
   const selectActive = db.prepare(SELECT_ACTIVE_RUN_SQL);
+  // `awaiting_approval` is not here: that run waits for a person and survives a restart (ADR-0039).
+  const selectAwaiting = db.prepare(
+    `SELECT ${RUN_COLUMNS} FROM runs WHERE status = 'awaiting_approval' ORDER BY started_at, id`,
+  );
   const selectAllActive = db.prepare(
-    `SELECT id, status FROM runs WHERE status IN (${TRANSIENT_LIST}) ORDER BY id`,
+    `SELECT id, status FROM runs WHERE status IN (${RECONCILED_LIST}) ORDER BY id`,
   );
   // The `AND status = ?` guard is the compare-and-set. COALESCE links a message once.
   // Fields that belong to one target status are written as given, NULL otherwise.
@@ -267,6 +273,7 @@ export function createSqliteRunRepository(
       return row === undefined ? null : mapRunRow(row);
     },
     interruptUnfinished,
+    listAwaitingApproval: () => selectAwaiting.all().map(mapRunRow),
     recordSources,
     listSources,
   };

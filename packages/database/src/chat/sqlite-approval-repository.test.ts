@@ -54,10 +54,30 @@ function seed(connection: Connection): { runId: string; expiresAt: string } {
     providerId: "fake",
     modelId: null,
   });
+  // Paused for approval, the only status a decision is accepted in (ADR-0039).
+  let expected = run.status;
+  for (const next of [
+    "context_building",
+    "model_running",
+    "tool_policy_check",
+    "awaiting_approval",
+  ] as const) {
+    connection.repos.runs.transition(run.id, { expected, next, reason: "request_sent" });
+    expected = next;
+  }
   return {
     runId: run.id,
     expiresAt: new Date(connection.clock.now().getTime() + 600_000).toISOString(),
   };
+}
+
+/** The resume step: the run leaves the pause before its approval can be consumed. */
+function resumeRun(connection: Connection, runId: string): void {
+  connection.repos.runs.transition(runId, {
+    expected: "awaiting_approval",
+    next: "tool_running",
+    reason: "approval_resumed",
+  });
 }
 
 function createPending(
@@ -109,6 +129,7 @@ describe("sequential use of two connections on one file (second caller sees the 
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
     const attempt = (connection: Connection, number: string) =>
       connection.repos.approvals.consumeAndBeginExecution({
         approvalId: created.id,
@@ -135,6 +156,7 @@ describe("sequential use of two connections on one file (second caller sees the 
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
 
     const outcomes = Array.from({ length: 10 }, (_unused, index) => {
       const connection = index % 2 === 0 ? first : second;
@@ -162,6 +184,7 @@ describe("sequential use of two connections on one file (second caller sees the 
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
 
     const revoked = first.repos.approvals.revoke(created.id);
     const consume = second.repos.approvals.consumeAndBeginExecution({
@@ -187,6 +210,7 @@ describe("sequential use of two connections on one file (second caller sees the 
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
     // Break the consume step itself: a trigger that aborts the UPDATE after `begin` inserted the row.
     first.db.exec(
       `CREATE TRIGGER fail_consume BEFORE UPDATE OF status ON approvals
@@ -219,6 +243,7 @@ describe("what the file holds", () => {
     const { runId, expiresAt } = seed(first);
     createPending(first, runId, expiresAt);
     first.repos.approvals.decide("apr_000001", "approve", "user");
+    resumeRun(first, runId);
     first.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 
     const files = readdirSync(dir).map((name) => readFileSync(join(dir, name)).toString("latin1"));
@@ -300,6 +325,7 @@ describe("atomicity (these fail if the guard or the transaction is removed)", ()
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
     second.db.exec("PRAGMA busy_timeout = 50");
 
     first.db.exec("BEGIN IMMEDIATE");
@@ -323,6 +349,7 @@ describe("atomicity (these fail if the guard or the transaction is removed)", ()
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
     // Simulates another writer slipping in after the repository's read: a trigger fires on the
     // execution insert (which happens after the check) and revokes the approval. The consume
     // UPDATE (`WHERE status = 'approved'`) must then change nothing, and everything must roll back.
@@ -356,6 +383,7 @@ describe("raw SQL attacks are refused by the database itself", () => {
     const { runId, expiresAt } = seed(first);
     const created = createPending(first, runId, expiresAt);
     first.repos.approvals.decide(created.id, "approve", "user");
+    resumeRun(first, runId);
     return { ...setupResult, runId, id: created.id, expiresAt };
   }
 

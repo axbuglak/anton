@@ -13,13 +13,15 @@ function toActivityItem(
   assistantId: string,
   call: MessageDto["toolCalls"][number],
   results: ReadonlyMap<string, ToolResultDto>,
+  isPaused: boolean,
 ): ToolActivityItem {
   const result = results.get(resultKey(assistantId, call.id));
   return {
     key: call.id,
     toolName: call.toolName,
-    // A call with no saved result never finished (the process stopped): it reads as failed.
-    status: result === undefined ? "failed" : toolStatusOf(result.status),
+    // A call with no saved result never finished (the process stopped): it reads as failed, except
+    // when its run is still paused for approval (the newest round of a paused run waits).
+    status: result === undefined ? (isPaused ? "waiting" : "failed") : toolStatusOf(result.status),
     durationMs: result?.durationMs ?? null,
     argumentsPreview: call.argumentsPreview,
     resultPreview: result?.preview ?? null,
@@ -33,12 +35,13 @@ function toActivityItem(
 function toChatMessage(
   { id, role, status, text, toolCalls }: MessageDto,
   results: ReadonlyMap<string, ToolResultDto>,
+  isPausedRound: boolean,
 ): ChatMessage | null {
   if (role !== "user" && role !== "assistant") return null;
   if (role === "assistant" && status === "complete" && text === "" && toolCalls.length === 0) {
     return null;
   }
-  const activity = toolCalls.map((call) => toActivityItem(id, call, results));
+  const activity = toolCalls.map((call) => toActivityItem(id, call, results, isPausedRound));
   return {
     key: id,
     id,
@@ -63,6 +66,7 @@ export async function loadHistory(
   api: ApiClient,
   conversationId: string,
   signal: AbortSignal,
+  options: { readonly pausedRun?: boolean } = {},
 ): Promise<{ messages: ChatMessage[]; trimmed: boolean }> {
   const rows: MessageDto[] = [];
   const seenIds = new Set<string>();
@@ -113,7 +117,13 @@ export async function loadHistory(
       results.set(resultKey(holder, row.toolResult.toolCallId), row.toolResult);
     }
   }
-  const messages = rows.flatMap((row) => toChatMessage(row, results) ?? []);
+  // Only the newest assistant round with tool calls can be the paused one.
+  const pausedRoundId = options.pausedRun
+    ? rows.findLast((row) => row.role === "assistant" && row.toolCalls.length > 0)?.id
+    : undefined;
+  const messages = rows.flatMap(
+    (row) => toChatMessage(row, results, row.id === pausedRoundId) ?? [],
+  );
 
   if (messages.length > MAX_RENDERED_MESSAGES) {
     return { messages: messages.slice(-MAX_RENDERED_MESSAGES), trimmed: true };

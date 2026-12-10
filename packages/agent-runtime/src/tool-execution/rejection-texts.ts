@@ -22,11 +22,19 @@ const FIXED_REJECTION_TEXTS: Record<Exclude<ToolRejectionReason, "invalid_argume
 };
 
 /**
- * `require_approval` has no approval path until P5-02 and P5-03, so it is a hard stop: the call
- * never ran. The text says so and tells the model not to claim otherwise or retry.
+ * `require_approval` without an approval path (an executor built without an approval gate, or a
+ * call that cannot be approved) is a hard stop: the call never ran. The text says so and tells the
+ * model not to claim otherwise or retry.
  */
 export const APPROVAL_NOT_AVAILABLE_TEXT =
   "This action needs the user's approval, which is not available yet. It was not run. Tell the user it could not be done and do not retry it.";
+
+/** The user said no. The model must not retry or claim the action happened (P5-03). */
+export const APPROVAL_DECLINED_TEXT =
+  "The user declined this action. It was not run. Tell the user it was not done and do not retry it.";
+/** Nobody decided in time. A new request is the user's call, not an automatic retry. */
+export const APPROVAL_EXPIRED_TEXT =
+  "The approval for this action expired before the user decided. It was not run. Tell the user it was not done and do not retry it unless they ask again.";
 
 /** Every failure code gets this text: the code is for the audit row, not for the model. */
 export const FAILED_TEXT = "The tool failed. No result is available.";
@@ -40,6 +48,8 @@ export interface RejectionTextInput {
   readonly toolId?: string;
   readonly issues?: readonly ToolInputIssue[];
   readonly policy?: PolicyOutcome;
+  /** How the approval for a call that needed one ended. Only the resumed call has one. */
+  readonly approval?: "declined" | "expired";
 }
 
 /**
@@ -47,6 +57,12 @@ export interface RejectionTextInput {
  * not our code, so each path and message is reduced to a safe charset and cut short.
  */
 export function rejectionText(input: RejectionTextInput): string {
+  if (input.reason === "policy_denied" && input.approval === "declined") {
+    return APPROVAL_DECLINED_TEXT;
+  }
+  if (input.reason === "policy_denied" && input.approval === "expired") {
+    return APPROVAL_EXPIRED_TEXT;
+  }
   if (input.reason === "policy_denied" && input.policy?.decision === "require_approval") {
     return APPROVAL_NOT_AVAILABLE_TEXT;
   }

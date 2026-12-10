@@ -13,17 +13,19 @@ export interface RunContext {
 
 export function createRunContext(input: AgentRunInput, deps: AgentLoopDeps): RunContext {
   const messages: Message[] = [...input.messages];
+  const { resume } = input;
   const state: LoopState = {
-    round: 0,
-    executionsUsed: 0,
-    ordinal: 0,
+    round: resume?.roundsDone ?? 0,
+    executionsUsed: resume?.executionsRecorded ?? 0,
+    ordinal: resume?.executionsRecorded ?? 0,
     seenCallIds: collectHistoricCallIds(messages),
-    usage: null,
+    usage: resume?.usage ?? null,
     retriesUsed: 0,
     // Exactly one budget per run: every tool call of the run draws from it.
     resultBudget: createResultBudget(deps.resultBudgetChars ?? DEFAULT_RUN_RESULT_BUDGET_CHARS),
     messages,
-    openMessageId: input.initialMessageId,
+    // A resumed run has no streaming placeholder: the paused round is already settled.
+    openMessageId: resume === undefined ? input.initialMessageId : null,
   };
   return { input, deps, state };
 }

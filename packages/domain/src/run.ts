@@ -29,6 +29,20 @@ export const TRANSIENT_RUN_STATUSES = [
   "continuing_model",
 ] as const satisfies readonly RunStatus[];
 
+/**
+ * Transient statuses that startup reconciliation interrupts. `awaiting_approval` is NOT one of
+ * them: that run is waiting for a person, nothing is executing, and the decision survives a
+ * restart (P5-03, ADR-0039). Everything else was executing in a process that is gone.
+ */
+export const RECONCILED_RUN_STATUSES = [
+  "received",
+  "context_building",
+  "model_running",
+  "tool_policy_check",
+  "tool_running",
+  "continuing_model",
+] as const satisfies readonly RunStatus[];
+
 /** Final: no transition leaves these, and `completedAt` is set. */
 export const TERMINAL_RUN_STATUSES = [
   "completed",
@@ -56,7 +70,8 @@ export const RUN_TRANSITIONS: Record<RunStatus, readonly RunStatus[]> = {
     "interrupted",
   ],
   awaiting_approval: ["tool_running", "continuing_model", "failed", "cancelled", "interrupted"],
-  tool_running: ["continuing_model", "failed", "cancelled", "interrupted"],
+  // A call in the round needs the user's approval: the run pauses durably (P5-03, ADR-0039).
+  tool_running: ["awaiting_approval", "continuing_model", "failed", "cancelled", "interrupted"],
   continuing_model: ["tool_policy_check", "completed", "failed", "cancelled", "interrupted"],
   completed: [],
   failed: [],
@@ -73,6 +88,8 @@ export const RUN_TRANSITION_REASONS = [
   "tool_calls_requested",
   "tools_started",
   "tools_finished",
+  "approval_required",
+  "approval_resumed",
   "limit_reached",
   "provider_error",
   "deadline_exceeded",

@@ -62,6 +62,21 @@ export function makeEvent(seq: number, type: AntonEvent["type"] = "assistant.del
           outcome: { status: "succeeded", resultChars: 1, truncated: false },
         },
       };
+    case "approval.required":
+      return {
+        ...envelope,
+        type,
+        payload: {
+          approvalId: "apr_1",
+          callOrdinal: 1,
+          toolId: "echo",
+          risk: "medium",
+          summary: "Echo (echo, medium risk)",
+          expiresAt: "2026-01-02T03:14:05.678Z",
+        },
+      };
+    case "approval.decided":
+      return { ...envelope, type, payload: { approvalId: "apr_1", status: "approved" } };
   }
 }
 

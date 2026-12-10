@@ -78,6 +78,8 @@ export interface LoopHarnessOptions {
   readonly deps?: Partial<AgentLoopDeps>;
   readonly input?: Partial<AgentRunInput>;
   readonly grantedPermissions?: ReadonlySet<Permission>;
+  /** The stored run status the loop starts from. `tool_running` for a resumed run (ADR-0039). */
+  readonly initialRunStatus?: RunStatus;
 }
 
 export interface LoopHarness {
@@ -98,7 +100,7 @@ export interface LoopHarness {
 export function createLoopHarness(options: LoopHarnessOptions): LoopHarness {
   const journal = createJournal();
   const transcript = createInMemoryTranscript(journal);
-  const runState = createRecordingRunState("model_running", journal);
+  const runState = createRecordingRunState(options.initialRunStatus ?? "model_running", journal);
   const events = createRecordingLoopEvents(journal);
   const turn = createScriptedModelTurn(options.turns, journal);
   const executor = createScriptedToolExecutor(options.executorSteps ?? [], journal);

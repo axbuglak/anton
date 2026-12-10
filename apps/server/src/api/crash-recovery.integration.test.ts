@@ -19,7 +19,7 @@ import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createLogger } from "../logging/create-logger.js";
 import { loggerOptionsFor, startServer } from "../start-server.js";
 import type { RunningServer } from "../start-server.js";
-import { TRANSIENT_STATUSES_TO_SEED, seedRun } from "./run-seeding.test-support.js";
+import { EXECUTING_STATUSES_TO_SEED, seedRun } from "./run-seeding.test-support.js";
 
 // The P3-01 gate: a server killed mid-run leaves a transient run behind, and the next start marks
 // it `interrupted`. A crash is simulated with the real start path run twice over one database
@@ -137,7 +137,7 @@ async function waitForIdle(client: ApiClient, conversationId: string): Promise<v
 }
 
 describe("crash recovery of runs", { timeout: TEST_TIMEOUT_MS }, () => {
-  it.each(TRANSIENT_STATUSES_TO_SEED)(
+  it.each(EXECUTING_STATUSES_TO_SEED)(
     "reports a run left in %s as interrupted after a restart, and the conversation accepts a message",
     async (leftoverStatus) => {
       const directory = mkdtempSync(join(tmpdir(), "anton-crash-"));

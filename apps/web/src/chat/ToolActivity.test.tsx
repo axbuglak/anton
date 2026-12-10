@@ -20,6 +20,7 @@ function call(overrides: Partial<ToolActivityItem> = {}): ToolActivityItem {
 describe("ToolActivity", () => {
   it.each([
     ["running", "Running"],
+    ["waiting", "Waiting for your approval"],
     ["done", "Done"],
     ["failed", "Failed"],
     ["rejected", "Not allowed"],

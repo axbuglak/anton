@@ -4,7 +4,11 @@ import {
   openDatabase,
   type SqliteDatabase,
 } from "@anton/database";
-import { TRANSIENT_RUN_STATUSES, createInMemoryChatRepositories, userMessage } from "@anton/domain";
+import {
+  RECONCILED_RUN_STATUSES,
+  createInMemoryChatRepositories,
+  userMessage,
+} from "@anton/domain";
 import type { ChatRepositories, ChatRepositoryDeps, IdGenerator, RunStatus } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +29,7 @@ const SECRET_TEXT = "SECRET-draft-text-must-not-be-logged";
 const ARGUMENTS_HASH = "a".repeat(64);
 
 /** The legal path from `received` to each transient status. */
-type TransientStatus = (typeof TRANSIENT_RUN_STATUSES)[number];
+type TransientStatus = (typeof RECONCILED_RUN_STATUSES)[number] | "awaiting_approval";
 
 const PATH_TO: Record<TransientStatus, readonly RunStatus[]> = {
   received: [],
@@ -105,17 +109,18 @@ describe.each([
     return conversationId;
   }
 
-  it("moves every transient run to interrupted with the restart reason and keeps its history", () => {
+  // `awaiting_approval` is not in the set: it waits for a person and survives a restart (ADR-0039).
+  it("moves every executing run to interrupted with the restart reason and keeps its history", () => {
     const { repositories } = setup();
-    for (const status of TRANSIENT_RUN_STATUSES) {
+    for (const status of RECONCILED_RUN_STATUSES) {
       seedRunAt(repositories, runIdFor(status), status);
     }
     const { logger } = createLoggerWithLines();
 
     const result = reconcileInterruptedRuns(repositories, logger);
 
-    expect(result.interruptedRuns).toBe(TRANSIENT_RUN_STATUSES.length);
-    for (const status of TRANSIENT_RUN_STATUSES) {
+    expect(result.interruptedRuns).toBe(RECONCILED_RUN_STATUSES.length);
+    for (const status of RECONCILED_RUN_STATUSES) {
       const run = repositories.runs.get(runIdFor(status));
       expect(run?.status).toBe("interrupted");
       expect(run?.completedAt).not.toBeNull();

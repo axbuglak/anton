@@ -47,6 +47,7 @@ const REASON_FOR: Partial<Record<RunStatus, RunTransitionReason>> = {
 };
 const DEFAULT_REASON: RunTransitionReason = "request_sent";
 
+/** Every transient status. Startup reconciliation interrupts all of them except `awaiting_approval`. */
 export const TRANSIENT_STATUSES_TO_SEED = [
   "received",
   "context_building",
@@ -56,6 +57,11 @@ export const TRANSIENT_STATUSES_TO_SEED = [
   "tool_running",
   "continuing_model",
 ] as const satisfies readonly RunStatus[];
+
+/** The statuses a restart interrupts: a run waiting for a person survives it (ADR-0039). */
+export const EXECUTING_STATUSES_TO_SEED = TRANSIENT_STATUSES_TO_SEED.filter(
+  (status) => status !== "awaiting_approval",
+);
 
 /** Creates a run for `conversationId` and walks it to `status`. */
 export function seedRun(runs: RunRepositoryPort, conversationId: string, status: RunStatus): Run {

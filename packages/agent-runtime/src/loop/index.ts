@@ -7,6 +7,7 @@ export {
 export type { AgentLimits, LimitKind } from "./limits.js";
 export type {
   AgentLoopDeps,
+  ApprovalRequiredPayload,
   LoopEvents,
   ModelTurn,
   ModelTurnResult,
@@ -18,7 +19,14 @@ export type {
   ToolStartedPayload,
   TranscriptPort,
 } from "./ports.js";
-export type { AgentRunInput, LoopOutcome, LoopState } from "./types.js";
+export type {
+  AgentRunInput,
+  AwaitingApprovalOutcome,
+  EndedOutcome,
+  LoopOutcome,
+  LoopState,
+  ResumeState,
+} from "./types.js";
 export { DEFAULT_MAX_TEXT_CHARS, buildLimitNotice } from "./limit-notice.js";
 export { createCatalogSelector } from "./catalog-selector.js";
 export { toToolDefinitions } from "./model-call.js";

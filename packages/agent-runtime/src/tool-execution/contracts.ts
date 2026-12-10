@@ -10,6 +10,7 @@ import type {
   ToolRejectionReason,
   ToolResultMessage,
 } from "@anton/domain";
+import type { ApprovalGate, PendingApproval } from "./approval-gate.js";
 import type {
   ToolCatalog,
   ToolImplementation,
@@ -42,6 +43,24 @@ export interface ToolCallScope {
   readonly offeredToolIds: ReadonlySet<string>;
   readonly grantedPermissions: ReadonlySet<Permission>;
   readonly resultBudget: ResultBudget;
+  /**
+   * True only for the one call the run was paused for and resumed on (P5-03, ADR-0039). Set by the
+   * loop from persisted state, never from anything the model said. The pipeline then looks up the
+   * approval for exactly this call instead of asking for a new one.
+   */
+  readonly resumedFromApproval?: boolean;
+}
+
+/** The call needs the user's decision. Nothing ran and no execution row exists yet (ADR-0038). */
+export interface ToolAwaitingApproval {
+  readonly awaitingApproval: PendingApproval;
+  readonly callOrdinal: number;
+}
+
+export function isAwaitingApproval(
+  result: ToolExecutionResult | ToolAwaitingApproval,
+): result is ToolAwaitingApproval {
+  return "awaitingApproval" in result;
 }
 
 export interface ToolExecutionResult {
@@ -60,6 +79,15 @@ export interface ToolExecutor {
    * intent record could not be stored): no tool has run in that case.
    */
   execute(call: ToolCall, scope: ToolCallScope): Promise<ToolExecutionResult>;
+  /**
+   * Like `execute`, except that a call policy sent to approval pauses instead of being a hard
+   * stop: it resolves to `ToolAwaitingApproval` (or, for the resumed call, to the result of the
+   * approved, declined or expired call). Without an approval gate it behaves like `execute`.
+   */
+  executeOrPause(
+    call: ToolCall,
+    scope: ToolCallScope,
+  ): Promise<ToolExecutionResult | ToolAwaitingApproval>;
 }
 
 export type ToolPipelineErrorCode = "intent_not_recorded";
@@ -114,6 +142,14 @@ export interface ExecutionDraft {
   readonly argumentsHash?: string;
   /** Set by the policy step when it allowed the call. The intent row stores it. */
   readonly policy?: PolicyOutcome;
+  /**
+   * True when the tool needs a permission the run does not hold in general (`files.write`,
+   * `memory.write`) that only a consumed approval for this exact call can supply. A call that
+   * policy ALLOWS in this state is denied: a grant is not an approval (ADR-0037, ADR-0039).
+   */
+  readonly pendingGrant?: boolean;
+  /** Set only by the approval step once the approval for this exact call stood `approved`. */
+  readonly approvalId?: string;
 }
 
 /** Chain of Responsibility: a step lets the call continue or refuses it. */
@@ -139,4 +175,6 @@ export interface ToolExecutorDeps {
   readonly scheduler: Scheduler;
   /** Defaults to `DEFAULT_MAX_RESULT_CHARS`. */
   readonly maxResultChars?: number;
+  /** Absent: `require_approval` is a hard stop and no permission can be granted per call. */
+  readonly approvals?: ApprovalGate;
 }

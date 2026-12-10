@@ -1,4 +1,6 @@
+import type { Permission } from "@anton/domain";
 import type { ModelFacingTool } from "@anton/tool-registry";
+import type { ToolSelector } from "../discovery/types.js";
 import { createCatalogSelector } from "./catalog-selector.js";
 import { assertValidLimits } from "./limits.js";
 import { buildRequest, callModel, usageOf } from "./model-call.js";
@@ -12,7 +14,7 @@ import {
 import type { AgentLoopDeps } from "./ports.js";
 import { createRunContext, wallClockExceeded } from "./run-context.js";
 import type { RunContext } from "./run-context.js";
-import { runToolRound } from "./tool-round.js";
+import { resumeToolRound, runToolRound } from "./tool-round.js";
 import type { AgentRunInput, LoopOutcome } from "./types.js";
 import { addUsage } from "./usage.js";
 
@@ -47,6 +49,12 @@ export const runAgent: RunAgent = async (input, deps) => {
 async function driveLoop(run: RunContext): Promise<LoopOutcome> {
   const { deps, input, state } = run;
   const selector = deps.toolSelector ?? createCatalogSelector(deps.catalog);
+  const offerable = deps.offerablePermissions ?? deps.grantedPermissions;
+  if (input.resume !== undefined) {
+    // Same loop, entered mid-round: first finish the round the run paused in (ADR-0039).
+    const stop = await resumeToolRound(run, resumeOfferedToolIds(run, selector, offerable));
+    if (stop !== null) return stop;
+  }
   for (;;) {
     if (input.signal.aborted) return cancelledOutcome(run);
     if (wallClockExceeded(run)) return limitOutcome(run, "max_wall_clock", "");
@@ -54,7 +62,7 @@ async function driveLoop(run: RunContext): Promise<LoopOutcome> {
     const offered = selector.select({
       runId: input.runId,
       userText: input.userText,
-      grantedPermissions: deps.grantedPermissions,
+      grantedPermissions: offerable,
     });
     logOffered(run, offered);
     const request = buildRequest(state.messages, offered, deps.redactor);
@@ -76,6 +84,30 @@ async function driveLoop(run: RunContext): Promise<LoopOutcome> {
       }
     }
   }
+}
+
+/**
+ * The tools a resumed round may name: what the selector offers now, plus the tool of the paused
+ * call itself (it was offered when the model asked, and the pipeline still checks that it is
+ * enabled and permitted). Discovery state does not survive a restart, so without this a
+ * tool found through `search_tools` before the pause would be `unknown_tool` after it.
+ */
+function resumeOfferedToolIds(
+  run: RunContext,
+  selector: ToolSelector,
+  offerable: ReadonlySet<Permission>,
+): ReadonlySet<string> {
+  const { deps, input } = run;
+  const ids = new Set(
+    selector
+      .select({ runId: input.runId, userText: input.userText, grantedPermissions: offerable })
+      .map((tool) => tool.name),
+  );
+  // Only the call the approval was for: it was offered when the model asked, and it passed policy.
+  // Sibling calls of the round keep the rule of a normal run (an unoffered tool is unknown_tool).
+  const paused = input.resume?.pendingCalls[0];
+  if (paused !== undefined && deps.catalog.get(paused.name) !== undefined) ids.add(paused.name);
+  return ids;
 }
 
 /** Ids only: never the user text or a description. */

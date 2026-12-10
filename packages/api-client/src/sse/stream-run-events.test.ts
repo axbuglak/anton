@@ -151,6 +151,27 @@ describe("streamRunEvents: delivery", () => {
     expect(scripted.requests).toHaveLength(1);
   });
 
+  it("skips an approval event whose payload does not validate instead of ending the stream", async () => {
+    // A hostile or oversized summary must never hide the real end of the run.
+    const broken = JSON.stringify({
+      type: "approval.required",
+      version: 1,
+      runId: "run_1",
+      conversationId: "conv_1",
+      seq: 2,
+      timestamp: "2026-01-02T03:04:05.678Z",
+      payload: { approvalId: "apr_1", summary: "bad\u202Etext" },
+    });
+    const body = finishedBody(
+      frame(startedEvent(1)),
+      `id: 2\nevent: approval.required\ndata: ${broken}\n\n`,
+      frame(completedEvent(3)),
+    );
+    const { start } = setup([streamReply(body)]);
+
+    expect(seqs(await collect(start()))).toEqual([1, 3]);
+  });
+
   it("takes the seq of a skipped event from its frame id when the data has none", async () => {
     const unknown = JSON.stringify({ type: "tool.call", version: 1 });
     const body = finishedBody(

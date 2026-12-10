@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { hashArguments } from "@anton/agent-runtime";
 import { migrateDatabase, openDatabase, createSqliteChatRepositories } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
-import { canonicalJson, type Clock, type JsonValue } from "@anton/domain";
+import { canonicalJson, type Clock, type JsonValue, type RunStatus } from "@anton/domain";
 import { createApprovalService, hashToolCall } from "@anton/policy";
 import { afterEach, describe, expect, it } from "vitest";
 import { createIdGenerator } from "../ids/create-id-generator.js";
@@ -18,6 +18,18 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function moveRun(
+  repos: ReturnType<typeof createSqliteChatRepositories>,
+  runId: string,
+  path: readonly RunStatus[],
+): void {
+  let expected = repos.runs.get(runId)?.status ?? "received";
+  for (const next of path) {
+    repos.runs.transition(runId, { expected, next, reason: "request_sent" });
+    expected = next;
+  }
+}
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "anton-approval-int-"));
@@ -41,6 +53,13 @@ function setup() {
     providerId: "fake",
     modelId: null,
   });
+  // Paused for approval, the only status a decision is accepted in (ADR-0039).
+  moveRun(repos, run.id, [
+    "context_building",
+    "model_running",
+    "tool_policy_check",
+    "awaiting_approval",
+  ]);
   const service = createApprovalService({
     approvals: repos.approvals,
     tools: {
@@ -94,6 +113,8 @@ describe("approval service on SQLite", () => {
     });
     service.decide(approval.id, "approve", "user");
     expect(service.verifyForExecution(approval.id, call.toolId, call.input).ok).toBe(true);
+    // Resume: the run leaves the pause before the approval can be consumed.
+    moveRun(repos, run.id, ["tool_running"]);
 
     const executionId = ids.next("exec");
     const consumed = service.consumeForExecution(approval.id, call, {

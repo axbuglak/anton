@@ -3,6 +3,8 @@ import type { AntonEvent } from "@anton/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   TEST_ASSISTANT_MESSAGE_ID,
+  approvalDecided,
+  approvalRequired,
   TEST_RUN_ID,
   TEST_SECOND_ASSISTANT_MESSAGE_ID,
   TEST_USER_MESSAGE_ID,
@@ -1041,5 +1043,58 @@ describe("tool activity across turns and endings", () => {
     const state = chatReducer(live, { type: "toolDetailsLoaded", messages: saved });
 
     expect(callsOf(state)[0]?.argumentsPreview).toBeNull();
+  });
+});
+
+describe("a run paused for approval (P5-03)", () => {
+  /** Events are built in order inside one call, so their seq always rises. */
+  function script(...tail: readonly (() => AntonEvent)[]): ChatState {
+    const events = [
+      runStarted(),
+      assistantMessage("Saving it."),
+      toolRequested(),
+      toolStarted(),
+      approvalRequired(),
+      ...tail.map((build) => build()),
+    ];
+    return reduce(events.map(event), acceptedState());
+  }
+
+  const callStatuses = (state: ChatState): string[] =>
+    state.messages.flatMap((message) => message.toolCalls ?? []).map((call) => call.status);
+
+  it("shows the run as waiting and stops the spinner of the paused call", () => {
+    const state = script();
+
+    expect(state.run.status).toBe("awaiting_approval");
+    expect(callStatuses(state)).toEqual(["waiting"]);
+  });
+
+  it("goes back to streaming and running when the decision arrives", () => {
+    const state = script(() => approvalDecided());
+
+    expect(state.run.status).toBe("streaming");
+    expect(callStatuses(state)).toEqual(["running"]);
+  });
+
+  it("a terminal event after the pause settles the waiting call as failed", () => {
+    const state = script(
+      () => approvalDecided({ status: "revoked" }),
+      () => runCancelled(),
+    );
+
+    expect(state.run.status).toBe("cancelled");
+    expect(callStatuses(state)).toEqual(["failed"]);
+  });
+
+  it("a paused run found after a restart has no events but still shows as waiting", () => {
+    const state = reduce([{ type: "pausedRunFound" }], acceptedState());
+
+    expect(state.run.status).toBe("awaiting_approval");
+    expect(state.run.error).toBeNull();
+  });
+
+  it("does nothing for a paused-run notice when no run is attached", () => {
+    expect(reduce([{ type: "pausedRunFound" }]).run.status).toBe("idle");
   });
 });

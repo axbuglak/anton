@@ -41,6 +41,7 @@ export const NO_TOOLS_CATALOG: Pick<ToolCatalog, "get" | "listForModel"> = {
 /** Never reached: with no tools offered, every requested call is refused before execution. */
 export const NO_TOOLS_EXECUTOR: ToolExecutor = {
   execute: () => Promise.reject(new Error("No tool executor is configured.")),
+  executeOrPause: () => Promise.reject(new Error("No tool executor is configured.")),
 };
 
 /**
@@ -131,6 +132,12 @@ export function createLoopPorts(deps: LoopPortsDeps): LoopPorts {
     },
     toolCompleted: (payload) => {
       publisher.toolCompleted(payload);
+    },
+    // Held, not published: `parkRun` publishes it after the run's slot is released, so a decider
+    // in this process that reacts to the event can resume at once instead of finding the slot
+    // busy (ADR-0039).
+    approvalRequired: (payload) => {
+      context.pendingApprovalEvent = payload;
     },
   };
 

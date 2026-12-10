@@ -50,6 +50,14 @@ describe("RunAnnouncer", () => {
     expect(renderAt("idle").text()).toBe("");
   });
 
+  it("announces a run that waits for the user's approval", () => {
+    const view = renderAt("streaming");
+
+    view.set("awaiting_approval");
+
+    expect(view.text()).toBe("Waiting for your approval");
+  });
+
   it("announces the transitions only", () => {
     const view = renderAt("idle");
 

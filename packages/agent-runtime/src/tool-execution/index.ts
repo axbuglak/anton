@@ -7,7 +7,22 @@ export { createToolExecutor } from "./create-tool-executor.js";
 export type { ToolExecutorOptions } from "./create-tool-executor.js";
 export { createResultBudget } from "./result-budget.js";
 export { escapeForFrame, frameToolResult } from "./frame-tool-result.js";
-export { APPROVAL_NOT_AVAILABLE_TEXT, rejectionText } from "./rejection-texts.js";
+export {
+  APPROVAL_DECLINED_TEXT,
+  APPROVAL_EXPIRED_TEXT,
+  APPROVAL_NOT_AVAILABLE_TEXT,
+  rejectionText,
+} from "./rejection-texts.js";
+export type {
+  ApprovalConsumeOutcome,
+  ApprovalGate,
+  ApprovalGateCall,
+  ApprovalLookup,
+  ApprovalRequestResult,
+  ApprovalStanding,
+  PendingApproval,
+} from "./approval-gate.js";
+export { isAwaitingApproval } from "./contracts.js";
 export { runSteps } from "./run-steps.js";
 export type {
   ExecutionDraft,
@@ -17,6 +32,7 @@ export type {
   Scheduler,
   Step,
   StepResult,
+  ToolAwaitingApproval,
   ToolCallScope,
   ToolExecutionResult,
   ToolExecutor,

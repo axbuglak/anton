@@ -102,6 +102,32 @@ export type ToolCompletedEvent = EventEnvelope<
   }
 >;
 
+/**
+ * The run paused: a call needs the user's decision (P5-03, ADR-0039). Ids, the server-computed
+ * summary and the expiry only: never the arguments, a note text or a memory text. The summary is
+ * untrusted display text (derived from model arguments): render it as plain text.
+ */
+export type ApprovalRequiredEvent = EventEnvelope<
+  "approval.required",
+  {
+    readonly approvalId: string;
+    readonly callOrdinal: number;
+    readonly toolId: string;
+    readonly risk: "low" | "medium" | "high";
+    readonly summary: string;
+    /** UTC ISO string. */
+    readonly expiresAt: string;
+  }
+>;
+
+/** What became of an approval. `approved` and `rejected` are the user's decision. */
+export type ApprovalDecidedStatus = "approved" | "rejected" | "expired" | "revoked";
+
+export type ApprovalDecidedEvent = EventEnvelope<
+  "approval.decided",
+  { readonly approvalId: string; readonly status: ApprovalDecidedStatus }
+>;
+
 export type AntonEvent =
   | RunStartedEvent
   | AssistantDeltaEvent
@@ -109,6 +135,8 @@ export type AntonEvent =
   | ToolRequestedEvent
   | ToolStartedEvent
   | ToolCompletedEvent
+  | ApprovalRequiredEvent
+  | ApprovalDecidedEvent
   | RunCompletedEvent
   | RunFailedEvent
   | RunCancelledEvent;

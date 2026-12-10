@@ -1,5 +1,7 @@
 export type {
+  ApprovalControl,
   CancelRunResult,
+  ResumeRunResult,
   ChatService,
   ChatServiceDeps,
   ChatServiceWithIdle,
@@ -13,7 +15,7 @@ export { createChatService } from "./send-message.js";
 export { reconcileInterruptedRuns } from "./reconcile-interrupted-runs.js";
 export type { ReconciliationResult } from "./reconcile-interrupted-runs.js";
 export { createChatServices } from "./create-chat-services.js";
-export type { ChatServices, ChatServicesDeps } from "./create-chat-services.js";
+export type { ApprovalWiring, ChatServices, ChatServicesDeps } from "./create-chat-services.js";
 export {
   MAX_SYSTEM_PROMPT_CHARS,
   SystemPromptError,

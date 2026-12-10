@@ -1,7 +1,6 @@
 import {
   APPROVAL_DECISION_STATUS,
   RepositoryError,
-  TERMINAL_RUN_STATUSES,
   assertApprovalId,
   assertValidConsumeInput,
   assertValidDecision,
@@ -34,9 +33,10 @@ const SQLITE_CONSTRAINT_FOREIGNKEY = 787;
 
 // Spelled out like the partial indexes in migration 0008, so SQLite can use them.
 const OPEN_STATUSES_SQL = "('pending', 'approved')";
-// The run statuses that cannot continue (RUN_STATUSES terminal list in domain).
-const TERMINAL_RUN_STATUS_NAMES: readonly string[] = TERMINAL_RUN_STATUSES;
-const TERMINAL_RUN_STATUSES_SQL = `(${TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join(", ")})`;
+// The run-state rule (P5-03, ADR-0039): a decision is only taken while the run is paused for it,
+// and an approval is consumed only by the run that was resumed from that pause.
+const DECIDE_RUN_STATUS = "awaiting_approval";
+const CONSUME_RUN_STATUS = "tool_running";
 
 function errorCodeOf(error: unknown): number | undefined {
   return error instanceof Error && "errcode" in error && typeof error.errcode === "number"
@@ -88,7 +88,7 @@ export function createSqliteApprovalRepository(
     `UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?
      WHERE id = ? AND status = 'pending' AND expires_at > ?
        AND EXISTS (SELECT 1 FROM runs WHERE runs.id = approvals.run_id
-                   AND runs.status NOT IN ${TERMINAL_RUN_STATUSES_SQL})
+                   AND runs.status = '${DECIDE_RUN_STATUS}')
      RETURNING ${APPROVAL_COLUMNS}`,
   );
   const revokeIfOpen = db.prepare(
@@ -113,7 +113,7 @@ export function createSqliteApprovalRepository(
   function isRunActive(runId: string): boolean {
     const row = runStatus.get(runId);
     const status = row === undefined ? undefined : readColumn(row, "status", z.string());
-    return status !== undefined && !TERMINAL_RUN_STATUS_NAMES.includes(status);
+    return status === CONSUME_RUN_STATUS;
   }
 
   function readApproval(id: string): Approval {

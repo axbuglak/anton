@@ -5,6 +5,7 @@ import {
 } from "@anton/agent-runtime";
 import type {
   AgentLimits,
+  ApprovalGate,
   PolicyGate,
   Redactor,
   ToolExecutor,
@@ -20,7 +21,12 @@ import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import type { InMemoryEventBus } from "../events/in-memory-event-bus.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import type { Logger } from "../logging/logger.js";
-import type { ChatService, ChatServiceDeps, SystemPrompt } from "./chat-service.js";
+import type {
+  ApprovalControl,
+  ChatService,
+  ChatServiceDeps,
+  SystemPrompt,
+} from "./chat-service.js";
 import { createToolDiscovery } from "./tool-discovery.js";
 import { describeError } from "./log-fields.js";
 import type { RetrievalSettings } from "./retrieval-for-run.js";
@@ -49,6 +55,11 @@ export interface ChatServicesDeps {
    * root grants only what the registered tools need (ADR-0032: `memory.read` with a vault).
    */
   readonly grantedPermissions?: ReadonlySet<Permission>;
+  /**
+   * Built by the composition root over the SAME clock and ids as the repositories (ADR-0039).
+   * Absent: `require_approval` stays a hard stop and runs never pause.
+   */
+  readonly approvals?: ApprovalWiring;
   /** Cap on tool schemas per model request, `search_tools` included (P3-06). */
   readonly maxOfferedTools?: number;
   /** Bounds of one agent run. They apply with or without tools: the caller owns the config. */
@@ -63,6 +74,18 @@ export interface ChatServicesDeps {
   readonly redactor: Redactor;
   /** Retrieval into context (P4-08). Absent: off for every conversation. */
   readonly retrieval?: RetrievalSettings;
+}
+
+/** What the chat services need from the approval layer. The root builds it over `ApprovalService`. */
+export interface ApprovalWiring {
+  /** Creates the gate for the executor, once the repositories exist. */
+  readonly createGate: (parts: {
+    readonly approvals: ChatRepositories["approvals"];
+    readonly catalog: ToolRegistry;
+  }) => ApprovalGate;
+  readonly control: ApprovalControl;
+  /** Permissions only an approved call may hold. Offered, never granted to the run. */
+  readonly perCallGrantable: ReadonlySet<Permission>;
 }
 
 export interface ChatServices {
@@ -99,7 +122,13 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
 
   // Empty means default deny: nothing is granted until the permission model (P5).
   const grantedPermissions: ReadonlySet<Permission> = deps.grantedPermissions ?? new Set();
-  const toolSelector = createSelector(deps, grantedPermissions);
+  // Without an approval gate nothing can supply a per-call permission, so the model is offered
+  // exactly what the run holds (and the selector shares the very same object).
+  const offerablePermissions: ReadonlySet<Permission> =
+    deps.approvals === undefined
+      ? grantedPermissions
+      : new Set([...grantedPermissions, ...deps.approvals.perCallGrantable]);
+  const toolSelector = createSelector(deps, offerablePermissions);
   const toolExecutor = createExecutor(deps, { repositories, clock, ids });
   const chat =
     provider === undefined
@@ -118,6 +147,9 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
           ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
           ...(deps.agentLimits === undefined ? {} : { agentLimits: deps.agentLimits }),
           ...toolDeps(deps, toolExecutor, toolSelector, grantedPermissions),
+          ...(deps.approvals === undefined || toolExecutor === undefined
+            ? {}
+            : { offerablePermissions, approvalControl: deps.approvals.control }),
         });
 
   return {
@@ -144,17 +176,30 @@ function createExecutor(
   if (deps.toolCatalog === undefined) {
     return undefined;
   }
-  return createToolExecutor({
-    catalog: deps.toolCatalog,
-    executions: parts.repositories.toolExecutions,
-    policy: deps.policy ?? DENY_ALL_GATE,
-    clock: parts.clock,
-    ids: parts.ids,
-    // The app logger already takes structured fields first, like the ToolLogger contract.
-    logger: deps.logger,
-    scheduler: createRealScheduler(),
-    ...(deps.maxToolResultChars === undefined ? {} : { maxResultChars: deps.maxToolResultChars }),
-  });
+  return createToolExecutor(
+    {
+      catalog: deps.toolCatalog,
+      executions: parts.repositories.toolExecutions,
+      policy: deps.policy ?? DENY_ALL_GATE,
+      clock: parts.clock,
+      ids: parts.ids,
+      // The app logger already takes structured fields first, like the ToolLogger contract.
+      logger: deps.logger,
+      scheduler: createRealScheduler(),
+      ...(deps.approvals === undefined
+        ? {}
+        : {
+            approvals: deps.approvals.createGate({
+              approvals: parts.repositories.approvals,
+              catalog: deps.toolCatalog,
+            }),
+          }),
+      ...(deps.maxToolResultChars === undefined ? {} : { maxResultChars: deps.maxToolResultChars }),
+    },
+    deps.approvals === undefined
+      ? {}
+      : { perCallGrantablePermissions: deps.approvals.perCallGrantable },
+  );
 }
 
 /** No catalog, no selector. Registers `search_tools` into the catalog when other tools exist. */

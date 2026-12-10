@@ -1,6 +1,7 @@
 import type {
   Clock,
   Permission,
+  RiskLevel,
   RunError,
   RunStatus,
   RunTransitionReason,
@@ -99,6 +100,16 @@ export interface ToolCompletedPayload {
   readonly outcome: ToolExecutionOutcome;
 }
 
+export interface ApprovalRequiredPayload {
+  readonly approvalId: string;
+  readonly callOrdinal: number;
+  readonly toolId: string;
+  readonly risk: RiskLevel;
+  /** Untrusted display text derived from model arguments. */
+  readonly summary: string;
+  readonly expiresAt: string;
+}
+
 /** Events the loop emits itself. Deltas and terminal events belong to the turn and the server. */
 export interface LoopEvents {
   /** The full text of a settled assistant message (the final answer or a tool round). */
@@ -106,6 +117,8 @@ export interface LoopEvents {
   toolRequested(payload: ToolRequestedPayload): void;
   toolStarted(payload: ToolStartedPayload): void;
   toolCompleted(payload: ToolCompletedPayload): void;
+  /** The run paused for a decision. Published after the run state was persisted. */
+  approvalRequired(payload: ApprovalRequiredPayload): void;
 }
 
 export interface AgentLoopDeps {
@@ -119,8 +132,14 @@ export interface AgentLoopDeps {
   /** Used for the transient-retry delay only. */
   readonly schedule: Scheduler;
   readonly limits: AgentLimits;
-  /** The set that feeds `listForModel` and every `ToolCallScope`. */
+  /** The set every `ToolCallScope` carries: what the run holds in general. */
   readonly grantedPermissions: ReadonlySet<Permission>;
+  /**
+   * What the model may be OFFERED: `grantedPermissions` plus the permissions only an approved call
+   * can hold (`files.write`, `memory.write`). Offering a tool is not running it: the pipeline
+   * still denies it without an approval (ADR-0039). Defaults to `grantedPermissions`.
+   */
+  readonly offerablePermissions?: ReadonlySet<Permission>;
   readonly logger: ToolLogger;
   /** Applied to every outgoing model request, every round (P3-05). The one redaction choke point. */
   readonly redactor: Redactor;

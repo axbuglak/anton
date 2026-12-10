@@ -8,9 +8,17 @@ import {
   runAgent,
   toToolDefinitions,
 } from "@anton/agent-runtime";
-import type { AgentLoopDeps, BuiltContext, ContextStats, LoopOutcome } from "@anton/agent-runtime";
+import type {
+  AgentLoopDeps,
+  AgentRunInput,
+  BuiltContext,
+  ContextStats,
+  EndedOutcome,
+  ResumeState,
+} from "@anton/agent-runtime";
 import {
   DEFAULT_CONVERSATION_TITLE,
+  MAX_APPROVAL_SUMMARY_CHARS,
   EventBusError,
   RepositoryError,
   assistantMessage,
@@ -27,12 +35,14 @@ import type {
 } from "@anton/domain";
 import type { ModelRequest } from "@anton/model-providers";
 import { MAX_ASSISTANT_TEXT_LENGTH, safeRunError } from "@anton/shared";
+import { StaleRunError } from "./run-tracker.js";
 import { createActiveRuns } from "./active-runs.js";
 import type { ActiveRun } from "./active-runs.js";
 import { SendMessageError } from "./chat-errors.js";
 import { HISTORY_READ_ROWS, MAX_CONCURRENT_RUNS, MAX_RUN_DURATION_MS } from "./chat-limits.js";
 import type {
   CancelRunResult,
+  ResumeRunResult,
   ChatServiceDeps,
   ChatServiceWithIdle,
   SendMessageInput,
@@ -54,6 +64,7 @@ import {
   toRunSources,
 } from "./retrieval-for-run.js";
 import type { RunRetrieval } from "./retrieval-for-run.js";
+import { rebuildRun } from "./resume-state.js";
 import { validateUserText } from "./validate-user-text.js";
 
 /**
@@ -82,6 +93,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   const toolSelector = deps.toolSelector ?? createCatalogSelector(toolCatalog);
   const agentLimits = deps.agentLimits ?? DEFAULT_AGENT_LIMITS;
   const grantedPermissions = deps.grantedPermissions ?? new Set<Permission>();
+  const offerablePermissions = deps.offerablePermissions ?? grantedPermissions;
   const scheduleTimeout = deps.scheduleTimeout ?? scheduleRealTimeout;
   const scheduleRetry = deps.scheduleRetry ?? createRealScheduler();
   const activeRuns = createActiveRuns(MAX_CONCURRENT_RUNS);
@@ -175,6 +187,8 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       }
     }
     const orphan = repositories.runs.findActiveByConversation(conversationId);
+    // A run waiting for a decision is not an orphan: it survives restarts on purpose (ADR-0039).
+    if (orphan?.status === "awaiting_approval") throw new SendMessageError("conversation_busy");
     const interrupted =
       orphan !== null &&
       runTracker.tryAdvance(orphan.id, {
@@ -256,7 +270,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     conversation: Conversation,
   ): { messages: Message[]; metadata: ContextMetadata; sources: NewRunSource[] | null } {
     const offeredTools = toToolDefinitions(
-      toolSelector.select({ runId, userText, grantedPermissions }),
+      toolSelector.select({ runId, userText, grantedPermissions: offerablePermissions }),
     );
     // After the tool selection on purpose: the selector sees the user's text only, and nothing
     // retrieved can reach it, the system prompt or a tool description (ADR-0035).
@@ -406,27 +420,43 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   }
 
   // Never rejects: every failure becomes an outcome, and `settle` frees the slot in any case.
-  async function runInBackground(context: RunContext, request: ModelRequest): Promise<void> {
+  async function runInBackground(
+    context: RunContext,
+    request: ModelRequest,
+    resume?: ResumeState,
+  ): Promise<void> {
     // An object, because the timer callback sets it while TypeScript only sees the initial value.
     const deadline = { exceeded: false };
     context.cancelDeadline = scheduleTimeout(() => {
       deadline.exceeded = true;
       context.run.controller.abort();
     }, MAX_RUN_DURATION_MS);
-    let outcome: LoopOutcome;
+    let outcome: EndedOutcome;
     try {
-      outcome = await runAgent(
-        {
-          runId: context.run.runId,
-          conversationId: context.run.conversationId,
-          messages: request.messages,
-          userText: context.userText,
-          signal: context.run.controller.signal,
-          startedAtMs: context.startedAtMs,
-          initialMessageId: context.lastMessageId,
-        },
-        loopDeps(context),
-      );
+      const input: AgentRunInput = {
+        runId: context.run.runId,
+        conversationId: context.run.conversationId,
+        messages: request.messages,
+        userText: context.userText,
+        signal: context.run.controller.signal,
+        startedAtMs: context.startedAtMs,
+        initialMessageId: context.lastMessageId,
+        ...(resume === undefined ? {} : { resume }),
+      };
+      const loopOutcome = await runAgent(input, loopDeps(context));
+      if (loopOutcome.kind === "awaiting_approval") {
+        parkRun(context);
+        // A cancel, deadline or shutdown abort that landed after the pause was stored must win:
+        // nobody could stop a parked run otherwise (ADR-0039).
+        if (context.run.controller.signal.aborted) {
+          cancelPausedRun(context.run.runId);
+        }
+        return;
+      }
+      outcome = loopOutcome;
+      // The run ended without a pause: an approval it created (cancel during policy, a limit)
+      // must not stay open for a later decision to find.
+      revokeOpenApprovals(context.run.runId);
     } catch (error) {
       // The loop reports every fault as an outcome, so a throw is a bug (or invalid limits). The
       // context still knows the open placeholder and the stored status for the failed settle.
@@ -447,6 +477,31 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     settle(context, outcome);
   }
 
+  /**
+   * The run is paused and durable (`awaiting_approval` is stored). Nothing stays in memory: no
+   * timer, no slot, no promise. The decision and `resumeRun` pick it up from storage.
+   */
+  function parkRun(context: RunContext): void {
+    context.settled = true;
+    context.cancelDeadline();
+    activeRuns.release(context.run.runId);
+    logger.info({ runId: context.run.runId }, "run paused for approval");
+    // After the release: an in-process decider that reacts to the event finds the slot free.
+    const payload = context.pendingApprovalEvent;
+    if (payload === undefined) return;
+    safePublish(context.run.runId, () => {
+      context.publisher.approvalRequired(safeApprovalPayload(payload));
+    });
+  }
+
+  function revokeOpenApprovals(runId: string): void {
+    try {
+      deps.approvalControl?.revokeOpen(runId);
+    } catch (error) {
+      logger.warn({ runId, ...describeError(error) }, "revoking open approvals failed");
+    }
+  }
+
   function loopDeps(context: RunContext): AgentLoopDeps {
     const { runId } = context.run;
     return {
@@ -464,6 +519,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       schedule: scheduleRetry,
       limits: agentLimits,
       grantedPermissions,
+      offerablePermissions,
       logger,
       redactor,
       ...(deps.runResultBudgetChars === undefined
@@ -475,7 +531,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
 
   // A deadline abort looks like a user cancel to the loop, so it is told apart here. A run that
   // already finished on its own keeps its outcome.
-  function deadlineFailure(cancelled: Extract<LoopOutcome, { kind: "cancelled" }>): LoopOutcome {
+  function deadlineFailure(cancelled: Extract<EndedOutcome, { kind: "cancelled" }>): EndedOutcome {
     return {
       kind: "failed",
       text: cancelled.text,
@@ -489,7 +545,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   function cancelRun(runId: string): CancelRunResult {
     const run = activeRuns.get(runId);
     if (run === undefined) {
-      return { outcome: "not_active" };
+      return cancelPausedRun(runId);
     }
     if (run.status === "running") {
       run.status = "cancelling";
@@ -499,7 +555,218 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
   }
 
   function activeRunId(conversationId: string): string | null {
-    return activeRuns.getByConversation(conversationId)?.runId ?? null;
+    const live = activeRuns.getByConversation(conversationId)?.runId;
+    // A paused run holds no slot but is still the conversation's active run.
+    return live ?? repositories.runs.findActiveByConversation(conversationId)?.id ?? null;
+  }
+
+  /**
+   * Cancels a run that waits for a decision: one compare-and-swap from `awaiting_approval`, so it
+   * cannot race a resume (the loser sees `stale`). The open approval is revoked, and the client
+   * hears `approval.decided` (revoked) and `run.cancelled`.
+   */
+  function cancelPausedRun(runId: string): CancelRunResult {
+    const run = repositories.runs.get(runId);
+    if (run?.status !== "awaiting_approval") return { outcome: "not_active" };
+    const moved = runTracker.tryAdvance(runId, {
+      expected: "awaiting_approval",
+      next: "cancelled",
+      reason: "user_cancel",
+    });
+    if (!moved) return { outcome: "not_active" };
+    const revoked = deps.approvalControl?.revokeOpen(runId) ?? [];
+    const publisher = openPublisher(run.id, run.conversationId, run.userMessageId);
+    for (const approvalId of revoked) {
+      safePublish(runId, () => {
+        publisher.approvalDecided({ approvalId, status: "revoked" });
+      });
+    }
+    safePublish(runId, () => {
+      publisher.cancelled(null);
+    });
+    return { outcome: "cancel_requested" };
+  }
+
+  /**
+   * A publisher for a run whose events may be gone from the bus (a restart cleared it): the bus
+   * insists a run starts with `run.started`, so it is published again from the stored user message.
+   */
+  function openPublisher(
+    runId: string,
+    conversationId: string,
+    userMessageId: string | null,
+  ): RunPublisher {
+    const publisher = createRunPublisher(bus, { runId, conversationId });
+    if (userMessageId === null) return publisher;
+    return {
+      ...publisher,
+      approvalDecided: (payload) => {
+        startIfUnknown(publisher, runId, userMessageId);
+        publisher.approvalDecided(payload);
+      },
+      cancelled: (messageId) => {
+        startIfUnknown(publisher, runId, userMessageId);
+        publisher.cancelled(messageId);
+      },
+    };
+  }
+
+  function startIfUnknown(publisher: RunPublisher, runId: string, userMessageId: string): void {
+    const probe = bus.subscribe(runId, { onEvent: () => undefined, onClose: () => undefined });
+    if (probe.status === "unknown-run") {
+      publisher.started(userMessageId);
+      return;
+    }
+    if (probe.status === "subscribed") probe.subscription.unsubscribe();
+  }
+
+  function safePublish(runId: string, publish: () => void): void {
+    try {
+      publish();
+    } catch (error) {
+      logger.warn({ runId, ...describeError(error) }, "approval event publish failed");
+    }
+  }
+
+  function resumeRun(runId: string): ResumeRunResult {
+    if (shuttingDown) return { outcome: "not_resumable", reason: "shutting_down" };
+    deps.approvalControl?.expireDue();
+    const stored = repositories.runs.get(runId);
+    if (stored === null) return { outcome: "not_resumable", reason: "not_found" };
+    if (stored.status !== "awaiting_approval") {
+      return { outcome: "not_resumable", reason: "not_awaiting" };
+    }
+    // Only a decided (or expired) approval lets the run go on. A pending one keeps waiting.
+    const latest = repositories.approvals.listByRun(runId).at(-1);
+    if (latest === undefined || latest.status === "pending") {
+      return { outcome: "not_resumable", reason: "still_pending" };
+    }
+    const claimed = activeRuns.claim(stored.conversationId, runId);
+    if (claimed === "busy" || claimed === "full")
+      return { outcome: "not_resumable", reason: "busy" };
+    try {
+      return startResumed(claimed, stored.userMessageId);
+    } catch (error) {
+      logger.error({ runId, ...describeError(error) }, "resuming the run failed");
+      failPausedRun(stored);
+      return { outcome: "not_resumable", reason: "unreadable" };
+    }
+  }
+
+  /**
+   * A run that cannot continue ends cleanly: open approvals are revoked, the run is failed with a
+   * fixed code, clients get a terminal `run.failed` (no content), and the slot is freed so the
+   * conversation is not left busy.
+   */
+  function failPausedRun(stored: {
+    id: string;
+    conversationId: string;
+    userMessageId: string | null;
+  }): void {
+    const runId = stored.id;
+    revokeOpenApprovals(runId);
+    const failure = safeRunError("internal", false);
+    runTracker.tryFail(runId, "internal_error", failure);
+    activeRuns.release(runId);
+    const publisher = openPublisher(runId, stored.conversationId, stored.userMessageId);
+    safePublish(runId, () => {
+      publisher.failed(null, failure);
+    });
+  }
+
+  /**
+   * The rows from the run's own user message to the end, plus the older history the context
+   * needs. Read by sequence from the user message, not by a fixed window of the newest rows, so a
+   * long paused round cannot push the user message out of reach.
+   */
+  function readRunRows(conversationId: string, userMessageId: string | null): StoredMessage[] {
+    const recent = [...repositories.messages.listRecent(conversationId, HISTORY_READ_ROWS)];
+    if (userMessageId === null || recent.some((row) => row.id === userMessageId)) return recent;
+    const user = repositories.messages.get(conversationId, userMessageId);
+    if (user === null) return recent;
+    const rows: StoredMessage[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = repositories.messages.list(
+        conversationId,
+        cursor === undefined ? { limit: HISTORY_READ_ROWS } : { limit: HISTORY_READ_ROWS, cursor },
+      );
+      rows.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined && rows.length < MAX_RESUME_ROWS);
+    return rows.filter((row) => row.sequence <= user.sequence + MAX_RESUME_ROWS);
+  }
+
+  function startResumed(run: ActiveRun, userMessageId: string | null): ResumeRunResult {
+    const { conversationId, runId } = run;
+    const rows = readRunRows(conversationId, userMessageId);
+    const rebuilt = userMessageId === null ? undefined : rebuildRun(rows, userMessageId);
+    const userRow = rows.find((row) => row.id === userMessageId);
+    if (rebuilt === undefined || userRow === undefined || userRow.message.role !== "user") {
+      failPausedRun({ id: runId, conversationId, userMessageId });
+      return { outcome: "not_resumable", reason: "unreadable" };
+    }
+    // The compare-and-swap that makes a double resume execute once: only one caller moves the run.
+    try {
+      runTracker.advance(runId, {
+        expected: "awaiting_approval",
+        next: "tool_running",
+        reason: "approval_resumed",
+      });
+    } catch (error) {
+      activeRuns.release(runId);
+      if (error instanceof StaleRunError)
+        return { outcome: "not_resumable", reason: "not_awaiting" };
+      throw error;
+    }
+    const userText = userRow.message.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("");
+    const offered = toToolDefinitions(
+      toolSelector.select({ runId, userText, grantedPermissions: offerablePermissions }),
+    );
+    const built = buildContext(
+      {
+        systemPrompt: systemPrompt.text,
+        history: rebuilt.history,
+        retrieved: [],
+        offeredTools: offered,
+        budgetTokens: deps.contextBudgetTokens,
+      },
+      { estimateTokens },
+    );
+    const stats = { deltaCount: 0 };
+    const publisher = countDeltas(openPublisher(runId, conversationId, userMessageId), stats);
+    const context: RunContext = {
+      run,
+      contextMetadata: {
+        promptVersion: systemPrompt.versionId,
+        estimatedInputTokens: built.stats.estimatedInputTokens,
+        budgetTokens: built.stats.budgetTokens,
+        turnsKept: built.stats.turnsKept,
+        turnsDropped: built.stats.turnsDropped,
+        toolExchangesKept: built.stats.toolExchangesKept,
+      },
+      publisher,
+      // A fresh wall-clock window: the time spent waiting for a person is not the loop's time.
+      startedAtMs: clock.now().getTime(),
+      userText,
+      stats,
+      status: "tool_running",
+      openMessageId: null,
+      lastMessageId: rebuilt.resume.roundMessageId,
+      settled: false,
+      cancelDeadline: () => undefined,
+    };
+    safePublish(runId, () => {
+      startIfUnknown(publisher, runId, userRow.id);
+    });
+    void runInBackground(
+      context,
+      { messages: [...built.messages, ...rebuilt.roundMessages] },
+      rebuilt.resume,
+    );
+    return { outcome: "resumed" };
   }
 
   // Runs end through the normal cancelled path while the bus is still open.
@@ -509,7 +776,14 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     await activeRuns.idle();
   }
 
-  return { sendMessage, cancelRun, activeRunId, shutdown, whenIdle: () => activeRuns.idle() };
+  return {
+    sendMessage,
+    cancelRun,
+    resumeRun,
+    activeRunId,
+    shutdown,
+    whenIdle: () => activeRuns.idle(),
+  };
 }
 
 interface PreparedRun {
@@ -519,11 +793,31 @@ interface PreparedRun {
   readonly assistantMessageId: string;
 }
 
+/** Most rows read to rebuild one paused run when its user message is older than the window. */
+const MAX_RESUME_ROWS = 1_000;
+
 // Fixed: the build error is already logged by code, and this message reaches only the generic handler.
 const CONTEXT_BUILD_FAILED_MESSAGE = "The prompt context could not be built.";
 
 // The bus turned the run away, which is a capacity or shutdown problem and worth a retry.
 const BUS_REFUSED_RUN_ERROR: RunError = safeRunError("unavailable", true);
+
+/**
+ * The summary is built to fit the event schema, but the event is the one thing a client cannot
+ * recover from (an invalid frame ends its stream), so the text is cleaned again at the last step:
+ * controls and bidi characters become spaces and the length is capped.
+ */
+export function safeApprovalPayload<T extends { readonly summary: string }>(payload: T): T {
+  const cleaned = payload.summary
+    // eslint-disable-next-line no-control-regex
+    .replace(
+      /[\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu,
+      " ",
+    )
+    .slice(0, MAX_APPROVAL_SUMMARY_CHARS)
+    .trim();
+  return { ...payload, summary: cleaned === "" ? "Approval needed" : cleaned };
+}
 
 function isRunAlreadyActive(error: unknown): boolean {
   return error instanceof RepositoryError && error.code === "run_already_active";

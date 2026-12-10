@@ -34,6 +34,8 @@ function recordingPublisher(refuse = false): RunPublisher & { readonly deltas: s
     toolRequested: unused,
     toolStarted: unused,
     toolCompleted: unused,
+    approvalRequired: unused,
+    approvalDecided: unused,
     completed: unused,
     failed: unused,
     cancelled: unused,

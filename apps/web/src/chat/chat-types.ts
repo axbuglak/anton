@@ -1,13 +1,29 @@
 import type { AntonEvent, ApiErrorCode, MessageDto, RunErrorCode } from "@anton/shared";
+import type { RUN_STATUSES as SHARED_RUN_STATUSES } from "@anton/shared";
+
+type Assert<T extends true> = T;
 import type { UsedSources } from "./use-run-sources.js";
 import type { FrameScheduler } from "./frame-batcher.js";
 
-export type RunStatus = "idle" | "sending" | "streaming" | "completed" | "failed" | "cancelled";
+export type RunStatus =
+  | "idle"
+  | "sending"
+  | "streaming"
+  /** The server paused the run for the user's decision (P5-03). Stop stays available. */
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+// Linked to the shared run-status list, so a rename there fails to compile here.
+export type AwaitingApprovalIsASharedStatus = Assert<
+  "awaiting_approval" extends (typeof SHARED_RUN_STATUSES)[number] ? true : false
+>;
 
 /** `sending` exists only for a local user message the server has not acknowledged yet. */
 export type ChatMessageStatus = "sending" | MessageDto["status"];
 
-export type ToolActivityStatus = "running" | "done" | "failed" | "rejected";
+export type ToolActivityStatus = "running" | "waiting" | "done" | "failed" | "rejected";
 
 /**
  * One tool call inside an assistant turn. Live, `key` is derived from the call ordinal and the
@@ -127,6 +143,7 @@ export interface ChatState {
 }
 
 export type ChatAction =
+  | { readonly type: "pausedRunFound" }
   | {
       readonly type: "historyLoaded";
       readonly messages: readonly ChatMessage[];

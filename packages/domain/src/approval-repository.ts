@@ -74,9 +74,10 @@ export interface ApprovalRepository {
   /** `createdAt` ASC, then `id` ASC. Throws `run_not_found`. */
   listByRun(runId: string): readonly Approval[];
   /**
-   * Compare-and-swap from `pending` to `approved` or `rejected`, only while it has not expired.
+   * Compare-and-swap from `pending` to `approved` or `rejected`, only while it has not expired
+   * and only while the run is `awaiting_approval` (P5-03, ADR-0039).
    * Throws `approval_not_found` or `invalid_approval` (an actor or decision outside the closed
-   * lists). A decision on an expired, already decided, or finished-run approval is `stale`: for a
+   * lists). A decision on an expired, already decided, or not-paused-run approval is `stale`: for a
    * pending approval that is overdue (or whose run ended) `actualStatus` is still `pending`, and
    * the caller must NOT read that as "can still be decided".
    */
@@ -94,7 +95,8 @@ export interface ApprovalRepository {
    * Consumes an approved approval and records the start of its execution in ONE transaction:
    * either both happen or neither does, so a crash cannot leave a consumed approval without an
    * execution row, or a running execution whose approval is still usable. Refuses (as a value)
-   * unless the run is still alive (not `completed`, `failed`, `cancelled` or `interrupted`) and
+   * unless the run is `tool_running` (the resumed run: resume moves it there from `awaiting_approval`
+   * in one compare-and-swap before the call is executed, which is what makes a double resume safe) and
    * the approval is `approved`, not expired, and matches the given tool, hash and run. Reads the
    * clock once. Must NOT be called inside a caller's transaction (it opens its own and nesting is
    * refused).

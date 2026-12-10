@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   TEST_ASSISTANT_MESSAGE_ID,
   TEST_SECOND_ASSISTANT_MESSAGE_ID,
+  approvalDecided,
+  approvalRequired,
   assistantMessage,
   delta,
   resetEventSeq,
@@ -155,5 +157,39 @@ describe("consumeRunEvents over a run with tool rounds", () => {
       "assistant.message",
       "run.completed",
     ]);
+  });
+});
+
+describe("consumeRunEvents around a pause", () => {
+  it("approval.required then a close without a terminal event leaves the run waiting, not failed", async () => {
+    const { outcome, state } = await consume([
+      runStarted(),
+      assistantMessage("Saving."),
+      toolRequested(),
+      toolStarted(),
+      approvalRequired(),
+    ]);
+
+    expect(outcome).toBe("ended");
+    expect(state().run.status).toBe("awaiting_approval");
+    expect(state().run.error).toBeNull();
+  });
+
+  it("applies the approval events and still skips what this build does not know", async () => {
+    const unknown = { ...runStarted(), type: "future.event" } as unknown as AntonEvent;
+    const { state } = await consume([
+      runStarted(),
+      toolRequested(),
+      toolStarted(),
+      approvalRequired(),
+      approvalDecided(),
+      toolCompleted(),
+      delta("Done."),
+      assistantMessage("Done.", { messageId: SECOND }),
+      runCompleted({ messageId: SECOND }),
+      unknown,
+    ]);
+
+    expect(state().run.status).toBe("completed");
   });
 });

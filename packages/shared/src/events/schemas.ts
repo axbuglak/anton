@@ -1,3 +1,4 @@
+import { MAX_APPROVAL_SUMMARY_CHARS } from "@anton/domain";
 import type { AntonEvent, AntonEventInput } from "@anton/domain";
 import { z } from "zod";
 import { conversationIdSchema, execIdSchema, messageIdSchema, runIdSchema } from "../api/ids.js";
@@ -111,6 +112,32 @@ const toolCompleted = inputVariant(
     outcome: toolOutcome,
   }),
 );
+// Same shape as the stored approval id (`apr_` plus an alphanumeric ULID).
+const approvalId = z.string().regex(/^apr_[A-Za-z0-9]{1,64}$/);
+// The summary is untrusted display text (derived from model arguments): no controls, no bidi.
+const approvalSummary = z
+  .string()
+  .min(1)
+  .max(MAX_APPROVAL_SUMMARY_CHARS)
+  .refine((text) => !FORBIDDEN_MESSAGE_CHARACTERS.test(text));
+const approvalRequired = inputVariant(
+  "approval.required",
+  z.strictObject({
+    approvalId,
+    callOrdinal,
+    toolId: z.string().max(MAX_TOOL_ID_LENGTH).regex(TOOL_ID_PATTERN),
+    risk: z.enum(["low", "medium", "high"]),
+    summary: approvalSummary,
+    expiresAt: timestamp,
+  }),
+);
+const approvalDecided = inputVariant(
+  "approval.decided",
+  z.strictObject({
+    approvalId,
+    status: z.enum(["approved", "rejected", "expired", "revoked"]),
+  }),
+);
 const runCompleted = inputVariant(
   "run.completed",
   z.strictObject({ messageId, finishReason: z.enum(["stop", "length"]), usage }),
@@ -131,6 +158,8 @@ export const antonEventInputSchema = z.discriminatedUnion("type", [
   toolRequested,
   toolStarted,
   toolCompleted,
+  approvalRequired,
+  approvalDecided,
   runCompleted,
   runFailed,
   runCancelled,
@@ -145,6 +174,8 @@ export const antonEventSchema = z.discriminatedUnion("type", [
   toolRequested.extend(assigned),
   toolStarted.extend(assigned),
   toolCompleted.extend(assigned),
+  approvalRequired.extend(assigned),
+  approvalDecided.extend(assigned),
   runCompleted.extend(assigned),
   runFailed.extend(assigned),
   runCancelled.extend(assigned),

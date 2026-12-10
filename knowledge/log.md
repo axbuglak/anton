@@ -1,3 +1,7 @@
+## 2026-12-10
+* **Update** [2026-12-10T08:10:59Z]: Updated concept `decisions/approval-records-and-hashing.md`. — Link ADR-0039: the open P5-03 items are done
+* **Creation** [2026-12-10T08:08:54Z]: Documented concept `decisions/run-pause-and-resume.md` (Run pause and resume on approval (P5-03)). — Record ADR-0039
+
 ## 2026-12-09
 * **Update** [2026-12-09T13:21:10Z]: Updated concept `decisions/approval-records-and-hashing.md`. — P5-02 review fixes
 * **Creation** [2026-12-09T13:03:03Z]: Documented concept `decisions/approval-records-and-hashing.md` (Approval records and argument hashing (P5-02)). — P5-02 approval records, ADR-0038

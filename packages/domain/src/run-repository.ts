@@ -24,11 +24,14 @@ export interface RunRepository {
   /** The run of the conversation that is in a transient status, if any. */
   findActiveByConversation(conversationId: string): Run | null;
   /**
-   * Startup recovery: every run in a transient status becomes `interrupted` with the given
-   * reason, in one transaction. Returns the ids of the runs changed. Call it only at startup,
+   * Startup recovery: every run that was executing (a transient status except
+   * `awaiting_approval`, which waits for a person and survives a restart, ADR-0039) becomes
+   * `interrupted` with the given reason, in one transaction. Returns the ids of the runs changed. Call it only at startup,
    * before any run exists.
    */
   interruptUnfinished(reason: "server_restart"): readonly string[];
+  /** Runs paused for a decision (`awaiting_approval`), oldest first. Startup recovery and the sweep read it. */
+  listAwaitingApproval(): readonly Run[];
   /**
    * Records which sources were injected into the run's context (P4-08), in order. IDs and hashes
    * only. Throws `run_not_found`, and `invalid_run` when sources were already recorded or an entry is not valid.

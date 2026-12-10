@@ -77,14 +77,31 @@ export function runApprovalRepositoryContract(
     return String(counter).padStart(6, "0");
   }
 
+  /** Moves a run along legal edges, like the loop does. */
+  function moveRun(fixture: Fixture, run: Run, path: readonly Run["status"][]): void {
+    let expected = fixture.repos.runs.get(run.id)?.status ?? run.status;
+    for (const next of path) {
+      fixture.repos.runs.transition(run.id, { expected, next, reason: "request_sent" });
+      expected = next;
+    }
+  }
+
+  /** A run paused for approval: the only status a decision is accepted in (ADR-0039). */
   function createRun(fixture: Fixture): Run {
     const conversation = fixture.repos.conversations.create({});
-    return fixture.repos.runs.create({
+    const run = fixture.repos.runs.create({
       id: `run_${nextNumber()}`,
       conversationId: conversation.id,
       providerId: "fake",
       modelId: null,
     });
+    moveRun(fixture, run, [
+      "context_building",
+      "model_running",
+      "tool_policy_check",
+      "awaiting_approval",
+    ]);
+    return run;
   }
 
   function expiresIn(fixture: Fixture, milliseconds = TEN_MINUTES_MS): string {
@@ -110,7 +127,10 @@ export function runApprovalRepositoryContract(
 
   function approved(fixture: Fixture, run: Run, overrides: Partial<NewApproval> = {}): Approval {
     const created = fixture.repos.approvals.create(newApproval(fixture, run, overrides));
-    return updated(fixture.repos.approvals.decide(created.id, "approve", "user"));
+    const decided = updated(fixture.repos.approvals.decide(created.id, "approve", "user"));
+    // Resume: the run leaves the pause before the approval can be consumed (ADR-0039).
+    moveRun(fixture, run, ["tool_running"]);
+    return decided;
   }
 
   function consumeInput(approval: Approval, executionNumber = nextNumber()) {
@@ -640,7 +660,7 @@ export function runApprovalRepositoryContract(
     describe("run state", () => {
       function finishRun(fixture: Fixture, run: Run): void {
         fixture.repos.runs.transition(run.id, {
-          expected: "received",
+          expected: fixture.repos.runs.get(run.id)?.status ?? "received",
           next: "cancelled",
           reason: "user_cancel",
         });
@@ -666,6 +686,30 @@ export function runApprovalRepositoryContract(
 
         expect(
           fixture.repos.approvals.consumeAndBeginExecution(consumeInput(approval)),
+        ).toMatchObject({ outcome: "refused", reason: "run_not_active" });
+        expect(fixture.repos.toolExecutions.listByRun(run.id)).toEqual([]);
+      });
+
+      it("cannot decide while the run is not paused for approval", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const created = fixture.repos.approvals.create(newApproval(fixture, run));
+        moveRun(fixture, run, ["tool_running"]);
+
+        expect(fixture.repos.approvals.decide(created.id, "approve", "user")).toEqual({
+          outcome: "stale",
+          actualStatus: "pending",
+        });
+      });
+
+      it("cannot consume while the run is still paused (it was not resumed)", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const created = fixture.repos.approvals.create(newApproval(fixture, run));
+        updated(fixture.repos.approvals.decide(created.id, "approve", "user"));
+
+        expect(
+          fixture.repos.approvals.consumeAndBeginExecution(consumeInput(created)),
         ).toMatchObject({ outcome: "refused", reason: "run_not_active" });
         expect(fixture.repos.toolExecutions.listByRun(run.id)).toEqual([]);
       });
