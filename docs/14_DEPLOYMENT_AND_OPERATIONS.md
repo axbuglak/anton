@@ -83,6 +83,62 @@ Benchmark:
 - Response latency.
 - Recovery after restart.
 
+### Benchmark script (P10-05, ADR-0063)
+
+`pnpm bench:host` (needs `pnpm exec tsc -b tsconfig.build.json` first) writes one JSON result, schema version 1, that is comparable between machines. Options: `--out result.json`, `--notes N`, `--conversations N`, `--burst N`, `--conversations-per-day N` (default 20, the stated assumption behind the disk extrapolation), `--large` (5000 notes, 500 conversations), `--smoke` (tiny, for a check that the script works). `pnpm bench:host -- --compare a.json b.json` prints a table.
+
+What it measures: time from spawn to a healthy `/api/v1/health` (the built server, a free loopback port, a temp database and a minimal environment), idle RSS, peak RSS during a scripted burst of requests, restart recovery (SIGTERM, then start on the same database, time to healthy), cold and unchanged FTS indexing and in-process query latency on a generated vault, SQLite write and read latency (p50, p95, WAL) and disk growth per generated conversation extrapolated per day. It reads no real vault or database, calls no gateway and writes no host name, user name, address, path or environment value. First-token latency is `not_measured` (it is the gateway's, not the host's). Local embeddings, local STT and OCR are `not_measured` with a checklist in the JSON; they are run by hand on a candidate (voice samples are the user's, P8-03).
+
+### Results (pending user runs)
+
+The numbers below are filled by running the script on each machine. None has been run on real hardware yet. Keep the JSON files with the notes.
+
+| Metric                           | Mac baseline | Mini-PC | Raspberry Pi |
+| -------------------------------- | ------------ | ------- | ------------ |
+| CPU, cores, RAM                  | pending      | pending | pending      |
+| Startup to healthy (ms)          | pending      | pending | pending      |
+| Restart to healthy (ms)          | pending      | pending | pending      |
+| Idle RSS (MB)                    | pending      | pending | pending      |
+| Peak RSS in burst (MB)           | pending      | pending | pending      |
+| First index, N notes (ms)        | pending      | pending | pending      |
+| Unchanged reindex (ms)           | pending      | pending | pending      |
+| Search p50 / p95 (ms)            | pending      | pending | pending      |
+| SQLite write p50 / p95 (ms)      | pending      | pending | pending      |
+| SQLite read p50 / p95 (ms)       | pending      | pending | pending      |
+| Disk growth (MB/day, assumption) | pending      | pending | pending      |
+| First token (ms, gateway)        | pending      | pending | pending      |
+| Local embeddings fit             | pending      | pending | pending      |
+| Local STT fit                    | pending      | pending | pending      |
+| OCR fit                          | pending      | pending | pending      |
+
+### Decision matrix (hypothesis, to be revised by the data)
+
+The hypothesis from the PRD, not a finding: a Raspberry Pi suits a cloud-inference-only assistant, and a mini-PC suits local STT, embeddings and OCR. Each cell is filled from the table above ("comfortable", "tight", "no").
+
+| Feature                               | Mac baseline | Mini-PC | Raspberry Pi |
+| ------------------------------------- | ------------ | ------- | ------------ |
+| Chat, tools, approvals (cloud model)  | pending      | pending | pending      |
+| FTS index over the real vault size    | pending      | pending | pending      |
+| Local embeddings (P4-11)              | pending      | pending | pending      |
+| Local STT (P8-03)                     | pending      | pending | pending      |
+| OCR (later)                           | pending      | pending | pending      |
+| Restart recovery inside the target    | pending      | pending | pending      |
+| Disk for one year at assumed use      | pending      | pending | pending      |
+
+The choice is the user's, after real runs. The recommendation lives in [ADR-0063](adr/0063-hardware-benchmarking-and-recommendation.md) (Proposed).
+
+### Final Phase 10 checklist
+
+Closed on the chosen host, not the Mac. Each item has a row in [live-checks.md](live-checks.md).
+
+- [ ] Benchmark JSON stored for the Mac and every candidate, table above filled, ADR-0063 Accepted.
+- [ ] Deployment from a clean checkout with `compose.production.yaml` is reproducible (P10-01).
+- [ ] Backup restore drill passed on the host (P10-02).
+- [ ] Restart and recovery drill passed on the host (P10-03).
+- [ ] Private access works from a phone and no internal port answers off the tailnet (P10-04).
+- [ ] No internal port is published beyond the host's loopback.
+- [ ] Resource use is documented and the hardware decision follows from the numbers.
+
 ## 14.5 Backups
 
 Back up:
