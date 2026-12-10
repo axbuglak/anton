@@ -96,6 +96,16 @@ export async function callModel(
     onAttempt(result);
     if (!isRetryable(run, result)) return result;
     state.retriesUsed += 1;
+    if (result.kind === "failed") {
+      deps.audit?.recordTelemetry({
+        type: "error.recorded",
+        actor: "system",
+        resourceType: "run",
+        resourceId: input.runId,
+        runId: input.runId,
+        metadata: { code: result.error.code, retryable: true, attempt: state.retriesUsed },
+      });
+    }
     deps.logger.info(
       { runId: input.runId, retriesUsed: state.retriesUsed },
       "Retrying model call.",

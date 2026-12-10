@@ -18,6 +18,9 @@ import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
+import { createAudit } from "./audit/create-audit.js";
+import { startAuditRetentionJob } from "./audit/audit-retention-job.js";
+import type { AuditRetentionJob } from "./audit/audit-retention-job.js";
 import { createServerPolicy } from "./policy/create-policy.js";
 import { createApprovalQueries } from "./approval/approval-queries.js";
 import { createApprovalStack } from "./approval/approval-wiring.js";
@@ -137,6 +140,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   let memoryService: MemoryService | undefined;
   let approvalUseCases: ApprovalUseCases | undefined;
   let sweepTimer: NodeJS.Timeout | undefined;
+  let auditJob: AuditRetentionJob | undefined;
   try {
     // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
     // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
@@ -152,6 +156,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     // Memory records live in SQLite, so they need no vault (ADR-0034).
     const clock = createSystemClock();
     const ids = createIdGenerator();
+    // One audit log over this database (ADR-0041). Every repository handle below writes through
+    // it, so an approval change and its audit row are one transaction.
+    const audit = createAudit({ database, clock, ids, logger });
     const memoryRepository = createSqliteMemoryRepository(database, {
       clock,
       ids,
@@ -164,12 +171,12 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     });
     const memoryGrants = registerMemoryTools(options.toolRegistry, {
       memory: memoryRecords,
-      repositories: createSqliteChatRepositories(database, { clock, ids }),
+      repositories: createSqliteChatRepositories(database, { clock, ids, audit }),
       rememberEnabled: config.memory.rememberEnabled,
     });
     const grantedPermissions: ReadonlySet<Permission> = lockedUnion(vaultGrants, memoryGrants);
     // The approval service shares the clock and ids of the repositories (ADR-0038, ADR-0039).
-    const approvalRepositories = createSqliteChatRepositories(database, { clock, ids });
+    const approvalRepositories = createSqliteChatRepositories(database, { clock, ids, audit });
     const approvalStack =
       options.toolRegistry === undefined
         ? undefined
@@ -192,6 +199,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       logger,
       systemPrompt: options.systemPrompt,
       modelId: options.modelId ?? null,
+      clock,
+      ids,
+      audit,
       contextBudgetTokens: config.context.budgetTokens,
       redactor: createConfiguredRedactor(config),
       grantedPermissions,
@@ -246,6 +256,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       }),
       memory: { service: memoryService },
       memoryRecords,
+      auditApi: { audit },
       ...(approvalApi === undefined ? {} : { approvalApi }),
       chatApi: {
         chat: services.chat,
@@ -267,6 +278,14 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       );
     }
     sweepTimer = approvalUseCases === undefined ? undefined : startSweep(approvalUseCases);
+    // Prunes at start and daily. Never throws and never aborts the start.
+    auditJob = startAuditRetentionJob({
+      retention: audit,
+      retentionDays: config.audit.retentionDays,
+      clock,
+      logger,
+    });
+    const retentionJob = auditJob;
     const watchedMemory = memoryService;
     // The watcher stops before the chat services and the database, and one failing step never
     // skips the next.
@@ -277,6 +296,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             () => {
               if (sweepTimer !== undefined) clearInterval(sweepTimer);
             },
+            () => retentionJob.stop(),
             () => watchedMemory?.close(),
             () => chatServices.shutdown(),
           ]),
@@ -294,6 +314,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       () => {
         if (sweepTimer !== undefined) clearInterval(sweepTimer);
       },
+      () => auditJob?.stop(),
       () => memoryService?.close(),
       () => services?.shutdown(),
       () => {

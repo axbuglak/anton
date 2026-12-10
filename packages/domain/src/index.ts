@@ -241,3 +241,37 @@ export { MAX_CANONICAL_JSON_CHARS } from "./canonical-json.js";
 export { createInMemoryApprovalRepository } from "./testing/in-memory-approval-repository.js";
 export { TOOL_CALL_HASH_VECTORS } from "./testing/tool-call-hash-vectors.js";
 export type { ToolCallHashVector } from "./testing/tool-call-hash-vectors.js";
+export type {
+  AuditActor,
+  AuditErrorCode,
+  AuditEvent,
+  AuditEventType,
+  AuditFailureReporter,
+  AuditLog,
+  AuditMetadata,
+  AuditMetadataValue,
+  AuditPage,
+  AuditQuery,
+  AuditResourceType,
+  AuditRetention,
+  AuditSink,
+  NewAuditEvent,
+} from "./audit.js";
+export {
+  AUDIT_ACTORS,
+  AUDIT_EVENT_TYPES,
+  AUDIT_RESOURCE_TYPES,
+  AUDIT_SETTING_NAMES,
+  AuditError,
+  DEFAULT_AUDIT_LIST_LIMIT,
+  MAX_AUDIT_LIST_LIMIT,
+  MAX_AUDIT_METADATA_CHARS,
+  SIDE_EFFECT_PERMISSIONS,
+  isAuditActor,
+  isAuditEventType,
+  isAuditResourceType,
+  validateAuditMetadata,
+  validateAuditQuery,
+  validateNewAuditEvent,
+} from "./audit.js";
+export { createInMemoryAuditLog } from "./testing/in-memory-audit-log.js";

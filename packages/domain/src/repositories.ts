@@ -1,4 +1,5 @@
 import type { Conversation, ConversationPatch, NewConversation } from "./conversation.js";
+import type { AuditSink } from "./audit.js";
 import type { ApprovalRepository } from "./approval-repository.js";
 import type { Page, PageRequest } from "./pagination.js";
 import type { Clock, IdGenerator } from "./ports.js";
@@ -87,4 +88,9 @@ export interface ChatRepositories {
 export interface ChatRepositoryDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
+  /**
+   * The audit trail (P5-05, ADR-0041). The SQLite repositories write their facts through it in
+   * the same transaction as the state change. Absent: nothing is audited (unit tests).
+   */
+  readonly audit?: AuditSink;
 }

@@ -116,6 +116,18 @@ export function createSqliteRunRepository(
     insertTransition.run(runId, previous + FIRST_SEQUENCE, from, to, at, reason);
   }
 
+  function auditFinished(run: Run, reason: RunTransitionReason): void {
+    if (!isTerminalRunStatus(run.status)) return;
+    deps.audit?.recordTelemetry({
+      type: "run.finished",
+      actor: "system",
+      resourceType: "run",
+      resourceId: run.id,
+      runId: run.id,
+      metadata: { status: run.status, reason },
+    });
+  }
+
   function readRun(id: string): Run {
     const row = selectById.get(id);
     if (row === undefined) {
@@ -146,7 +158,28 @@ export function createSqliteRunRepository(
         throw isUniqueViolation(error) ? new RepositoryError("run_already_active") : error;
       }
       appendTransition(input.id, null, "received", now, "accepted");
-      return readRun(input.id);
+      const created = readRun(input.id);
+      // Telemetry: a failed audit write must not stop a run from starting (ADR-0041).
+      deps.audit?.recordTelemetry({
+        type: "run.started",
+        actor: "user",
+        resourceType: "run",
+        resourceId: created.id,
+        runId: created.id,
+        metadata: { conversationId: created.conversationId },
+      });
+      deps.audit?.recordTelemetry({
+        type: "model.used",
+        actor: "system",
+        resourceType: "run",
+        resourceId: created.id,
+        runId: created.id,
+        metadata: {
+          providerId: created.providerId,
+          ...(created.modelId === null ? {} : { modelId: created.modelId }),
+        },
+      });
+      return created;
     });
   }
 
@@ -204,7 +237,19 @@ export function createSqliteRunRepository(
         throw new RepositoryError("invalid_run");
       }
       appendTransition(runId, change.expected, change.next, now, change.reason);
-      return { outcome: "updated", run: readRun(runId) };
+      const updated = readRun(runId);
+      auditFinished(updated, change.reason);
+      if (change.error !== undefined) {
+        deps.audit?.recordTelemetry({
+          type: "error.recorded",
+          actor: "system",
+          resourceType: "run",
+          resourceId: runId,
+          runId,
+          metadata: { code: change.error.code, retryable: change.error.retryable },
+        });
+      }
+      return { outcome: "updated", run: updated };
     });
   }
 
@@ -224,6 +269,7 @@ export function createSqliteRunRepository(
         const status = readColumn(row, "status", statusSchema);
         interruptIfStatus.run(now, now, id, status);
         appendTransition(id, status, "interrupted", now, "server_restart");
+        auditFinished(readRun(id), "server_restart");
         interrupted.push(id);
       }
       return interrupted;

@@ -1,4 +1,5 @@
 import type {
+  AuditSink,
   Clock,
   IdGenerator,
   JsonObject,
@@ -177,4 +178,6 @@ export interface ToolExecutorDeps {
   readonly maxResultChars?: number;
   /** Absent: `require_approval` is a hard stop and no permission can be granted per call. */
   readonly approvals?: ApprovalGate;
+  /** The audit trail (P5-05, ADR-0041). Absent: nothing is audited. */
+  readonly audit?: AuditSink;
 }

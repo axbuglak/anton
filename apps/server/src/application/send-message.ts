@@ -521,6 +521,7 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
       grantedPermissions,
       offerablePermissions,
       logger,
+      ...(deps.audit === undefined ? {} : { audit: deps.audit }),
       redactor,
       ...(deps.runResultBudgetChars === undefined
         ? {}

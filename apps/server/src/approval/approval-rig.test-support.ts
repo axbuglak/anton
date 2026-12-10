@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRedactor } from "@anton/agent-runtime";
 import {
+  createSqliteAuditLog,
   createSqliteChatRepositories,
   createSqliteMemoryRepository,
   migrateDatabase,
   openDatabase,
 } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
-import type { AntonEvent, Clock, Permission } from "@anton/domain";
+import type { AntonEvent, AuditLog, AuditRetention, Clock, Permission } from "@anton/domain";
 import { createMemoryRecordService } from "@anton/memory";
 import { FakeProvider } from "@anton/model-providers";
 import { parsePolicyConfig } from "@anton/policy";
@@ -54,6 +55,7 @@ export interface Session {
   readonly events: AntonEvent[];
   readonly logs: string[];
   readonly db: SqliteDatabase;
+  readonly audit: AuditLog & AuditRetention;
   readonly memory: ReturnType<typeof createMemoryRecordService>;
   close(): void;
   waitForTerminal(runId: string): Promise<void>;
@@ -87,6 +89,7 @@ export function createRig(options: RigOptions = {}) {
     const db = openDatabase({ path });
     migrateDatabase(db);
     const ids = createIdGenerator();
+    const audit = createSqliteAuditLog(db, { clock, ids });
     const registry = createNativeToolRegistry("production");
     const logs: string[] = [];
     const logger = createLogger({ level: "silent", secretValues: [] });
@@ -113,7 +116,7 @@ export function createRig(options: RigOptions = {}) {
       looksLikeSecret: createSecretGuard(createRedactor({ literals: [] })),
     });
     // The stack needs the repositories, so they are built first on the same connection.
-    const repositories = createSqliteChatRepositories(db, { clock, ids });
+    const repositories = createSqliteChatRepositories(db, { clock, ids, audit });
     registerMemoryTools(registry, {
       memory,
       repositories,
@@ -137,6 +140,7 @@ export function createRig(options: RigOptions = {}) {
       redactor: createRedactor({ literals: [] }),
       clock,
       ids,
+      audit,
       grantedPermissions: granted,
       policy: wrapPolicy(
         createTestPolicy({
@@ -173,6 +177,7 @@ export function createRig(options: RigOptions = {}) {
       events,
       logs,
       db,
+      audit,
       memory,
       close: () => {
         void services.shutdown();

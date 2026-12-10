@@ -3,6 +3,8 @@ import type { ChatApiDeps } from "../api/chat-api-deps.js";
 import { registerApprovalRoutes, type ApprovalApiDeps } from "../api/approval-routes.js";
 import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
+import { registerAuditRoutes } from "../api/audit-routes.js";
+import type { AuditApiDeps } from "../api/audit-routes.js";
 import { registerMemoryRecordRoutes } from "../api/memory-record-routes.js";
 import { registerMemoryRoutes } from "../api/memory-routes.js";
 import type { MemoryRecordService } from "@anton/memory";
@@ -67,6 +69,8 @@ export interface AppDependencies {
   readonly memoryRecords?: MemoryRecordService;
   /** The approval routes (P5-04). Absent when the server has no tools to approve. */
   readonly approvalApi?: ApprovalApiDeps;
+  /** The read-only audit routes (P5-05). */
+  readonly auditApi?: AuditApiDeps;
   /** Only tests pass this, to shorten the defaults. */
   readonly timeouts?: ServerTimeouts;
 }
@@ -117,6 +121,9 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     registerMemoryRecordRoutes(app, dependencies.memoryRecords);
   }
 
+  if (dependencies.auditApi !== undefined) {
+    registerAuditRoutes(app, dependencies.auditApi);
+  }
   if (dependencies.approvalApi !== undefined) {
     registerApprovalRoutes(app, dependencies.approvalApi);
   }

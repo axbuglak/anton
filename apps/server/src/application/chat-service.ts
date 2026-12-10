@@ -1,5 +1,12 @@
 import type { AgentLimits, Redactor, ToolExecutor, ToolSelector } from "@anton/agent-runtime";
-import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from "@anton/domain";
+import type {
+  AuditSink,
+  ChatRepositories,
+  Clock,
+  EventBus,
+  IdGenerator,
+  Permission,
+} from "@anton/domain";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolCatalog } from "@anton/tool-registry";
 import type { Logger } from "../logging/logger.js";
@@ -32,6 +39,8 @@ export interface ChatServiceDeps {
   readonly toolCatalog?: ToolCatalog;
   readonly toolExecutor?: ToolExecutor;
   readonly agentLimits?: AgentLimits;
+  /** Telemetry audit sink for the loop (P5-05). */
+  readonly audit?: AuditSink;
   /** Characters of tool output one run may send to the model. Defaults to the pipeline's budget. */
   readonly runResultBudgetChars?: number;
   /** Permissions granted to every run. Defaults to none (empty until P5). */

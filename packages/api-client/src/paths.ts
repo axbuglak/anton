@@ -112,3 +112,23 @@ export function approvalPath(id: string): string {
 export function approvalActionPath(id: string, action: "approve" | "reject"): string {
   return `${approvalPath(id)}/${action}`;
 }
+
+export interface AuditPathQuery {
+  readonly runId?: string;
+  readonly type?: string;
+  readonly from?: string;
+  readonly to?: string;
+  readonly limit?: number;
+  readonly order?: "asc" | "desc";
+  readonly cursor?: string;
+}
+
+/** Only the keys that are set go on the URL, URL-encoded. The server validates the values. */
+export function auditPath(query: AuditPathQuery = {}): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text === "" ? `${API_PREFIX}/audit` : `${API_PREFIX}/audit?${text}`;
+}

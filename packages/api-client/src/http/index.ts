@@ -1,6 +1,7 @@
 import {
   approvalDetailSchema,
   approvalListSchema,
+  auditPageSchema,
   cancelRunResponseSchema,
   decideApprovalResponseSchema,
   conversationDtoSchema,
@@ -21,6 +22,7 @@ import {
   approvalActionPath,
   approvalPath,
   approvalsPath,
+  auditPath,
   conversationPath,
   conversationsPath,
   healthPath,
@@ -35,8 +37,10 @@ import {
   runEventsPath,
   runPath,
 } from "../paths.js";
+import type { AuditPathQuery } from "../paths.js";
 import { streamRunEvents as readRunEvents } from "../sse/index.js";
 import type {
+  AuditListOptions,
   ApiClient,
   ClearTimer,
   ClientOptions,
@@ -256,6 +260,14 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         signal: callOptions?.signal,
       })),
 
+    listAudit: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: auditPath(withoutSignal(callOptions)),
+        schema: auditPageSchema,
+        signal: callOptions?.signal,
+      })),
+
     listApprovals: (callOptions) =>
       request(() => ({
         method: "GET",
@@ -303,4 +315,10 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
       );
     },
   };
+}
+
+function withoutSignal(options: AuditListOptions | undefined): AuditPathQuery {
+  if (options === undefined) return {};
+  const { signal: _signal, ...query } = options;
+  return query;
 }

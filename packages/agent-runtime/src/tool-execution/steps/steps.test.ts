@@ -1,4 +1,4 @@
-import type { Permission } from "@anton/domain";
+import type { AuditSink, NewAuditEvent, Permission } from "@anton/domain";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutionDraft, PolicyGate, Step, StepResult } from "../contracts.js";
 import { runSteps } from "../run-steps.js";
@@ -475,5 +475,71 @@ describe("runSteps", () => {
     const { draft } = draftFor("test.echo");
 
     expect(await runSteps([], draft)).toEqual({ kind: "continue", draft });
+  });
+});
+
+describe("evaluatePolicy step audit of policy_error", () => {
+  async function parsedDraft() {
+    const { draft } = await resolved();
+    const parsed = await parseArguments(draft);
+    if (parsed.kind !== "continue") throw new Error("setup failed");
+    return parsed.draft;
+  }
+
+  function sink() {
+    const telemetry: NewAuditEvent[] = [];
+    const recorded: NewAuditEvent[] = [];
+    const audit: AuditSink = {
+      record: (event) => void recorded.push(event),
+      recordTelemetry: (event) => void telemetry.push(event),
+    };
+    return { audit, telemetry, recorded };
+  }
+
+  it("audits a throwing gate as deny / policy_error", async () => {
+    const { audit, telemetry } = sink();
+    const policy: PolicyGate = {
+      evaluate: () => {
+        throw new Error("boom");
+      },
+    };
+    const result = await createEvaluatePolicyStep({
+      policy,
+      logger: createRecordingLogger(),
+      audit,
+    })(await parsedDraft());
+    expect(result).toMatchObject({ kind: "reject", reason: "policy_denied" });
+    expect(telemetry).toHaveLength(1);
+    expect(telemetry[0]).toMatchObject({
+      type: "policy.decision",
+      metadata: { decision: "deny", reason: "policy_error" },
+    });
+  });
+
+  it("audits a junk outcome as deny / policy_error", async () => {
+    const { audit, telemetry } = sink();
+    const policy = { evaluate: () => ({ decision: "maybe" }) } as unknown as PolicyGate;
+    await createEvaluatePolicyStep({ policy, logger: createRecordingLogger(), audit })(
+      await parsedDraft(),
+    );
+    expect(telemetry[0]?.metadata).toMatchObject({ decision: "deny", reason: "policy_error" });
+  });
+
+  it("still denies when the sink itself fails on an allow", async () => {
+    const policy: PolicyGate = {
+      evaluate: () => ({ decision: "allow", reason: "low_risk_allowed" }),
+    };
+    const audit: AuditSink = {
+      record: () => {
+        throw new Error("down");
+      },
+      recordTelemetry: () => undefined,
+    };
+    const result = await createEvaluatePolicyStep({
+      policy,
+      logger: createRecordingLogger(),
+      audit,
+    })(await parsedDraft());
+    expect(result).toMatchObject({ kind: "reject", reason: "policy_denied" });
   });
 });

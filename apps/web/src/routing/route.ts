@@ -5,11 +5,13 @@ export type AppRoute =
   | { readonly kind: "conversation"; readonly id: string }
   | { readonly kind: "memory" }
   | { readonly kind: "approvals" }
+  | { readonly kind: "audit" }
   | { readonly kind: "not_found" };
 
 const CONVERSATION_SEGMENT = "c";
 const MEMORY_SEGMENT = "memory";
 const APPROVALS_SEGMENT = "approvals";
+const AUDIT_SEGMENT = "audit";
 
 // "/" and "/anton/" become "" and "/anton", so a path is always `${base}${rest}`.
 function trimBasePath(basePath: string): string {
@@ -37,6 +39,9 @@ export function parseRoute(pathname: string, basePath: string): AppRoute {
   if (withoutTrailingSlash === `/${APPROVALS_SEGMENT}`) {
     return { kind: "approvals" };
   }
+  if (withoutTrailingSlash === `/${AUDIT_SEGMENT}`) {
+    return { kind: "audit" };
+  }
   const [leading, segment, id, ...extra] = withoutTrailingSlash.split("/");
   if (leading !== "" || segment !== CONVERSATION_SEGMENT || extra.length > 0) {
     return { kind: "not_found" };
@@ -56,6 +61,9 @@ export function routePath(route: AppRoute, basePath: string): string {
   }
   if (route.kind === "approvals") {
     return `${base}/${APPROVALS_SEGMENT}`;
+  }
+  if (route.kind === "audit") {
+    return `${base}/${AUDIT_SEGMENT}`;
   }
   return `${base}/`;
 }

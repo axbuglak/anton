@@ -1,5 +1,5 @@
 import { isPolicyDecisionKind, isPolicyReasonCode } from "@anton/domain";
-import type { JsonObject, PolicyOutcome } from "@anton/domain";
+import type { AuditSink, JsonObject, PolicyOutcome } from "@anton/domain";
 import type { ToolLogger } from "@anton/tool-registry";
 import type { ExecutionDraft, PolicyGate, Step, StepResult } from "../contracts.js";
 import { readErrorClass } from "../error-class.js";
@@ -9,6 +9,7 @@ const POLICY_FAILED_MESSAGE = "The policy gate failed, so the call was denied";
 const POLICY_JUNK_MESSAGE = "The policy gate returned no valid decision, so the call was denied";
 // A fixed label: what the gate returned is never logged, because it is not under our control.
 const JUNK_DECISION_CLASS = "InvalidPolicyDecision";
+const AUDIT_FAILED_MESSAGE = "The policy decision could not be audited, so the call was denied";
 const FAIL_CLOSED: PolicyOutcome = { decision: "deny", reason: "policy_error" };
 
 function assertNever(value: never): never {
@@ -45,6 +46,8 @@ function deepFreeze<T>(value: T): T {
 export interface EvaluatePolicyDeps {
   readonly policy: PolicyGate;
   readonly logger: ToolLogger;
+  /** FAIL CLOSED: a decision that cannot be audited is a denial (ADR-0041). */
+  readonly audit?: AuditSink;
 }
 
 /**
@@ -60,6 +63,23 @@ export interface EvaluatePolicyDeps {
 export function createEvaluatePolicyStep(deps: EvaluatePolicyDeps): Step {
   const deny = (draft: ExecutionDraft, toolId: string, errorClass: string, message: string) => {
     deps.logger.error({ runId: draft.scope.runId, toolId, errorClass }, message);
+    // The gate itself failed: the denial is still a decision worth keeping. Best effort, because
+    // the audit sink may be the very thing that failed (a denial needs no audit to stay a denial).
+    if (draft.argumentsHash !== undefined) {
+      deps.audit?.recordTelemetry({
+        type: "policy.decision",
+        actor: "system",
+        resourceType: "run",
+        resourceId: draft.scope.runId,
+        runId: draft.scope.runId,
+        metadata: {
+          toolId,
+          argumentsHash: draft.argumentsHash,
+          decision: FAIL_CLOSED.decision,
+          reason: FAIL_CLOSED.reason,
+        },
+      });
+    }
     return { kind: "reject", reason: "policy_denied", policy: FAIL_CLOSED } as const;
   };
 
@@ -80,6 +100,23 @@ export function createEvaluatePolicyStep(deps: EvaluatePolicyDeps): Step {
     }
     if (outcome === undefined) {
       return deny(draft, tool.id, JUNK_DECISION_CLASS, POLICY_JUNK_MESSAGE);
+    }
+    try {
+      deps.audit?.record({
+        type: "policy.decision",
+        actor: "system",
+        resourceType: "run",
+        resourceId: draft.scope.runId,
+        runId: draft.scope.runId,
+        metadata: {
+          toolId: tool.id,
+          argumentsHash,
+          decision: outcome.decision,
+          reason: outcome.reason,
+        },
+      });
+    } catch (error) {
+      return deny(draft, tool.id, readErrorClass(error), AUDIT_FAILED_MESSAGE);
     }
     switch (outcome.decision) {
       case "allow":

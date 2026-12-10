@@ -37,6 +37,19 @@ function KnowledgeLink() {
   );
 }
 
+function ActivityLink() {
+  const { route } = useRoute();
+  return (
+    <Link
+      to={{ kind: "audit" }}
+      className="button shell__link"
+      aria-current={route.kind === "audit" ? "page" : undefined}
+    >
+      Activity
+    </Link>
+  );
+}
+
 /**
  * Owns the conversation list and the toasts above the shell, so both survive the drawer closing
  * and the chat reporting activity can refresh the list.
@@ -61,6 +74,7 @@ function Workspace() {
           <>
             <ApprovalBadge />
             <KnowledgeLink />
+            <ActivityLink />
           </>
         }
         sidebar={({ closeSidebar }) => (

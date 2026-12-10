@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { AuditPage } from "../audit/AuditPage.js";
 import { ApprovalsPage } from "../approvals/ApprovalsPage.js";
 import { MemoryPage } from "../memory/MemoryPage.js";
 import { ChatView } from "../chat/ChatView.js";
@@ -27,6 +28,7 @@ export function RoutedChat({ onConversationActivity }: RoutedChatProps): ReactEl
   if (route.kind === "not_found") return <ConversationNotFound />;
   if (route.kind === "memory") return <MemoryPage />;
   if (route.kind === "approvals") return <ApprovalsPage />;
+  if (route.kind === "audit") return <AuditPage />;
 
   const handleConversationCreated = (id: string): void => {
     onConversationActivity();

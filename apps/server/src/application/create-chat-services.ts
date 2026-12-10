@@ -13,7 +13,14 @@ import type {
 } from "@anton/agent-runtime";
 import { createSqliteChatRepositories } from "@anton/database";
 import type { SqliteDatabase } from "@anton/database";
-import type { ChatRepositories, Clock, EventBus, IdGenerator, Permission } from "@anton/domain";
+import type {
+  AuditSink,
+  ChatRepositories,
+  Clock,
+  EventBus,
+  IdGenerator,
+  Permission,
+} from "@anton/domain";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ToolRegistry } from "@anton/tool-registry";
 import { createSystemClock } from "../clock/system-clock.js";
@@ -43,6 +50,11 @@ export interface ChatServicesDeps {
   readonly modelId?: string | null;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
+  /**
+   * The audit trail (P5-05, ADR-0041), built over the SAME database. The repositories, the policy
+   * step and the loop write through it. Absent: nothing is audited.
+   */
+  readonly audit?: AuditSink;
   /**
    * The policy decision point (P5-01). Absent means deny everything: a server that built tools
    * without a policy must not run any of them (fail closed).
@@ -109,7 +121,11 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
   const clock = deps.clock ?? createSystemClock();
   const ids = deps.ids ?? createIdGenerator();
 
-  const repositories = createSqliteChatRepositories(database, { clock, ids });
+  const repositories = createSqliteChatRepositories(database, {
+    clock,
+    ids,
+    ...(deps.audit === undefined ? {} : { audit: deps.audit }),
+  });
   const bus = createInMemoryEventBus({
     clock,
     // Only a code or class name is logged: an error message can quote event text.
@@ -146,6 +162,7 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
           ...(deps.retrieval === undefined ? {} : { retrieval: deps.retrieval }),
           ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
           ...(deps.agentLimits === undefined ? {} : { agentLimits: deps.agentLimits }),
+          ...(deps.audit === undefined ? {} : { audit: deps.audit }),
           ...toolDeps(deps, toolExecutor, toolSelector, grantedPermissions),
           ...(deps.approvals === undefined || toolExecutor === undefined
             ? {}
@@ -186,6 +203,7 @@ function createExecutor(
       // The app logger already takes structured fields first, like the ToolLogger contract.
       logger: deps.logger,
       scheduler: createRealScheduler(),
+      ...(deps.audit === undefined ? {} : { audit: deps.audit }),
       ...(deps.approvals === undefined
         ? {}
         : {

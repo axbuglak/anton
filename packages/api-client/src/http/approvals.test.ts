@@ -90,3 +90,37 @@ describe("approval client methods", () => {
     expect(calls.length).toBe(before);
   });
 });
+
+describe("listAudit", () => {
+  const event = {
+    id: "aud_1",
+    occurredAt: "2026-01-01T00:00:00.000Z",
+    type: "run.started",
+    actor: "user",
+    resourceType: "run",
+    resourceId: "run_01",
+    runId: "run_01",
+    metadata: { conversationId: "conv_01" },
+  };
+
+  it("sends only the set filters, URL-encoded, and parses the page", async () => {
+    const { client, calls } = clientWith(() =>
+      json({ items: [event], hasMore: false, nextCursor: null }),
+    );
+    const page = await client.listAudit({ runId: "run_01", type: "run.started", limit: 5 });
+    expect(page.items[0]?.type).toBe("run.started");
+    expect(calls[0]?.url).toBe("http://x/api/v1/audit?runId=run_01&type=run.started&limit=5");
+    expect(calls[0]?.init.method).toBe("GET");
+  });
+
+  it("refuses a response with an unknown field or event type", async () => {
+    const stray = clientWith(() =>
+      json({ items: [{ ...event, note: "x" }], hasMore: false, nextCursor: null }),
+    );
+    await expect(stray.client.listAudit()).rejects.toBeInstanceOf(UnexpectedResponseError);
+    const unknown = clientWith(() =>
+      json({ items: [{ ...event, type: "made.up" }], hasMore: false, nextCursor: null }),
+    );
+    await expect(unknown.client.listAudit()).rejects.toBeInstanceOf(UnexpectedResponseError);
+  });
+});

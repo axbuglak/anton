@@ -800,3 +800,19 @@ describe("loadConfig policy file", () => {
     expect(error.message).not.toContain("policy-SECRET");
   });
 });
+
+describe("loadConfig audit retention", () => {
+  it("defaults to 365 days, accepts 0 (keep forever) and the bounds", () => {
+    expect(loadConfig({}).audit.retentionDays).toBe(365);
+    expect(loadConfig({ ANTON_AUDIT_RETENTION_DAYS: "0" }).audit.retentionDays).toBe(0);
+    expect(loadConfig({ ANTON_AUDIT_RETENTION_DAYS: "3650" }).audit.retentionDays).toBe(3650);
+  });
+
+  it("refuses values outside the bounds or not whole numbers, without echoing them", () => {
+    for (const value of ["3651", "-1", "1.5", "abc-SECRET"]) {
+      const error = captureConfigError({ ANTON_AUDIT_RETENTION_DAYS: value });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_AUDIT_RETENTION_DAYS"]);
+      expect(error.message).not.toContain("SECRET");
+    }
+  });
+});

@@ -15,3 +15,5 @@ export { migrateDatabase } from "./migrations/migrate-database.js";
 export type { MigrateDatabaseOptions, MigrationResult } from "./migrations/migrate-database.js";
 export { createSqliteChatRepositories } from "./chat/create-sqlite-chat-repositories.js";
 export { createSqliteMemoryRepository, createSqliteNoteIndexStore } from "./memory/index.js";
+export { createSqliteAuditLog } from "./audit/sqlite-audit-log.js";
+export type { SqliteAuditLogDeps } from "./audit/sqlite-audit-log.js";

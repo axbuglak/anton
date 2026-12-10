@@ -38,6 +38,7 @@ export function createFakeApiClient(
     rejectMemoryRecord: unexpected("rejectMemoryRecord"),
     deleteMemoryRecord: unexpected("deleteMemoryRecord"),
     // The shell polls the pending list on every page: by default nothing is waiting.
+    listAudit: () => Promise.resolve({ items: [], hasMore: false, nextCursor: null }),
     listApprovals: () => Promise.resolve({ items: [], hasMore: false }),
     getApproval: unexpected("getApproval"),
     approve: unexpected("approve"),

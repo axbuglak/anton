@@ -94,6 +94,42 @@ export function createSqliteToolExecutionRepository(
   );
   const interruptRunning = db.prepare(INTERRUPT_RUNNING_SQL);
 
+  // Telemetry: the call already ran, so a failed audit write must not change its outcome.
+  function auditRequested(execution: ToolExecution): void {
+    const ordinal = Number(execution.idempotencyKey.split(":").at(-1));
+    deps.audit?.recordTelemetry({
+      type: "tool.requested",
+      actor: "model",
+      resourceType: "tool_execution",
+      resourceId: execution.id,
+      runId: execution.runId,
+      metadata: { callOrdinal: Number.isSafeInteger(ordinal) && ordinal >= 0 ? ordinal : 0 },
+    });
+  }
+
+  function auditExecuted(execution: ToolExecution): void {
+    if (execution.status === "running") return;
+    const started = Date.parse(execution.startedAt);
+    const completed = execution.completedAt === null ? Number.NaN : Date.parse(execution.completedAt);
+    deps.audit?.recordTelemetry({
+      type: "tool.executed",
+      actor: "system",
+      resourceType: "tool_execution",
+      resourceId: execution.id,
+      runId: execution.runId,
+      metadata: {
+        ...(execution.toolId === null ? {} : { toolId: execution.toolId }),
+        ...(execution.argumentsHash === null ? {} : { argumentsHash: execution.argumentsHash }),
+        status: execution.status,
+        ...(execution.rejectionReason === null ? {} : { rejectionReason: execution.rejectionReason }),
+        ...(execution.failureCode === null ? {} : { failureCode: execution.failureCode }),
+        ...(Number.isNaN(completed - started) ? {} : { durationMs: Math.max(0, completed - started) }),
+        ...(execution.resultChars === null ? {} : { resultChars: execution.resultChars }),
+        ...(execution.status === "succeeded" ? { truncated: execution.truncated } : {}),
+      },
+    });
+  }
+
   function readExecution(id: string): ToolExecution {
     const row = selectById.get(id);
     if (row === undefined) {
@@ -132,7 +168,9 @@ export function createSqliteToolExecutionRepository(
     } catch (error) {
       throw toRepositoryError(error);
     }
-    return readExecution(row.id);
+    const inserted = readExecution(row.id);
+    auditRequested(inserted);
+    return inserted;
   }
 
   function begin(input: NewToolExecution): ToolExecution {
@@ -155,7 +193,7 @@ export function createSqliteToolExecutionRepository(
     assertValidNewTerminalToolExecution(input);
     const now = nowIso();
     const { outcome } = input;
-    return insert({
+    const recorded = insert({
       id: input.id,
       runId: input.runId,
       idempotencyKey: input.idempotencyKey,
@@ -167,6 +205,8 @@ export function createSqliteToolExecutionRepository(
       startedAt: now,
       completedAt: now,
     });
+    auditExecuted(recorded);
+    return recorded;
   }
 
   // Check order, shared with the in-memory fake: invalid_tool_execution, tool_execution_not_found,
@@ -187,9 +227,9 @@ export function createSqliteToolExecutionRepository(
       throw toRepositoryError(error);
     }
     const current = readExecution(id);
-    return Number(changes) === 1
-      ? { outcome: "updated", execution: current }
-      : { outcome: "stale", actualStatus: current.status };
+    if (Number(changes) !== 1) return { outcome: "stale", actualStatus: current.status };
+    auditExecuted(current);
+    return { outcome: "updated", execution: current };
   }
 
   function listByRun(runId: string): readonly ToolExecution[] {
@@ -209,10 +249,13 @@ export function createSqliteToolExecutionRepository(
     },
     listByRun,
     // One statement: SQLite applies it all or not at all, so no row is left half recovered.
-    interruptRunning: () =>
-      interruptRunning
+    interruptRunning: () => {
+      const ids = interruptRunning
         .all(nowIso())
         .map((row) => readColumn(row, "id", z.string()))
-        .sort(),
+        .sort();
+      for (const id of ids) auditExecuted(readExecution(id));
+      return ids;
+    },
   };
 }

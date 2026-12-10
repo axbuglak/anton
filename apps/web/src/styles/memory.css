@@ -248,3 +248,18 @@ span.untrusted-text {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Activity log (P5-05): a plain, read-only table. */
+.audit__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.audit__table th,
+.audit__table td {
+  text-align: left;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--border, #ccc);
+  vertical-align: top;
+}

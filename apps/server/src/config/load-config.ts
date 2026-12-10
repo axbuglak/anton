@@ -16,6 +16,8 @@ import {
   MODEL_PROVIDER_NAMES,
   DEFAULT_AGENT_CONFIG,
   DEFAULT_CONTEXT_CONFIG,
+  AUDIT_RETENTION_DAYS_RANGE,
+  DEFAULT_AUDIT_RETENTION_DAYS,
   DEFAULT_RETRIEVAL_CONFIG,
   RETRIEVAL_BUDGET_SHARE_RANGE,
   RETRIEVAL_MAX_ITEMS_RANGE,
@@ -310,6 +312,10 @@ const envObjectSchema = z.object({
   ANTON_REDACTION_LITERALS: redactionLiterals.optional(),
   // Unset: the built-in policy. The file is the user's, the model can neither read nor change it.
   ANTON_POLICY_FILE: vaultPath.optional(),
+  ANTON_AUDIT_RETENTION_DAYS: wholeNumber(
+    AUDIT_RETENTION_DAYS_RANGE.min,
+    AUDIT_RETENTION_DAYS_RANGE.max,
+  ).default(DEFAULT_AUDIT_RETENTION_DAYS),
   // Unset disables the Obsidian integration. Nothing else depends on it.
   OBSIDIAN_VAULT_PATH: vaultPath.optional(),
   OBSIDIAN_EXCLUDE: excludedFolders.optional(),
@@ -469,5 +475,6 @@ export function loadConfig(env: EnvSource): AppConfig {
     memory: Object.freeze(buildMemoryConfig(values)),
     retrieval: Object.freeze(buildRetrievalConfig(values)),
     policyFile: values.ANTON_POLICY_FILE,
+    audit: Object.freeze({ retentionDays: values.ANTON_AUDIT_RETENTION_DAYS }),
   });
 }

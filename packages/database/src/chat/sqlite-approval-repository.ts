@@ -22,7 +22,7 @@ import {
 } from "@anton/domain";
 import { z } from "zod";
 import type { SqliteDatabase } from "../sqlite-database.js";
-import { withTransaction } from "../with-transaction.js";
+import { withTransaction, withinTransaction } from "../with-transaction.js";
 import { APPROVAL_COLUMNS, mapApprovalRow, serializePermissions } from "./approval-mapper.js";
 import { readColumn, type SqlRow } from "./row-columns.js";
 
@@ -108,7 +108,7 @@ export function createSqliteApprovalRepository(
   const runStatus = db.prepare("SELECT status FROM runs WHERE id = ?");
   const expireAllOverdue = db.prepare(
     `UPDATE approvals SET status = 'expired'
-     WHERE status IN ${OPEN_STATUSES_SQL} AND expires_at <= ? RETURNING id`,
+     WHERE status IN ${OPEN_STATUSES_SQL} AND expires_at <= ? RETURNING ${APPROVAL_COLUMNS}`,
   );
   const consumeIfApproved = db.prepare(
     `UPDATE approvals SET status = 'consumed', consumed_at = ?, tool_execution_id = ?
@@ -132,21 +132,58 @@ export function createSqliteApprovalRepository(
     if (runExists.get(input.runId) === undefined) {
       throw new RepositoryError("run_not_found", input.runId);
     }
-    try {
-      insertRow.run(
-        input.id,
-        input.runId,
-        input.toolId,
-        serializePermissions(input.toolPermissions),
-        input.argumentsHash,
-        input.summary,
-        nowIso(),
-        input.expiresAt,
-      );
-    } catch (error) {
-      throw toRepositoryError(error);
-    }
-    return readApproval(input.id);
+    // The audit row commits with the approval, or neither does (ADR-0041).
+    return withinTransaction(db, () => {
+      try {
+        insertRow.run(
+          input.id,
+          input.runId,
+          input.toolId,
+          serializePermissions(input.toolPermissions),
+          input.argumentsHash,
+          input.summary,
+          nowIso(),
+          input.expiresAt,
+        );
+      } catch (error) {
+        throw toRepositoryError(error);
+      }
+      const created = readApproval(input.id);
+      audit(created, "approval.created", "system", {
+        // The summary can quote user text: only its length is kept.
+        summaryLength: created.summary.length,
+        expiresAt: created.expiresAt,
+      });
+      return created;
+    });
+  }
+
+  // Fail closed: a failed audit write throws inside the caller's transaction, so the status
+  // change rolls back with it.
+  function audit(
+    approval: Approval,
+    type: "approval.created" | "approval.decided" | "approval.consumed" | "approval.expired" | "approval.revoked",
+    actor: "user" | "system",
+    extra: Readonly<Record<string, string | number | boolean>> = {},
+  ): void {
+    deps.audit?.record({
+      type,
+      actor,
+      resourceType: "approval",
+      resourceId: approval.id,
+      runId: approval.runId,
+      metadata: { toolId: approval.toolId, argumentsHash: approval.argumentsHash, ...extra },
+    });
+  }
+
+  function auditChange(
+    changed: ApprovalChangeResult,
+    type: "approval.decided" | "approval.expired" | "approval.revoked",
+    actor: "user" | "system",
+    extra: Readonly<Record<string, string | number | boolean>> = {},
+  ): ApprovalChangeResult {
+    if (changed.outcome === "updated") audit(changed.approval, type, actor, extra);
+    return changed;
   }
 
   // `returned` is the row the CAS statement itself produced, or undefined when it lost.
@@ -165,25 +202,35 @@ export function createSqliteApprovalRepository(
     assertApprovalId(id);
     assertValidDecision(decision, actor);
     const now = nowIso();
-    return result(id, decideIfPending.get(APPROVAL_DECISION_STATUS[decision], now, actor, id, now));
+    const status = APPROVAL_DECISION_STATUS[decision];
+    return withinTransaction(db, () =>
+      auditChange(result(id, decideIfPending.get(status, now, actor, id, now)), "approval.decided", actor, {
+        status,
+      }),
+    );
   }
 
   function revoke(id: string): ApprovalChangeResult {
     assertApprovalId(id);
-    return result(id, revokeIfOpen.get(id));
+    return withinTransaction(db, () =>
+      auditChange(result(id, revokeIfOpen.get(id)), "approval.revoked", "system"),
+    );
   }
 
   function expire(id: string): ApprovalChangeResult {
     assertApprovalId(id);
-    return result(id, expireIfOverdue.get(id, nowIso()));
+    return withinTransaction(db, () =>
+      auditChange(result(id, expireIfOverdue.get(id, nowIso())), "approval.expired", "system"),
+    );
   }
 
   function expireDue(): readonly string[] {
-    // One statement: SQLite applies it all or not at all.
-    return expireAllOverdue
-      .all(nowIso())
-      .map((row) => readColumn(row, "id", z.string()))
-      .sort();
+    // One transaction: the rows and their audit events are applied all or not at all.
+    return withinTransaction(db, () => {
+      const rows = expireAllOverdue.all(nowIso()).map(mapApprovalRow);
+      for (const row of rows) audit(row, "approval.expired", "system");
+      return rows.map((row) => row.id).sort();
+    });
   }
 
   function consumeAndBeginExecution(input: ConsumeApprovalInput): ApprovalConsumeResult {
@@ -209,7 +256,9 @@ export function createSqliteApprovalRepository(
         // Cannot happen under the write lock; if it ever does, undo the execution row too.
         throw new RepositoryError("invalid_approval", current.id);
       }
-      return { outcome: "consumed", approval: readApproval(current.id), execution };
+      const consumed = readApproval(current.id);
+      audit(consumed, "approval.consumed", "system", { executionId: execution.id });
+      return { outcome: "consumed", approval: consumed, execution };
     });
   }
 

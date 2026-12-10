@@ -163,4 +163,14 @@ export interface AppConfig {
    * means the built-in defaults. A path that cannot be read or validated stops the server.
    */
   readonly policyFile: string | undefined;
+  /** Audit trail (P5-05, ADR-0041). */
+  readonly audit: AuditConfig;
 }
+
+export interface AuditConfig {
+  /** Rows older than this many days are pruned. 0 keeps them forever. */
+  readonly retentionDays: number;
+}
+
+export const AUDIT_RETENTION_DAYS_RANGE = { min: 0, max: 3650 } as const;
+export const DEFAULT_AUDIT_RETENTION_DAYS = 365;

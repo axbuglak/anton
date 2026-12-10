@@ -430,3 +430,11 @@ P5-04 ([ADR-0040](adr/0040-approval-api-and-ui.md)): the routes and the card wer
 | Badge from another chat    | Start a request in one conversation, open another one, then use the Approvals link in the header.                | The count is shown, the list has the card with an "Open conversation" link, and deciding there continues the run.                |      |
 | Expiry and keyboard        | Let a card sit past its lifetime. Operate a card with the keyboard only.                                         | The card shows it expired with no buttons. Tab reaches Reject, Approve and the hash expander, and focus moves to the outcome.    |      |
 
+
+## P5-05 audit events
+
+P5-05 ([ADR-0041](adr/0041-audit-events.md)): the trail was verified with the fake provider, generated vaults, temp SQLite and jsdom only. This check needs you, a vault (`OBSIDIAN_WRITE_ENABLED=true`, `OBSIDIAN_WRITABLE_FOLDERS=Anton/Inbox`) and the real gateway.
+
+| Check                      | How                                                                                                                                                             | Expected                                                                                                                                                                                                      | Done |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Run the flow, read the log | Ask Anton to create a note, approve it, then open `/audit` (header "Activity") or `curl "http://127.0.0.1:3000/api/v1/audit?runId=<run id>"` with the run's id. | The timeline reads run.started, model.used, policy.decision, approval.created, approval.decided, policy.decision, tool.requested, approval.consumed, tool.executed, side_effect.outcome, run.finished, with no note text, prompt, summary or path in any row. |      |

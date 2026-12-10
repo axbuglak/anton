@@ -66,3 +66,16 @@ function rollback(db: SqliteDatabase, original: unknown): void {
     });
   }
 }
+
+/**
+ * Joins the caller's transaction when one is open, otherwise opens one. For writes that must
+ * commit together with their audit row (ADR-0041) and that are reached both directly and from
+ * inside another repository's transaction. A nested call is part of the outer one: a failure
+ * propagates and the outer rollback removes everything.
+ */
+export function withinTransaction<T>(
+  db: SqliteDatabase,
+  fn: (db: SqliteDatabase) => SyncResult<T>,
+): T {
+  return db.isTransaction ? fn(db) : withTransaction(db, fn);
+}

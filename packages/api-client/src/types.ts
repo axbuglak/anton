@@ -1,6 +1,7 @@
 import type {
   AntonEvent,
   ApprovalDetail,
+  AuditPageDto,
   ApprovalList,
   ApprovalDto,
   DecideApprovalResponse,
@@ -62,6 +63,19 @@ export interface ReindexOptions extends CallOptions {
 export interface MemoryRecordListOptions extends ListOptions {
   readonly status?: "pending_review" | "confirmed" | "rejected";
   readonly category?: "semantic" | "episodic";
+}
+
+export interface AuditListOptions extends CallOptions {
+  readonly runId?: string;
+  readonly type?: string;
+  /** Inclusive UTC ISO bounds. */
+  readonly from?: string;
+  readonly to?: string;
+  /** 1 to 200. */
+  readonly limit?: number;
+  /** Oldest first by default (a run's timeline). */
+  readonly order?: "asc" | "desc";
+  readonly cursor?: string;
 }
 
 export interface ApprovalListOptions extends CallOptions {
@@ -131,6 +145,8 @@ export interface ApiClient {
   rejectMemoryRecord(id: string, options?: CallOptions): Promise<MemoryRecordDto>;
   deleteMemoryRecord(id: string, options?: CallOptions): Promise<DeleteMemoryRecordResponse>;
   /** Ids, server summaries and times only: never the arguments. */
+  /** The audit trail, read-only. Ids, hashes, statuses and reason codes only: still show as plain text. */
+  listAudit(options?: AuditListOptions): Promise<AuditPageDto>;
   listApprovals(options?: ApprovalListOptions): Promise<ApprovalList>;
   /** The exact arguments, plain text, for a pending approval only. Summary and arguments are untrusted. */
   getApproval(id: string, options?: CallOptions): Promise<ApprovalDetail>;

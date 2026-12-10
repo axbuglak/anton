@@ -1,4 +1,5 @@
 import type {
+  AuditSink,
   Clock,
   Permission,
   RiskLevel,
@@ -141,6 +142,8 @@ export interface AgentLoopDeps {
    */
   readonly offerablePermissions?: ReadonlySet<Permission>;
   readonly logger: ToolLogger;
+  /** Telemetry only: a model retry is audited by code (ADR-0041). Absent: nothing is audited. */
+  readonly audit?: AuditSink;
   /** Applied to every outgoing model request, every round (P3-05). The one redaction choke point. */
   readonly redactor: Redactor;
   /** Chooses the tools offered per request. Absent: not used yet (P3-06). */

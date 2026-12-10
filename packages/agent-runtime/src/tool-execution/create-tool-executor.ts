@@ -1,4 +1,4 @@
-import { toolResultMessage } from "@anton/domain";
+import { SIDE_EFFECT_PERMISSIONS, toolResultMessage } from "@anton/domain";
 import type {
   PolicyOutcome,
   ToolCall,
@@ -7,7 +7,7 @@ import type {
   ToolFailureCode,
   ToolRejectionReason,
 } from "@anton/domain";
-import type { ToolInputIssue, ToolLogger } from "@anton/tool-registry";
+import type { ToolInputIssue, ToolLogger, ToolMetadata } from "@anton/tool-registry";
 import type { Permission } from "@anton/domain";
 import type { ApprovalGateCall } from "./approval-gate.js";
 import type {
@@ -60,6 +60,8 @@ interface SettledCall {
   readonly isError: boolean;
 }
 
+const SIDE_EFFECT_PERMISSION_SET: ReadonlySet<string> = new Set(SIDE_EFFECT_PERMISSIONS);
+
 /**
  * Facade over the whole path of a tool call (ADR-0022). Checks run as a Chain of Responsibility
  * (`runSteps`). The final guard and the start of execution form one synchronous stretch.
@@ -83,7 +85,11 @@ export function createToolExecutor(
     parseArguments,
     checkEnabled,
     createCheckPermissionsStep(perCallGrantable),
-    createEvaluatePolicyStep({ policy: deps.policy, logger: deps.logger }),
+    createEvaluatePolicyStep({
+      policy: deps.policy,
+      logger: deps.logger,
+      ...(deps.audit === undefined ? {} : { audit: deps.audit }),
+    }),
   ];
 
   function execute(call: ToolCall, scope: ToolCallScope): Promise<ToolExecutionResult> {
@@ -139,7 +145,7 @@ export function createToolExecutor(
       scheduler: deps.scheduler,
       logFields: { executionId: guard.executionId, toolId: tool.id },
     });
-    return finishCall(call, scope, guard.executionId, tool.id, await limited, startedAt);
+    return finishCall(call, scope, guard.executionId, tool, await limited, startedAt, draft.approvalId);
   }
 
   /**
@@ -315,12 +321,15 @@ export function createToolExecutor(
     call: ToolCall,
     scope: ToolCallScope,
     executionId: string,
-    toolId: string,
+    tool: ToolMetadata,
     limited: LimitedExecutionResult,
     startedAt: number,
+    approvalId: string | undefined,
   ): ToolExecutionResult {
+    const toolId = tool.id;
     const settled = settle(limited, toolId, scope);
     persistOutcome(scope, executionId, toolId, settled.outcome);
+    auditSideEffect(scope, executionId, tool, settled.outcome.status, approvalId);
     const code = settled.outcome.status === "failed" ? settled.outcome.code : undefined;
     logFinished(
       deps.logger,
@@ -378,6 +387,31 @@ export function createToolExecutor(
       // The value could not be serialized (the tool returned something that is not plain JSON).
       return failed("output_not_json");
     }
+  }
+
+  /** What a tool that changes something outside Anton did. Telemetry: never throws. */
+  function auditSideEffect(
+    scope: ToolCallScope,
+    executionId: string,
+    tool: ToolMetadata,
+    status: ToolExecutionOutcome["status"],
+    approvalId: string | undefined,
+  ): void {
+    if (!tool.permissions.some((permission) => SIDE_EFFECT_PERMISSION_SET.has(permission))) {
+      return;
+    }
+    deps.audit?.recordTelemetry({
+      type: "side_effect.outcome",
+      actor: "system",
+      resourceType: "tool_execution",
+      resourceId: executionId,
+      runId: scope.runId,
+      metadata: {
+        toolId: tool.id,
+        status,
+        ...(approvalId === undefined ? {} : { approvalId }),
+      },
+    });
   }
 
   /** Never throws: a failed write must not hide an effect that already happened. */
