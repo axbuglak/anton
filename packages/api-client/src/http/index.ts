@@ -21,6 +21,8 @@ import {
   memoryStatusResponseSchema,
   messageDtoSchema,
   pageSchema,
+  pushConfigSchema,
+  pushSubscriptionResponseSchema,
   runDtoSchema,
   sendMessageResponseSchema,
 } from "@anton/shared";
@@ -48,6 +50,9 @@ import {
   notificationReadPath,
   notificationsPath,
   notificationsReadAllPath,
+  pushConfigPath,
+  pushSubscriptionPath,
+  pushSubscriptionsPath,
   runCancelPath,
   runEventsPath,
   runPath,
@@ -387,6 +392,31 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "POST",
         path: notificationsReadAllPath(),
         schema: markAllReadResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getPushConfig: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: pushConfigPath(),
+        schema: pushConfigSchema,
+        signal: callOptions?.signal,
+      })),
+
+    registerPushSubscription: (input, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: pushSubscriptionsPath(),
+        body: input,
+        schema: pushSubscriptionResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    removePushSubscription: (id, callOptions) =>
+      request(() => ({
+        method: "DELETE",
+        path: pushSubscriptionPath(id),
+        schema: okResponseSchema,
         signal: callOptions?.signal,
       })),
 

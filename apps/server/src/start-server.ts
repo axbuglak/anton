@@ -22,10 +22,16 @@ import { announceSetupToken } from "./auth/setup-token.js";
 import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
-import { createScheduleService, createSqliteScheduleStore } from "@anton/jobs";
+import {
+  createScheduleService,
+  createSqliteScheduleStore,
+  PUSH_JOB_TYPE,
+  type ReminderNotifier,
+} from "@anton/jobs";
 import { registerScheduleTools } from "./tools/schedule-tools.js";
 import { wireJobs, type JobsStack } from "./wire-jobs.js";
 import { wireNotifications, type NotificationsStack } from "./wire-notifications.js";
+import { wirePush } from "./wire-push.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
@@ -94,7 +100,10 @@ export type RunningServer = Closable;
 
 /** The gateway key is masked wherever it shows up inside a logged string, such as an error message. */
 export function loggerOptionsFor(config: AppConfig): LoggerOptions {
-  const secretValues = config.gateway.provider === undefined ? [] : [config.gateway.apiKey];
+  const secretValues = [
+    ...(config.gateway.provider === undefined ? [] : [config.gateway.apiKey]),
+    ...(config.push.vapid === undefined ? [] : [config.push.vapid.privateKey]),
+  ];
   return { level: config.logging.level, secretValues };
 }
 
@@ -117,8 +126,9 @@ export function createConfiguredRedactor(config: AppConfig): Redactor {
   const gatewayKey = config.gateway.provider === undefined ? [] : [config.gateway.apiKey];
   const searchKey =
     config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey];
+  const pushKey = config.push.vapid === undefined ? [] : [config.push.vapid.privateKey];
   return createRedactor({
-    literals: [...config.context.redactionLiterals, ...gatewayKey, ...searchKey],
+    literals: [...config.context.redactionLiterals, ...gatewayKey, ...searchKey, ...pushKey],
   });
 }
 
@@ -196,12 +206,14 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     // it, so an approval change and its audit row are one transaction.
     const audit = createAudit({ database, clock, ids, logger });
     // Notifications (P7-05, ADR-0054) before the chat services, which tell them of approvals.
+    const push = wirePush({ database, clock, ids, logger, config: config.push });
     notifications = wireNotifications({
       database,
       clock,
       ids,
       logger,
       config: config.notifications,
+      extraChannels: push.channel === undefined ? [] : [push.channel],
     });
     const notificationStack = notifications;
     const memoryRepository = createSqliteMemoryRepository(database, {
@@ -349,6 +361,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         inApp: notificationStack.inApp,
         sse,
       },
+      pushApi: push.api,
       ...(approvalApi === undefined ? {} : { approvalApi }),
       chatApi: {
         chat: services.chat,
@@ -383,16 +396,16 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       clock,
       ids,
       logger,
-      schedules: { store: scheduleStore, service: scheduleService },
-      onDeadLetter: (notice) => {
-        notificationStack.service.notifyJobFailed({
-          jobId: notice.jobId,
-          type: notice.type,
-          attempts: notice.attempts,
-        });
+      schedules: {
+        store: scheduleStore,
+        service: scheduleService,
+        // Ids only: the reminder's own text is private and is never passed on (ADR-0054).
+        notifier: createReminderNotifier(notificationStack.service),
       },
+      onDeadLetter: createDeadLetterNotifier(notificationStack.service),
     });
     const jobs = jobsStack;
+    push.attach(jobs);
     const watchedMemory = memoryService;
     // The watcher stops before the chat services and the database, and one failing step never
     // skips the next.
@@ -438,6 +451,31 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     ]).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Dead-lettered jobs raise a job_failed notification, except a failed push: that notification
+ * would be pushed too, and a failing push service would loop. The failure is still in the log.
+ */
+export function createDeadLetterNotifier(
+  service: Pick<NotificationsStack["service"], "notifyJobFailed">,
+): (notice: { jobId: string; type: string; attempts: number }) => void {
+  return (notice) => {
+    if (notice.type === PUSH_JOB_TYPE) return;
+    service.notifyJobFailed({ jobId: notice.jobId, type: notice.type, attempts: notice.attempts });
+  };
+}
+
+/** The reminder port over the notification service: it receives the schedule id and nothing else. */
+export function createReminderNotifier(
+  service: Pick<NotificationsStack["service"], "notifyReminder">,
+): ReminderNotifier {
+  return {
+    notify: (reminder) => {
+      service.notifyReminder(reminder.scheduleId);
+      return Promise.resolve();
+    },
+  };
 }
 
 /** Revokes every open (pending or approved) approval of one tool. A revoked one cannot be consumed. */

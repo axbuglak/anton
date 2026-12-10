@@ -24,6 +24,9 @@ import type {
   MarkAllReadResponse,
   MarkReadResponse,
   NotificationList,
+  PushConfig,
+  PushSubscriptionRequest,
+  PushSubscriptionResponse,
   NotificationStreamEvent,
   MessageDto,
   Page,
@@ -186,6 +189,13 @@ export interface ApiClient {
   listNotifications(options?: NotificationListOptions): Promise<NotificationList>;
   markNotificationRead(id: string, options?: CallOptions): Promise<MarkReadResponse>;
   markAllNotificationsRead(options?: CallOptions): Promise<MarkAllReadResponse>;
+  /** Web Push (P9-03): whether the server can push, and its public VAPID key. */
+  getPushConfig(options?: CallOptions): Promise<PushConfig>;
+  registerPushSubscription(
+    input: PushSubscriptionRequest,
+    options?: CallOptions,
+  ): Promise<PushSubscriptionResponse>;
+  removePushSubscription(id: string, options?: CallOptions): Promise<OkResponse>;
   /**
    * Live notifications. Reconnects with backoff when the connection drops or goes idle, and
    * never ends by itself: stop it with `signal`. There is no replay, so list again after a

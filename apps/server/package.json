@@ -8,6 +8,7 @@
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "provider:ask": "tsx --env-file-if-exists=../../.env src/cli/provider-ask.ts",
     "auth:revoke-all": "tsx --env-file-if-exists=../../.env src/cli/auth-revoke-all.ts",
+    "push:vapid": "tsx src/cli/push-vapid.ts",
     "backup": "tsx --env-file-if-exists=../../.env src/cli/backup.ts",
     "restore": "tsx --env-file-if-exists=../../.env src/cli/restore.ts",
     "memory:bench": "tsx src/cli/memory-benchmark.ts",

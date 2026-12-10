@@ -9,6 +9,7 @@ import {
   registerNotificationRoutes,
   type NotificationApiDeps,
 } from "../api/notification-routes.js";
+import { registerPushRoutes, type PushApiDeps } from "../api/push-routes.js";
 import { registerMemoryRecordRoutes } from "../api/memory-record-routes.js";
 import { registerMemoryRoutes } from "../api/memory-routes.js";
 import type { MemoryRecordService } from "@anton/memory";
@@ -80,6 +81,8 @@ export interface AppDependencies {
   readonly auditApi?: AuditApiDeps;
   /** The notification routes (P7-05, ADR-0054). Absent in tests that do not need them. */
   readonly notificationApi?: NotificationApiDeps;
+  /** The Web Push device routes (P9-03, ADR-0055). Absent in tests that do not need them. */
+  readonly pushApi?: PushApiDeps;
   /** The built web UI directory (P10-01). Absent in development and tests: no UI is served. */
   readonly webRoot?: string;
   /** Only tests pass this, to shorten the defaults. */
@@ -172,6 +175,8 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     registerNotificationRoutes(app, dependencies.notificationApi);
     registerSseShutdown(app, dependencies.notificationApi.sse.registry);
   }
+
+  if (dependencies.pushApi !== undefined) registerPushRoutes(app, dependencies.pushApi);
 
   if (dependencies.chatApi !== undefined) {
     registerConversationRoutes(app, dependencies.chatApi);

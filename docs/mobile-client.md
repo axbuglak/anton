@@ -46,7 +46,7 @@ None of these was checked here. Re-read Apple's current documentation first, the
 3. **Cookie persistence.** Does the `__Host-` session cookie survive closing the app, a phone restart and days of no use? Does iOS evict website data for an installed app that is not opened for a long time? Unverified.
 4. **SSE after suspend.** When the app returns from the background during a streaming answer, does the replay resume without a visible gap or duplicate text? What is the longest background time that still resumes? Unverified.
 5. **Service worker on iOS.** Does registration succeed on the tailnet certificate, does the offline shell open, and does an update (new `CACHE_NAME`) apply? Unverified.
-6. **Web Push.** Not part of this PRD (P9-03). Whether iOS delivers it only to an installed app, and the permission rules, must be re-verified in that PRD. Nothing was assumed here.
+6. **Web Push.** Added in P9-03 (see "Push notifications" below). Whether iOS delivers it only to an installed app, and the permission rules, must be re-verified on a device. Nothing was assumed here.
 7. **Revocation.** Revoking the phone session from the web UI Sessions page must lock the phone out within one request and end its open stream.
 
 ## Manual device test plan
@@ -69,6 +69,39 @@ Prerequisites: backend on the Mac with `ANTON_AUTH_MODE=required`, HTTPS over Ta
 | ------- | ------- | ---- | ----------- |
 | 1 to 11 | not run |      |             |
 
+## Push notifications (P9-03)
+
+[ADR-0055](adr/0055-web-push-notifications.md). Web Push with VAPID, sent by the server through the job queue. **Nothing here was run against a real push service or a phone.**
+
+### Turn it on
+
+1. `pnpm push:vapid` prints three lines to the terminal (it writes no file). Paste them into your private `.env` and set `ANTON_PUSH_VAPID_SUBJECT` to a `mailto:` address or an `https://` URL you control. Never commit them. Push stays off unless all three are set.
+2. Restart the server. In the web app open the bell, then "Enable push on this device". The browser asks for permission only after that click.
+3. Optional: `ANTON_PUSH_ENDPOINT_ALLOWLIST` replaces the default list of push service hosts (`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com`). The server POSTs to the address a device registers, so the list is the SSRF boundary. Add a host only for a push service you trust.
+
+### What a push contains
+
+Only a kind (reminder, approval needed, job failed, integration problem), an opaque notification id and a fixed generic phrase. Never a note, a message, tool arguments, an approval summary or a reminder's text. Tapping it opens the app (`/approvals` for an approval, `/` otherwise). Approving always happens inside the signed-in app. Quiet hours (`ANTON_NOTIFY_QUIET_HOURS`) hold pushes back; the bell still shows them.
+
+### Devices and sign out
+
+A device belongs to the session that registered it. Signing out, revoking the session on the Sessions page, `pnpm auth:revoke-all` or an expired session ends it. A push service that answers 404 or 410 also removes it. At most 10 devices.
+
+### iPhone and iPad
+
+Web Push on iOS works only for an app added to the Home Screen (Share, Add to Home Screen) and opened from there, and the app must be paired again inside it. In Safari the control says so instead of offering the button. This is the documented assumption and is unverified here.
+
+### Pending device checks
+
+| Check                          | Result  |
+| ------------------------------ | ------- |
+| Chrome desktop receives a push | not run |
+| Android Chrome, app closed     | not run |
+| iOS installed app, app closed  | not run |
+| Tap opens `/approvals`         | not run |
+| Sign out stops pushes          | not run |
+| 410 from the push service      | not run |
+
 ## Not done here
 
-Push (P9-03), voice, attachments, real icon art, offline reading of conversations (deliberately excluded to keep authenticated data out of caches), a native wrapper (Capacitor is only the pre-decided fallback in ADR-0070).
+Voice, attachments, real icon art, offline reading of conversations (deliberately excluded to keep authenticated data out of caches), a native wrapper (Capacitor is only the pre-decided fallback in ADR-0070).

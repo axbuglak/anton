@@ -1,6 +1,7 @@
 import {
   approvalIdSchema,
   notificationIdSchema,
+  pushSubscriptionIdSchema,
   conversationIdSchema,
   memoryIdSchema,
   runIdSchema,
@@ -186,4 +187,16 @@ export function notificationReadPath(id: string): string {
 
 export function notificationStreamPath(): string {
   return `${API_PREFIX}/notifications/stream`;
+}
+
+export function pushConfigPath(): string {
+  return `${API_PREFIX}/push/config`;
+}
+
+export function pushSubscriptionsPath(): string {
+  return `${API_PREFIX}/push/subscriptions`;
+}
+
+export function pushSubscriptionPath(id: string): string {
+  return `${pushSubscriptionsPath()}/${pathSegment(pushSubscriptionIdSchema, "id", id)}`;
 }

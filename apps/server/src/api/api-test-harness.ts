@@ -35,6 +35,9 @@ import type { ServerTimeouts } from "../app/build-app.js";
 import { createSessionStreams } from "../auth/session-streams.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import { wireNotifications } from "../wire-notifications.js";
+import { wirePush } from "../wire-push.js";
+import { generateVapidKeyPair } from "@anton/jobs";
+import type { PushStack } from "../wire-push.js";
 import type { NotificationsStack } from "../wire-notifications.js";
 import { createChatServices } from "../application/create-chat-services.js";
 import type { ChatServices } from "../application/create-chat-services.js";
@@ -75,6 +78,8 @@ export interface ApiHarnessOptions {
   readonly remote?: { readonly origins: readonly string[] };
   /** Told of every route as it is registered. */
   readonly onRoute?: (route: { readonly method: string; readonly url: string }) => void;
+  /** Adds the Web Push device routes (P9-03) with a generated VAPID pair. */
+  readonly push?: boolean;
   /** Registers test-only routes before the app listens. */
   readonly registerExtraRoutes?: (app: FastifyInstance) => void;
 }
@@ -244,6 +249,13 @@ export class ApiHarness {
     const store = this.running().authStore;
     if (store === undefined) throw new Error("The harness runs without auth.");
     return store;
+  }
+
+  /** Only with the `push` option. */
+  get push(): PushStack {
+    const push = this.running().push;
+    if (push === undefined) throw new Error("The harness runs without push.");
+    return push;
   }
 
   /** The notification service and its in-app channel, over the harness database. */
@@ -460,12 +472,26 @@ export class ApiHarness {
                 ids: createIdGenerator(),
               }),
             });
+      const push =
+        this.options.push === true
+          ? wirePush({
+              database,
+              clock: this.options.clock ?? { now: () => new Date() },
+              ids: createIdGenerator(),
+              logger: createLogger(LOG_OPTIONS, sink),
+              config: {
+                vapid: { ...generateVapidKeyPair(), subject: "mailto:test@example.invalid" },
+                endpointAllowlist: ["fcm.googleapis.com", "*.notify.windows.com"],
+              },
+            })
+          : undefined;
       const notifications = wireNotifications({
         database,
         clock: this.options.clock ?? { now: () => new Date() },
         ids: createIdGenerator(),
         logger: createLogger(LOG_OPTIONS, sink),
         config: { quietHours: undefined, timeZone: "UTC", rateLimitMax: 10, retentionDays: 0 },
+        ...(push?.channel === undefined ? {} : { extraChannels: [push.channel] }),
       });
       const registry = createSseConnectionRegistry({
         maxConnections: this.options.maxSseConnections ?? MAX_SSE_CONNECTIONS,
@@ -482,6 +508,7 @@ export class ApiHarness {
         access,
         ...(this.options.timeouts === undefined ? {} : { timeouts: this.options.timeouts }),
         memoryRecords,
+        ...(push === undefined ? {} : { pushApi: push.api }),
         notificationApi: {
           service: notifications.service,
           inApp: notifications.inApp,
@@ -525,6 +552,7 @@ export class ApiHarness {
         memoryRecords,
         authStore,
         notifications,
+        push,
       };
     } catch (error) {
       await services?.shutdown();
@@ -575,6 +603,7 @@ interface RunningServer {
   readonly memoryRecords: MemoryRecordService;
   readonly authStore: AuthStore | undefined;
   readonly notifications: NotificationsStack;
+  readonly push: PushStack | undefined;
 }
 
 function allowPort(

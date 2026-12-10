@@ -73,7 +73,7 @@ export function clientErrorBody(status: number, requestId: string): ErrorBody {
 }
 
 /** Statuses that routes may answer with directly, instead of throwing. */
-export type DirectErrorStatus = 400 | 401 | 403 | 404 | 410 | 429 | 503;
+export type DirectErrorStatus = 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503;
 
 /** Fixed codes only, so a client can branch on them and no caller can invent one. */
 export type DirectErrorCode =
@@ -86,7 +86,11 @@ export type DirectErrorCode =
   | "replay_gap"
   | "sse_capacity"
   | "model_unavailable"
-  | "memory_disabled";
+  | "memory_disabled"
+  | "push_disabled"
+  | "push_endpoint_refused"
+  | "push_limit_reached"
+  | "push_endpoint_in_use";
 
 /**
  * For errors a route detects before it hijacks the response. Same body as the error handler.

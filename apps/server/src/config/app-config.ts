@@ -185,6 +185,21 @@ export interface AppConfig {
   readonly audit: AuditConfig;
   /** Notifications (P7-05, ADR-0054). */
   readonly notifications: NotificationsConfig;
+  /** Web Push (P9-03, ADR-0055). Off unless all three VAPID values are set. */
+  readonly push: PushConfig;
+}
+
+export interface PushConfig {
+  readonly vapid:
+    | {
+        readonly publicKey: string;
+        /** A secret: never logged, never in an error. */
+        readonly privateKey: string;
+        readonly subject: string;
+      }
+    | undefined;
+  /** Host names (or `*.suffix`) a push endpoint may use. Default: the browser vendors' services. */
+  readonly endpointAllowlist: readonly string[];
 }
 
 export interface NotificationsConfig {

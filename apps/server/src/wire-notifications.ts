@@ -6,6 +6,7 @@ import {
   createSqliteNotificationStore,
   parseQuietHours,
   type InAppChannel,
+  type NotificationChannel,
   type NotificationService,
 } from "@anton/jobs";
 import type { NotificationsConfig } from "./config/app-config.js";
@@ -31,6 +32,8 @@ export function wireNotifications(parts: {
   readonly ids: IdGenerator;
   readonly logger: Logger;
   readonly config: NotificationsConfig;
+  /** Further channels, such as Web Push (P9-03). The in-app channel is always first. */
+  readonly extraChannels?: readonly NotificationChannel[];
 }): NotificationsStack {
   const { logger, config } = parts;
   const inApp = createInAppChannel();
@@ -38,7 +41,7 @@ export function wireNotifications(parts: {
     store: createSqliteNotificationStore(parts.database),
     clock: parts.clock,
     ids: parts.ids,
-    channels: [inApp.channel],
+    channels: [inApp.channel, ...(parts.extraChannels ?? [])],
     rateLimitMax: config.rateLimitMax,
     ...(config.quietHours === undefined
       ? {}

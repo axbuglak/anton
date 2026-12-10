@@ -73,7 +73,79 @@
     return names.filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME);
   }
 
+  // Push (P9-03, ADR-0055). The server sends a closed kind and an opaque id plus fixed phrases.
+  // The worker shows its OWN fixed phrase for the kind and ignores the title and body in the
+  // message, so nothing a payload carries can become text on the screen. Keep the phrases equal to
+  // the server's (a test in packages/jobs compares them).
+  const PUSH_KINDS = {
+    reminder: { title: "Reminder", body: "A reminder fired. Open Anton to see it.", route: "/" },
+    approval_needed: {
+      title: "Approval needed",
+      body: "An action is waiting for your decision. Open Anton to review it.",
+      route: "/approvals",
+    },
+    job_failed: {
+      title: "A background job failed",
+      body: "Open Anton for details.",
+      route: "/",
+    },
+    integration_error: {
+      title: "An integration has a problem",
+      body: "Open Anton for details.",
+      route: "/",
+    },
+  };
+  const PUSH_ID_PATTERN = /^ntf_[A-Za-z0-9]{1,64}$/;
+  const MAX_PUSH_TEXT_CHARS = 2048;
+
+  /**
+   * The notification to show for a push message, or null to show nothing (malformed, unknown kind,
+   * a bad id, oversized). Never reads title or body from the message.
+   * @param {string | null | undefined} text
+   * @returns {{title: string, options: {body: string, tag: string, data: {kind: string, id: string}}} | null}
+   */
+  function pushNotificationFor(text) {
+    if (typeof text !== "string" || text.length === 0 || text.length > MAX_PUSH_TEXT_CHARS) {
+      return null;
+    }
+    let message;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (typeof message !== "object" || message === null || Array.isArray(message)) return null;
+    const kind = message.kind;
+    const id = message.id;
+    if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(PUSH_KINDS, kind)) {
+      return null;
+    }
+    if (typeof id !== "string" || !PUSH_ID_PATTERN.test(id)) return null;
+    const phrase = PUSH_KINDS[kind];
+    // One tag per kind and id: a repeat of the same notification replaces the earlier one.
+    return {
+      title: phrase.title,
+      options: { body: phrase.body, tag: kind + ":" + id, data: { kind, id } },
+    };
+  }
+
+  /**
+   * The in-app path a tap opens, from the closed kind only. Never a URL from the message.
+   * @param {unknown} data the notification's data
+   * @returns {string}
+   */
+  function routeForNotificationData(data) {
+    const kind = typeof data === "object" && data !== null ? data.kind : undefined;
+    if (typeof kind === "string" && Object.prototype.hasOwnProperty.call(PUSH_KINDS, kind)) {
+      return PUSH_KINDS[kind].route;
+    }
+    return "/";
+  }
+
   return {
+    PUSH_KINDS,
+    pushNotificationFor,
+    routeForNotificationData,
     CACHE_NAME,
     CACHE_PREFIX,
     SHELL_KEY,

@@ -50,6 +50,7 @@ export function createTestIds(): IdGenerator {
     jat: 0,
     sch: 0,
     ntf: 0,
+    psb: 0,
   };
   return {
     next(prefix) {

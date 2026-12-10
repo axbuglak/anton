@@ -7,7 +7,12 @@ import {
 } from "@anton/agent-runtime";
 import { DEFAULT_DENIED_MEMORY_TOPICS, MAX_RUN_LABEL_LENGTH, MEMORY_TOPICS } from "@anton/domain";
 import type { MemoryTopic } from "@anton/domain";
-import { parseQuietHours } from "@anton/jobs";
+import {
+  DEFAULT_PUSH_ENDPOINT_ALLOWLIST,
+  derivePublicKey,
+  isValidAllowlistEntry,
+  parseQuietHours,
+} from "@anton/jobs";
 import { VaultError, parseExcludedFolder, parseWritableFolder } from "@anton/integration-obsidian";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -364,6 +369,42 @@ const envObjectSchema = z.object({
     NOTIFICATION_RETENTION_DAYS_RANGE.min,
     NOTIFICATION_RETENTION_DAYS_RANGE.max,
   ).default(DEFAULT_NOTIFICATION_RETENTION_DAYS),
+  // Web Push (P9-03, ADR-0055). All three or none: see the superRefine below. Messages are fixed.
+  ANTON_PUSH_VAPID_PUBLIC_KEY: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{87}$/, { error: "must be a 65-byte P-256 key as unpadded base64url" })
+    .optional(),
+  ANTON_PUSH_VAPID_PRIVATE_KEY: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{43}$/, { error: "must be a 32-byte P-256 key as unpadded base64url" })
+    .optional(),
+  ANTON_PUSH_VAPID_SUBJECT: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((value) => /^mailto:[^\s@]+@[^\s@]+$/.test(value) || isHttpsContact(value), {
+      error: "must be a mailto: address or an https:// URL",
+    })
+    .optional(),
+  ANTON_PUSH_ENDPOINT_ALLOWLIST: z
+    .string()
+    .transform((value) => [
+      ...new Set(
+        value
+          .split(",")
+          .map((entry) => entry.trim().toLowerCase())
+          .filter((entry) => entry !== ""),
+      ),
+    ])
+    .refine((entries) => entries.length >= 1 && entries.length <= 20, {
+      error: "must list 1 to 20 push service hosts",
+    })
+    .refine((entries) => entries.every(isValidAllowlistEntry), {
+      error: "must be comma-separated host names, each exact or like *.example.com",
+    })
+    .optional(),
   // Unset disables the Obsidian integration. Nothing else depends on it.
   OBSIDIAN_VAULT_PATH: vaultPath.optional(),
   OBSIDIAN_EXCLUDE: excludedFolders.optional(),
@@ -397,8 +438,40 @@ const envObjectSchema = z.object({
   ).default(DEFAULT_RETRIEVAL_CONFIG.maxItems),
 });
 
+function isHttpsContact(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
 const envSchema = envObjectSchema.superRefine((values, context) => {
+  const pushValues = [
+    values.ANTON_PUSH_VAPID_PUBLIC_KEY,
+    values.ANTON_PUSH_VAPID_PRIVATE_KEY,
+    values.ANTON_PUSH_VAPID_SUBJECT,
+  ];
+  if (pushValues.some((value) => value !== undefined)) {
+    if (pushValues.some((value) => value === undefined)) {
+      context.addIssue({
+        code: "custom",
+        path: ["ANTON_PUSH_VAPID_PUBLIC_KEY"],
+        message:
+          "ANTON_PUSH_VAPID_PUBLIC_KEY, ANTON_PUSH_VAPID_PRIVATE_KEY and ANTON_PUSH_VAPID_SUBJECT must be set together",
+      });
+    } else if (
+      derivePublicKey(values.ANTON_PUSH_VAPID_PRIVATE_KEY ?? "") !==
+      values.ANTON_PUSH_VAPID_PUBLIC_KEY
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["ANTON_PUSH_VAPID_PUBLIC_KEY"],
+        message: "does not belong to ANTON_PUSH_VAPID_PRIVATE_KEY (generate a pair with pnpm push:vapid)",
+      });
+    }
+  }
   // Fail closed: leaving loopback needs authentication AND an explicit list of the origins that
   // may reach the server. The development default list does not count (ADR-0042).
   if (!LOOPBACK_HOSTS.includes(values.ANTON_HOST)) {
@@ -581,6 +654,21 @@ export function loadConfig(env: EnvSource): AppConfig {
       timeZone: values.ANTON_NOTIFY_TIME_ZONE,
       rateLimitMax: values.ANTON_NOTIFY_RATE_LIMIT_MAX,
       retentionDays: values.ANTON_NOTIFY_RETENTION_DAYS,
+    }),
+    push: Object.freeze({
+      vapid:
+        values.ANTON_PUSH_VAPID_PUBLIC_KEY === undefined ||
+        values.ANTON_PUSH_VAPID_PRIVATE_KEY === undefined ||
+        values.ANTON_PUSH_VAPID_SUBJECT === undefined
+          ? undefined
+          : Object.freeze({
+              publicKey: values.ANTON_PUSH_VAPID_PUBLIC_KEY,
+              privateKey: values.ANTON_PUSH_VAPID_PRIVATE_KEY,
+              subject: values.ANTON_PUSH_VAPID_SUBJECT,
+            }),
+      endpointAllowlist: Object.freeze(
+        values.ANTON_PUSH_ENDPOINT_ALLOWLIST ?? [...DEFAULT_PUSH_ENDPOINT_ALLOWLIST],
+      ),
     }),
   });
 }

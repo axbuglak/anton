@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { AGENT_LIMIT_RANGES, RETRIEVED_BUDGET_FRACTION } from "@anton/agent-runtime";
+import { generateVapidKeyPair } from "@anton/jobs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_AGENT_CONFIG,
@@ -950,5 +951,54 @@ describe("loadConfig notifications (ADR-0054)", () => {
       expect(error.issues).toHaveLength(1);
       expect(error.message).not.toContain("SECRET");
     }
+  });
+
+  describe("web push (P9-03)", () => {
+    const keys = generateVapidKeyPair();
+    const vapid = {
+      ANTON_PUSH_VAPID_PUBLIC_KEY: keys.publicKey,
+      ANTON_PUSH_VAPID_PRIVATE_KEY: keys.privateKey,
+      ANTON_PUSH_VAPID_SUBJECT: "mailto:me@example.invalid",
+    };
+
+    it("is off by default and has the browser vendors' allowlist", () => {
+      const config = loadConfig({});
+      expect(config.push.vapid).toBeUndefined();
+      expect(config.push.endpointAllowlist).toContain("fcm.googleapis.com");
+    });
+
+    it("is on with all three values, and an allowlist replaces the default", () => {
+      const config = loadConfig({ ...vapid, ANTON_PUSH_ENDPOINT_ALLOWLIST: "Push.Example.com, *.example.org" });
+      expect(config.push.vapid?.publicKey).toBe(keys.publicKey);
+      expect(config.push.endpointAllowlist).toEqual(["push.example.com", "*.example.org"]);
+    });
+
+    it("needs all three and a matching pair, without echoing the private key", () => {
+      const partial = captureConfigError({ ANTON_PUSH_VAPID_PUBLIC_KEY: keys.publicKey });
+      expect(partial.issues.map((issue) => issue.variable)).toContain("ANTON_PUSH_VAPID_PUBLIC_KEY");
+      const other = generateVapidKeyPair();
+      const mismatch = captureConfigError({ ...vapid, ANTON_PUSH_VAPID_PRIVATE_KEY: other.privateKey });
+      expect(JSON.stringify(mismatch.issues)).not.toContain(other.privateKey);
+      const badSubject = captureConfigError({ ...vapid, ANTON_PUSH_VAPID_SUBJECT: "ftp://x" });
+      expect(badSubject.issues.map((issue) => issue.variable)).toContain("ANTON_PUSH_VAPID_SUBJECT");
+    });
+
+    it("every generated pair passes config validation (1000 pairs)", () => {
+      for (let n = 0; n < 1000; n += 1) {
+        const pair = generateVapidKeyPair();
+        const config = loadConfig({
+          ANTON_PUSH_VAPID_PUBLIC_KEY: pair.publicKey,
+          ANTON_PUSH_VAPID_PRIVATE_KEY: pair.privateKey,
+          ANTON_PUSH_VAPID_SUBJECT: "mailto:me@example.invalid",
+        });
+        expect(config.push.vapid?.privateKey).toBe(pair.privateKey);
+      }
+    });
+
+    it("refuses a bad allowlist entry", () => {
+      for (const bad of ["*", "10.0.0.1", "http://a.example", "a b"]) {
+        expect(() => loadConfig({ ANTON_PUSH_ENDPOINT_ALLOWLIST: bad })).toThrow();
+      }
+    });
   });
 });

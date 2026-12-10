@@ -224,6 +224,10 @@ export const API_ERROR_CODES = [
   "method_not_allowed",
   "too_many_requests",
   "uri_too_long",
+  "push_disabled",
+  "push_endpoint_refused",
+  "push_limit_reached",
+  "push_endpoint_in_use",
   "request_error",
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

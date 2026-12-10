@@ -86,6 +86,19 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
   too_many_requests: { message: "Too many requests. Try again in a moment.", retryable: true },
   uri_too_long: { message: "The request was not valid.", retryable: false },
   request_error: { message: "The request was not valid.", retryable: false },
+  push_disabled: { message: "Push notifications are off on the server.", retryable: false },
+  push_endpoint_refused: {
+    message: "This browser's push service is not accepted by the server.",
+    retryable: false,
+  },
+  push_endpoint_in_use: {
+    message: "This device is already registered by another session.",
+    retryable: false,
+  },
+  push_limit_reached: {
+    message: "Too many devices are registered. Remove one first.",
+    retryable: false,
+  },
 };
 
 const NETWORK_ERROR: ChatError = {

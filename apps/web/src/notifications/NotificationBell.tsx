@@ -1,6 +1,7 @@
 import type { NotificationDto } from "@anton/shared";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { formatTimestamp } from "../memory/display-text.js";
+import { PushControl } from "../pwa/PushControl.js";
 import { Link } from "../routing/Link.js";
 import { parseRoute, type AppRoute } from "../routing/route.js";
 import { useNotifications } from "./NotificationsProvider.js";
@@ -205,6 +206,7 @@ export function NotificationBell(): ReactElement | null {
               Load older
             </button>
           ) : null}
+          <PushControl />
         </section>
       ) : null}
     </div>

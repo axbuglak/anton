@@ -35,6 +35,9 @@ export function createFakeApiClient(
     // Sources under an answer are optional chrome: by default there is none, so chat tests that
     // never mention them keep working. A test of the chips overrides it.
     getRun: () => Promise.reject(new Error("getRun is not scripted in this test")),
+    getPushConfig: () => Promise.resolve({ enabled: false }),
+    registerPushSubscription: unexpected("registerPushSubscription"),
+    removePushSubscription: unexpected("removePushSubscription"),
     searchMemory: unexpected("searchMemory"),
     reindexMemory: unexpected("reindexMemory"),
     getMemoryStatus: unexpected("getMemoryStatus"),

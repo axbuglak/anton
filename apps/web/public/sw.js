@@ -1,4 +1,4 @@
-/* global self, caches, fetch, importScripts, AntonSwPolicy */
+/* global self, caches, fetch, importScripts, AntonSwPolicy, clients */
 // Static shell cache only (ADR-0070). The rules live in sw-policy.js. A request the policy
 // classifies as "bypass" is never answered here, so API calls, event streams and anything with
 // credentials headers go to the network exactly as without a worker.
@@ -100,5 +100,39 @@ self.addEventListener("fetch", (event) => {
   if (kind === "bypass") return;
   event.respondWith(
     kind === "navigation" ? networkFirstShell(event.request) : cacheFirstStatic(event.request),
+  );
+});
+
+// Web Push (P9-03, ADR-0055). The message is untrusted input: it must be JSON with a known kind
+// and an opaque id, and what is shown comes from the worker's own fixed phrases. Anything else is
+// ignored without showing a notification.
+self.addEventListener("push", (event) => {
+  let text = null;
+  try {
+    text = event.data === null ? null : event.data.text();
+  } catch {
+    text = null;
+  }
+  const shown = policy.pushNotificationFor(text);
+  if (shown === null) return;
+  event.waitUntil(self.registration.showNotification(shown.title, shown.options));
+});
+
+// A tap only opens or focuses the app at a route chosen from the kind. It never approves
+// anything and never navigates to an address that came from the message.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = policy.routeForNotificationData(event.notification.data);
+  event.waitUntil(
+    (async () => {
+      const open = await clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of open) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        await client.focus();
+        if (typeof client.navigate === "function") await client.navigate(path);
+        return;
+      }
+      await clients.openWindow(path);
+    })(),
   );
 });
