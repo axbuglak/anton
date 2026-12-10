@@ -1,0 +1,94 @@
+/* Mobile and installed-app layout (P9-02). Loaded last so it can adjust earlier rules. */
+
+.offline-banner {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-warn);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+
+.offline-banner[hidden] {
+  display: none;
+}
+
+.offline-banner[data-kind="offline"] {
+  border-bottom-color: var(--color-danger);
+}
+
+.install-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+}
+
+.install-hint__text {
+  flex: 1 1 14rem;
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+/* Installed app and notched phones: keep content out of the safe areas. */
+.shell__header {
+  padding-top: max(var(--space-2), env(safe-area-inset-top));
+  padding-left: max(var(--space-4), env(safe-area-inset-left));
+  padding-right: max(var(--space-4), env(safe-area-inset-right));
+}
+
+.shell__main,
+.shell__sidebar {
+  padding-left: max(0px, env(safe-area-inset-left));
+  padding-right: max(0px, env(safe-area-inset-right));
+}
+
+body {
+  /* No rubber-band bounce of the page behind the scrolling panes, and no tap flash. */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The shell height follows the visible viewport, so the on-screen keyboard does not hide the composer. */
+.shell {
+  height: 100dvh;
+}
+
+@media (max-width: 720px) {
+  /* 16px minimum stops iOS Safari zooming the page when a field gets focus. */
+  input,
+  textarea,
+  select,
+  .composer__input,
+  .memory__input {
+    font-size: max(1rem, 16px);
+  }
+
+  .shell__header {
+    gap: var(--space-2);
+  }
+
+  .shell__link,
+  .button {
+    min-height: var(--touch-target);
+    min-width: var(--touch-target);
+  }
+
+  .approval-card__actions .button {
+    flex: 1 1 8rem;
+  }
+
+  .message__bubble {
+    max-width: 100%;
+  }
+
+  .composer__footer {
+    flex-wrap: wrap;
+  }
+
+  .shell__sidebar {
+    padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  }
+}

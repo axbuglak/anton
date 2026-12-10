@@ -17,7 +17,15 @@ writeFileSync(join(root, "assets", "app.css"), "body{}");
 writeFileSync(join(root, "assets", "app.js.map"), "{}");
 writeFileSync(join(root, "stats.json"), "{}");
 writeFileSync(join(root, "tsconfig.tsbuildinfo"), "{}");
+mkdirSync(join(root, "icons"));
+writeFileSync(join(root, "icons", "icon-192.png"), "PNG");
+writeFileSync(join(root, "icons", "icon.png.map"), "{}");
+writeFileSync(join(root, "sw.js"), "self.x=1");
+writeFileSync(join(root, "sw-policy.js"), "var p=1");
+writeFileSync(join(root, "manifest.webmanifest"), "{}");
 writeFileSync(join(outside, "secret.js"), SECRET);
+writeFileSync(join(outside, "secret.png"), SECRET);
+symlinkSync(join(outside, "secret.png"), join(root, "icons", "link.png"));
 symlinkSync(join(outside, "secret.js"), join(root, "assets", "link.js"));
 
 afterAll(() => {
@@ -53,6 +61,46 @@ describe("served web UI", () => {
     expect(js.headers["content-security-policy"]).toBe(WEB_UI_CSP);
     expect(js.headers["x-content-type-options"]).toBe("nosniff");
     expect((await h.request("GET", "/assets/app.css")).status).toBe(200);
+  });
+
+  it("serves the PWA files with the right type and cache headers", async () => {
+    const h = await start({ webRoot: root });
+    const expected: [string, string, string][] = [
+      ["/sw.js", "text/javascript", "no-cache"],
+      ["/sw-policy.js", "text/javascript", "no-cache"],
+      ["/manifest.webmanifest", "application/manifest+json", "no-cache"],
+      ["/icons/icon-192.png", "image/png", "no-cache"],
+    ];
+    for (const [path, type, cache] of expected) {
+      const response = await h.request("GET", path);
+      expect(response.status, path).toBe(200);
+      expect(response.headers["content-type"], path).toContain(type);
+      expect(response.headers["cache-control"], path).toBe(cache);
+      expect(response.headers["x-content-type-options"], path).toBe("nosniff");
+      expect(response.headers["content-security-policy"], path).toBe(WEB_UI_CSP);
+    }
+  });
+
+  it("refuses traversal and other files around the PWA paths", async () => {
+    const h = await start({ webRoot: root });
+    for (const path of [
+      "/icons/",
+      "/icons/link.png",
+      "/icons/icon.png.map",
+      "/icons/missing.png",
+      "/icons/../stats.json",
+      "/icons/%2e%2e/stats.json",
+      "/icons/..%2fstats.json",
+      "/icons/..%5cstats.json",
+      "/icons/icon-192.png%00.js",
+      "/sw.js.map",
+      "/other.js",
+      "/x/sw.js",
+    ]) {
+      const response = await h.request("GET", path);
+      expect(response.status, path).toBe(404);
+      expect(response.text, path).not.toContain(SECRET);
+    }
   });
 
   it("serves nothing else from the web directory", async () => {

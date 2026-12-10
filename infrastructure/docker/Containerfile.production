@@ -63,10 +63,15 @@ COPY --from=build /app/packages/policy/dist ./packages/policy/dist
 COPY --from=build /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build /app/packages/tool-registry/dist ./packages/tool-registry/dist
 COPY --from=build /app/integrations/obsidian/dist ./integrations/obsidian/dist
-# The web UI: index.html and assets/ only, nothing else from apps/web (the server serves nothing
+# The web UI: index.html, assets/ and the PWA files only, nothing else from apps/web (the server serves nothing
 # else either). Source maps are dropped if a build ever emits them.
 COPY --from=build /app/apps/web/dist/index.html ./apps/web/dist/index.html
 COPY --from=build /app/apps/web/dist/assets ./apps/web/dist/assets
+# PWA files (P9-02, ADR-0071): service worker, its policy, the manifest and the icons.
+COPY --from=build /app/apps/web/dist/sw.js ./apps/web/dist/sw.js
+COPY --from=build /app/apps/web/dist/sw-policy.js ./apps/web/dist/sw-policy.js
+COPY --from=build /app/apps/web/dist/manifest.webmanifest ./apps/web/dist/manifest.webmanifest
+COPY --from=build /app/apps/web/dist/icons ./apps/web/dist/icons
 RUN find ./apps/web/dist -name "*.map" -delete \
  && rm -f ./apps/web/package.json \
  && mkdir -p /data && chown node:node /data

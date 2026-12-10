@@ -55,3 +55,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |
 | [0050](0050-durable-job-queue.md)                                    | Durable job queue                                       | Accepted | 2026-12-10 |
 | [0060](0060-production-image-and-web-serving.md)                     | Production image, Compose and serving the web UI        | Accepted | 2026-12-10 |
+| [0071](0071-pwa-static-files-served-by-the-backend.md)               | PWA static files served by the backend                  | Accepted | 2026-12-10 |

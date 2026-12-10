@@ -20,6 +20,9 @@ describe("production Containerfile", () => {
   it("copies only index.html and assets from the web build, with no source maps", () => {
     expect(containerfile).toContain("apps/web/dist/index.html");
     expect(containerfile).toContain("apps/web/dist/assets");
+    for (const file of ["sw.js", "sw-policy.js", "manifest.webmanifest", "icons"]) {
+      expect(containerfile).toContain(`apps/web/dist/${file}`);
+    }
     expect(containerfile).not.toMatch(/COPY --from=build \/app\/apps\/web\/dist\s/);
     expect(containerfile).toContain('-name "*.map" -delete');
   });

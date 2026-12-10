@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.js";
 import { readApiBaseUrl } from "./config/api-base-url.js";
+import { registerServiceWorker } from "./pwa/register-service-worker.js";
 import { createRootOptions } from "./root-options.js";
 import "./styles/theme.css";
 import "./styles/base.css";
@@ -13,6 +14,7 @@ import "./styles/conversations.css";
 import "./styles/toast.css";
 import "./styles/memory.css";
 import "./styles/approvals.css";
+import "./styles/mobile.css";
 
 const container = document.getElementById("root");
 if (container === null) {
@@ -24,3 +26,5 @@ createRoot(container, createRootOptions(import.meta.env.DEV)).render(
     <App createClient={() => createApiClient({ baseUrl: readApiBaseUrl() })} />
   </StrictMode>,
 );
+
+void registerServiceWorker(import.meta.env.PROD, globalThis);

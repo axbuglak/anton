@@ -26,13 +26,21 @@ interface Props {
   readonly sidebar?: ReactNode | ((controls: SidebarControls) => ReactNode);
   /** Links shown in the header after the title, such as the knowledge area (P4-09). */
   readonly headerNav?: ReactNode;
+  /** Notices between the header and the content, such as the offline banner (P9-02). */
+  readonly banner?: ReactNode;
   /** Content of the main area (P2-07). */
   readonly children: ReactNode;
 }
 
 const SIDEBAR_PLACEHOLDER = <p className="muted">Conversations will appear here.</p>;
 
-export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, headerNav, children }: Props) {
+export function AppShell({
+  status,
+  sidebar = SIDEBAR_PLACEHOLDER,
+  headerNav,
+  banner,
+  children,
+}: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -97,6 +105,7 @@ export function AppShell({ status, sidebar = SIDEBAR_PLACEHOLDER, headerNav, chi
         {headerNav}
         {status}
       </header>
+      {banner === undefined ? null : <div className="shell__banner">{banner}</div>}
       <aside
         ref={sidebarRef}
         id={SIDEBAR_ID}

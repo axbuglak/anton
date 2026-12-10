@@ -8,6 +8,8 @@ import { useConversationList } from "../conversations/use-conversation-list.js";
 import { WorkspaceSidebar } from "../conversations/WorkspaceSidebar.js";
 import { ConnectionIndicator } from "../connection/ConnectionIndicator.js";
 import { useConnectionStatus } from "../connection/use-connection-status.js";
+import { InstallHint } from "../pwa/InstallHint.js";
+import { OfflineBanner } from "../pwa/OfflineBanner.js";
 import { AppShell } from "../layout/AppShell.js";
 import { Link } from "../routing/Link.js";
 import { RouterProvider, useRoute } from "../routing/RouterProvider.js";
@@ -87,6 +89,12 @@ function Workspace() {
     <ComposerFocusProvider>
       <AppShell
         status={<ConnectionIndicator status={status} />}
+        banner={
+          <>
+            <OfflineBanner status={status} />
+            <InstallHint />
+          </>
+        }
         headerNav={
           <>
             <ApprovalBadge />

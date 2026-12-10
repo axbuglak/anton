@@ -1,9 +1,10 @@
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-areas:
     "header header"
+    "banner banner"
     "sidebar main";
   height: 100%;
 }
@@ -23,6 +24,10 @@
 
 .skip-link:focus {
   transform: none;
+}
+
+.shell__banner {
+  grid-area: banner;
 }
 
 .shell__header {
@@ -69,6 +74,7 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "header"
+      "banner"
       "main";
   }
 

@@ -5,8 +5,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { sendErrorResponse } from "./error-handling.js";
 
 /**
- * Serves the built web UI (ADR-0060). Exactly two things are reachable: `index.html` (also as the
- * answer to every History API path such as `/c/:id`) and files under `assets/`. Nothing else from
+ * Serves the built web UI (ADR-0060). Reachable: `index.html` (also as the answer to every History
+ * API path such as `/c/:id`), files under `assets/` and `icons/`, and the three PWA root files
+ * `sw.js`, `sw-policy.js` and `manifest.webmanifest` (ADR-0071). Nothing else from
  * the web build is exposed, whatever else sits in the directory (source maps, type-check output).
  */
 
@@ -15,6 +16,7 @@ export const WEB_UI_ROUTE_PATTERN = "/*";
 
 const API_PREFIX = "/api";
 const ASSETS_PREFIX = "/assets/";
+const ICONS_PREFIX = "/icons/";
 const INDEX_FILE = "index.html";
 const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
 const REVALIDATE_CACHE = "no-cache";
@@ -30,6 +32,14 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "referrer-policy": "no-referrer",
 };
 
+// PWA files at the root (ADR-0071): an exact-name allowlist. The service worker must be revalidated
+// on every load so a new version applies; the manifest is small and may change with the build.
+const ROOT_FILES: Readonly<Record<string, string>> = {
+  "/sw.js": "sw.js",
+  "/sw-policy.js": "sw-policy.js",
+  "/manifest.webmanifest": "manifest.webmanifest",
+};
+
 // An allowlist by extension: a source map or an unknown type is never served from assets/.
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".js": "text/javascript; charset=utf-8",
@@ -39,6 +49,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
   ".webp": "image/webp",
 };
 
@@ -66,11 +77,11 @@ function notFound(request: FastifyRequest, reply: FastifyReply): FastifyReply {
   return sendErrorResponse(reply, request, 404, "not_found", "Route not found");
 }
 
-/** Resolves an asset to a real file inside `assets/`, or undefined. Symlinks cannot escape it. */
-function resolveAsset(assetsRoot: string, pathname: string): string | undefined {
+/** Resolves a request path under `prefix` to a real file inside `assetsRoot`, or undefined. Symlinks cannot escape it. */
+function resolveAsset(assetsRoot: string, pathname: string, prefix: string): string | undefined {
   let decoded: string;
   try {
-    decoded = decodeURIComponent(pathname.slice(ASSETS_PREFIX.length));
+    decoded = decodeURIComponent(pathname.slice(prefix.length));
   } catch {
     return undefined;
   }
@@ -97,13 +108,16 @@ function resolveAsset(assetsRoot: string, pathname: string): string | undefined 
  */
 export function registerWebUi(app: FastifyInstance, webRoot: string): void {
   const indexHtml = readFileSync(join(webRoot, INDEX_FILE));
-  const assetsRoot = (() => {
+  const realDir = (name: string): string | undefined => {
     try {
-      return realpathSync(join(webRoot, "assets"));
+      return realpathSync(join(webRoot, name));
     } catch {
       return undefined;
     }
-  })();
+  };
+  const assetsRoot = realDir("assets");
+  const iconsRoot = realDir("icons");
+  const rootDir = realDir(".");
 
   app.get(WEB_UI_ROUTE_PATTERN, (request, reply) => {
     const pathname = pathnameOf(request);
@@ -111,11 +125,34 @@ export function registerWebUi(app: FastifyInstance, webRoot: string): void {
     if (isApiPath(pathname)) return notFound(request, reply);
 
     if (pathname.startsWith(ASSETS_PREFIX)) {
-      const file = assetsRoot === undefined ? undefined : resolveAsset(assetsRoot, pathname);
+      const file =
+        assetsRoot === undefined ? undefined : resolveAsset(assetsRoot, pathname, ASSETS_PREFIX);
       if (file === undefined) return notFound(request, reply);
       applySecurityHeaders(reply);
       return reply
         .header("cache-control", IMMUTABLE_CACHE)
+        .type(CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream")
+        .send(createReadStream(file));
+    }
+
+    if (pathname.startsWith(ICONS_PREFIX)) {
+      const file =
+        iconsRoot === undefined ? undefined : resolveAsset(iconsRoot, pathname, ICONS_PREFIX);
+      if (file === undefined) return notFound(request, reply);
+      applySecurityHeaders(reply);
+      return reply
+        .header("cache-control", REVALIDATE_CACHE)
+        .type(CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream")
+        .send(createReadStream(file));
+    }
+
+    const rootName = ROOT_FILES[pathname];
+    if (rootName !== undefined) {
+      const file = rootDir === undefined ? undefined : resolveAsset(rootDir, `/${rootName}`, "/");
+      if (file === undefined) return notFound(request, reply);
+      applySecurityHeaders(reply);
+      return reply
+        .header("cache-control", REVALIDATE_CACHE)
         .type(CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream")
         .send(createReadStream(file));
     }
