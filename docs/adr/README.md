@@ -49,3 +49,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0041](0041-audit-events.md)                                         | Audit events                                            | Accepted | 2026-12-10 |
 | [0042](0042-client-auth-and-sessions.md)                             | Client authentication and sessions                      | Accepted | 2026-12-10 |
 | [0043](0043-security-test-suite.md)                                  | Security test suite and its required-cases manifest     | Accepted | 2026-12-10 |
+| [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
