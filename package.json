@@ -24,6 +24,8 @@
     "bench:host": "node infrastructure/scripts/benchmark-host.mjs",
     "exposure:verify": "node infrastructure/scripts/verify-exposure.mjs",
     "auth:revoke-all": "pnpm --filter @anton/server auth:revoke-all",
+    "backup": "pnpm --filter @anton/server backup",
+    "restore": "pnpm --filter @anton/server restore",
     "memory:bench": "pnpm --filter @anton/server memory:bench",
     "retrieval:eval": "pnpm --filter @anton/server retrieval:eval",
     "dev:fake": "pnpm --filter @anton/server dev:fake",

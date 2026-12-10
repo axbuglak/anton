@@ -49,14 +49,15 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0041](0041-audit-events.md)                                         | Audit events                                            | Accepted | 2026-12-10 |
 | [0042](0042-client-auth-and-sessions.md)                             | Client authentication and sessions                      | Accepted | 2026-12-10 |
 | [0043](0043-security-test-suite.md)                                  | Security test suite and its required-cases manifest     | Accepted | 2026-12-10 |
-| [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
-| [0066](0066-web-search-provider-and-tool.md)                         | Web search provider interface and the Brave adapter     | Accepted | 2026-12-10 |
-| [0067](0067-web-search-limits-and-privacy.md)                        | Web search limits, privacy and failure behaviour        | Accepted | 2026-12-10 |
 | [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |
 | [0050](0050-durable-job-queue.md)                                    | Durable job queue                                       | Accepted | 2026-12-10 |
 | [0051](0051-job-retry-backoff-idempotency.md)                        | Job retry, backoff and idempotency                      | Accepted | 2026-12-10 |
 | [0052](0052-event-dispatcher.md)                                     | Event dispatcher with bounded external dedupe           | Accepted | 2026-12-10 |
 | [0060](0060-production-image-and-web-serving.md)                     | Production image, Compose and serving the web UI        | Accepted | 2026-12-10 |
-| [0071](0071-pwa-static-files-served-by-the-backend.md)               | PWA static files served by the backend                  | Accepted | 2026-12-10 |
+| [0061](0061-backup-and-restore.md)                                   | Backup and restore with a manifest                      | Accepted | 2026-12-10 |
 | [0062](0062-private-remote-access-tailscale.md)                      | Private remote access through Tailscale                 | Proposed | 2026-12-10 |
 | [0063](0063-hardware-benchmarking-and-recommendation.md)             | Host benchmark script and hardware recommendation       | Proposed | 2026-12-10 |
+| [0066](0066-web-search-provider-and-tool.md)                         | Web search provider interface and the Brave adapter     | Accepted | 2026-12-10 |
+| [0067](0067-web-search-limits-and-privacy.md)                        | Web search limits, privacy and failure behaviour        | Accepted | 2026-12-10 |
+| [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
+| [0071](0071-pwa-static-files-served-by-the-backend.md)               | PWA static files served by the backend                  | Accepted | 2026-12-10 |

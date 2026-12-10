@@ -150,6 +150,29 @@ Back up:
 
 Test restoration. A backup that has never been restored is not verified.
 
+### Backup and restore runbook (P10-02, ADR-0061)
+
+Backup (host, cron or by hand; in the container run the same command inside it):
+
+```bash
+pnpm backup --out /path/to/backups [--keep-daily 7] [--keep-weekly 4] [--include-vault] [--encrypt]
+```
+
+It writes `anton-backup-<UTC>/` with `anton.sqlite` (a consistent `VACUUM INTO` snapshot taken while the server runs), `config.json` (allowlisted non-secret settings and the policy file text) and `manifest.json` (versions, schema version, sha256 per file, row counts). An unencrypted backup holds messages, job payloads, approvals, the audit log and `auth_owner` in plain text: guard it like the database. Never included: `.env`, API keys, session tokens (sessions are cleared in the copy, pair again after a restore) and, unless `--include-vault`, the vault. `--encrypt` uses AES-256-GCM with the key from `ANTON_BACKUP_KEY` (`openssl rand -hex 32`); keep the key outside the backup and outside the repository, a lost key means an unreadable backup. On failure the exit code is 1 and the only output is `anton backup error: <code>`. For cron: `0 3 * * * cd /opt/anton && pnpm backup --out /srv/anton-backups || echo "anton backup failed" | mail -s anton you@example.com`. Failure notification through the job queue arrives with P7-05. Off-site storage: copy the folder with `rsync`, `rclone` or a restic repository; encrypt first when the target is not yours.
+
+Restore into a clean data directory (stop the server on the target first):
+
+```bash
+pnpm restore --from /path/to/anton-backup-<UTC> --to /path/to/new-data-dir [--vault-to /path/to/empty-vault-dir]
+ANTON_DATABASE_PATH=/path/to/new-data-dir/anton.sqlite pnpm start
+```
+
+Restore checks the manifest, the schema version (a backup from newer code is refused), every checksum, the integrity check and the row counts, and applies migrations, all on a staged copy before anything is moved into place. A non-empty target is refused; `--allow-non-empty` moves the old `anton.sqlite*` into `pre-restore-<UTC>/` instead of deleting. Afterwards read `config.restored.json` and re-create `.env` by hand with your keys, pair the browser again, and run reindex (`POST /api/v1/memory/reindex`) because the search index is derived.
+
+Error codes: `encryption_required` (key set or `--require-encrypted`, backup is plain), `database_in_use` (a server holds the live database), `file_too_large`, `vault_restore_failed`, `invalid_arguments`, `config_invalid`, `backup_source_missing`, `backup_output_exists`, `backup_failed`, `manifest_missing`, `manifest_invalid`, `checksum_mismatch`, `schema_newer_than_code`, `schema_mismatch`, `target_not_empty`, `vault_target_not_empty`, `key_missing`, `key_invalid`, `decrypt_failed`, `integrity_check_failed`, `row_count_mismatch`, `restore_migration_failed`, `restore_failed`, `internal_error`.
+
+Drill result: the automated drill (`apps/server/src/backup/backup-restore.test.ts`) backs up while another process writes, restores into a second directory and compares content and row counts: passed. The drill on a second machine is pending (`docs/live-checks.md`).
+
 ## 14.6 Updates
 
 - Pin dependencies through lockfile.
