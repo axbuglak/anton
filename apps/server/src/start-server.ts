@@ -21,6 +21,7 @@ import { announceSetupToken } from "./auth/setup-token.js";
 import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
+import { wireJobs, type JobsStack } from "./wire-jobs.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
@@ -157,6 +158,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   let approvalUseCases: ApprovalUseCases | undefined;
   let sweepTimer: NodeJS.Timeout | undefined;
   let auditJob: AuditRetentionJob | undefined;
+  let jobsStack: JobsStack | undefined;
   try {
     // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
     // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
@@ -328,6 +330,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       logger,
     });
     const retentionJob = auditJob;
+    jobsStack = wireJobs({ database, clock, ids, logger });
+    const jobs = jobsStack;
     const watchedMemory = memoryService;
     // The watcher stops before the chat services and the database, and one failing step never
     // skips the next.
@@ -341,6 +345,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             () => {
               retentionJob.stop();
             },
+            () => jobs.stop(),
             () => watchedMemory?.close(),
             () => chatServices.shutdown(),
           ]),
@@ -359,6 +364,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         if (sweepTimer !== undefined) clearInterval(sweepTimer);
       },
       () => auditJob?.stop(),
+      () => jobsStack?.stop(),
       () => memoryService?.close(),
       () => services?.shutdown(),
       () => {

@@ -3,7 +3,8 @@ export interface Clock {
   now(): Date;
 }
 
-export type IdPrefix = "conv" | "msg" | "run" | "exec" | "mem" | "apr" | "aud" | "ses";
+export type IdPrefix =
+  "conv" | "msg" | "run" | "exec" | "mem" | "apr" | "aud" | "ses" | "job" | "jat";
 
 /** Returns a prefixed ULID such as `conv_01J...`. */
 export interface IdGenerator {

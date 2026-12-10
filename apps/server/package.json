@@ -20,6 +20,7 @@
     "@anton/integration-mcp": "workspace:*",
     "@anton/integration-obsidian": "workspace:*",
     "@anton/integration-web-search": "workspace:*",
+    "@anton/jobs": "workspace:*",
     "@anton/memory": "workspace:*",
     "@anton/model-providers": "workspace:*",
     "@anton/policy": "workspace:*",

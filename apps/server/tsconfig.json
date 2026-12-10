@@ -13,6 +13,7 @@
     { "path": "../../packages/model-providers" },
     { "path": "../../packages/database" },
     { "path": "../../packages/memory" },
+    { "path": "../../packages/jobs" },
     { "path": "../../packages/agent-runtime" },
     { "path": "../../packages/tool-registry" },
     { "path": "../../packages/policy" },
