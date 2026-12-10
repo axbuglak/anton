@@ -10,6 +10,7 @@ import { createModelProvider, modelIdOf } from "./providers/create-model-provide
 import { createProviderCallLogger } from "./providers/log-provider-call.js";
 import { loggerOptionsFor, startServer } from "./start-server.js";
 import { createNativeToolRegistry } from "./tools/native-tools.js";
+import { wireMcp } from "./wire-mcp.js";
 
 const EXIT_CODE_INVALID_CONFIG = 1;
 const EXIT_CODE_STARTUP_FAILURE = 1;
@@ -40,8 +41,15 @@ async function main(): Promise<void> {
     modelId: modelIdOf(config.gateway),
     toolRegistry: createNativeToolRegistry(config.environment),
   });
+  const mcp = await wireMcp(process.env, logger);
   installShutdownHandlers({
-    server,
+    server: {
+      close: async () => {
+        // In parallel; a failure of either must not skip the other, and a server failure still fails.
+        const [, serverResult] = await Promise.allSettled([mcp.stop(), server.close()]);
+        if (serverResult.status === "rejected") throw serverResult.reason;
+      },
+    },
     logger,
     signals: process,
     exit: (code) => process.exit(code),

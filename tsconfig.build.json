@@ -29,6 +29,9 @@
       "path": "packages/api-client/tsconfig.build.json"
     },
     {
+      "path": "integrations/mcp/tsconfig.build.json"
+    },
+    {
       "path": "integrations/obsidian/tsconfig.build.json"
     },
     {

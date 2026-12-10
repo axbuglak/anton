@@ -29,6 +29,9 @@
       "path": "packages/api-client"
     },
     {
+      "path": "integrations/mcp"
+    },
+    {
       "path": "integrations/obsidian"
     },
     {

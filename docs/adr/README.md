@@ -52,3 +52,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
 | [0066](0066-web-search-provider-and-tool.md)                         | Web search provider interface and the Brave adapter     | Accepted | 2026-12-10 |
 | [0067](0067-web-search-limits-and-privacy.md)                        | Web search limits, privacy and failure behaviour        | Accepted | 2026-12-10 |
+| [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |

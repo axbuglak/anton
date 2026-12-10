@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { parseMcpConfig } from "./config.js";
+import type { McpConnection } from "./connection.js";
+import { McpError } from "./mcp-error.js";
+import { createMcpClientManager } from "./manager.js";
+import { waitFor } from "./testing/wait-for.js";
+
+const configs = parseMcpConfig({
+  servers: [
+    {
+      id: "on",
+      transport: "stdio",
+      command: "/bin/x",
+      enabled: true,
+      connectTimeoutMs: 100,
+      callTimeoutMs: 100,
+    },
+    { id: "off", transport: "stdio", command: "/bin/x" },
+  ],
+});
+
+interface Script {
+  connects: number;
+  failConnectTimes: number;
+  hangConnect: boolean;
+  hangCall: boolean;
+  closeListener: (() => void) | undefined;
+  closed: number;
+}
+
+function harness(overrides: Partial<Script> = {}, clock?: { t: number }) {
+  const script: Script = {
+    connects: 0,
+    failConnectTimes: 0,
+    hangConnect: false,
+    hangCall: false,
+    closeListener: undefined,
+    closed: 0,
+    ...overrides,
+  };
+  const create = (): McpConnection => ({
+    async connect() {
+      script.connects += 1;
+      if (script.hangConnect) return new Promise<void>(() => undefined);
+      if (script.connects <= script.failConnectTimes) throw new McpError("connect_failed", "x");
+    },
+    listTools: () =>
+      Promise.resolve([{ name: "t", description: "d", inputSchema: { type: "object" } }]),
+    callTool: (name) =>
+      script.hangCall
+        ? new Promise<never>(() => undefined)
+        : Promise.resolve({ text: `ran ${name}`, isError: false, truncated: false }),
+    close: () => {
+      script.closed += 1;
+      return Promise.resolve();
+    },
+    onClose: (listener) => {
+      script.closeListener = listener;
+    },
+  });
+  const manager = createMcpClientManager({
+    servers: configs,
+    createConnection: create,
+    reconnectInitialMs: 5,
+    reconnectMaxMs: 20,
+    ...(clock === undefined ? {} : { now: () => clock.t, stabilityWindowMs: 1000 }),
+  });
+  return { script, manager };
+}
+
+describe("McpClientManager", () => {
+  it("starts only enabled servers and lists their tools", async () => {
+    const { manager, script } = harness();
+    await manager.start();
+    expect(script.connects).toBe(1);
+    expect(manager.health().find((h) => h.id === "off")?.state).toBe("disabled");
+    expect(manager.tools("on").map((t) => t.name)).toEqual(["t"]);
+    expect((await manager.callTool("on", "t", {})).text).toBe("ran t");
+    await manager.stop();
+  });
+
+  it("does not throw when connect fails, then reconnects with backoff", async () => {
+    const { manager, script } = harness({ failConnectTimes: 2 });
+    await manager.start();
+    expect(manager.health()[0]?.lastErrorCode).toBe("connect_failed");
+    await waitFor(() => manager.health()[0]?.state === "connected");
+    expect(script.connects).toBe(3);
+    await manager.stop();
+  });
+
+  it("a hanging connect is cut off by the timeout guard", async () => {
+    const { manager } = harness({ hangConnect: true });
+    await manager.start();
+    expect(manager.health()[0]?.lastErrorCode).toBe("connect_timeout");
+    await manager.stop();
+  });
+
+  it("a hanging call times out and the server is reconnected", async () => {
+    const { manager, script } = harness();
+    await manager.start();
+    script.hangCall = true;
+    await expect(manager.callTool("on", "t", {})).rejects.toMatchObject({ code: "call_timeout" });
+    script.hangCall = false;
+    await waitFor(() => manager.health()[0]?.state === "connected" && script.connects === 2);
+    await manager.stop();
+  });
+
+  it("a lost connection becomes health and reconnects", async () => {
+    const { manager, script } = harness();
+    await manager.start();
+    script.closeListener?.();
+    await waitFor(() => script.connects === 2 && manager.health()[0]?.state === "connected");
+    await manager.stop();
+  });
+
+  it("refuses calls to unknown or disconnected servers", async () => {
+    const { manager } = harness();
+    await manager.start();
+    await expect(manager.callTool("nope", "t", {})).rejects.toMatchObject({
+      code: "server_unknown",
+    });
+    await expect(manager.callTool("off", "t", {})).rejects.toMatchObject({
+      code: "server_not_connected",
+    });
+    await manager.stop();
+  });
+
+  it("a flapping server keeps its failure count until it stays up for the stability window", async () => {
+    const clock = { t: 0 };
+    const { manager, script } = harness({}, clock);
+    await manager.start();
+    script.closeListener?.();
+    await waitFor(() => script.connects === 2 && manager.health()[0]?.state === "connected");
+    expect(manager.health()[0]?.failedAttempts).toBe(1);
+    clock.t = 5000;
+    script.closeListener?.();
+    await waitFor(() => script.connects === 3 && manager.health()[0]?.state === "connected");
+    // The second connection was stable, so the count restarts at one rather than climbing.
+    expect(manager.health()[0]?.failedAttempts).toBe(1);
+    await manager.stop();
+  });
+
+  it("stop closes every server in parallel", async () => {
+    const { manager, script } = harness();
+    await manager.start();
+    await manager.stop();
+    expect(script.closed).toBeGreaterThanOrEqual(1);
+  });
+});
