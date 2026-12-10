@@ -2,6 +2,11 @@ import type {
   AntonEvent,
   ApprovalDetail,
   AuditPageDto,
+  AuthStatus,
+  OkResponse,
+  PairRequest,
+  PairResponse,
+  SessionList,
   ApprovalList,
   ApprovalDto,
   DecideApprovalResponse,
@@ -108,6 +113,13 @@ export interface StreamOptions {
 
 export interface ApiClient {
   getHealth(options?: CallOptions): Promise<HealthResponse>;
+  /** Public. In `localhost-dev` it reports `authenticated: true` and the UI shows no login. */
+  getAuthStatus(options?: CallOptions): Promise<AuthStatus>;
+  /** Exchanges the one-time setup token for a session cookie. The token is never stored. */
+  pair(input: PairRequest, options?: CallOptions): Promise<PairResponse>;
+  listSessions(options?: CallOptions): Promise<SessionList>;
+  revokeSession(sessionId: string, options?: CallOptions): Promise<OkResponse>;
+  logout(options?: CallOptions): Promise<OkResponse>;
   listConversations(options?: ListOptions): Promise<Page<ConversationDto>>;
   createConversation(
     input?: CreateConversationRequest,

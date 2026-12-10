@@ -1,5 +1,5 @@
 import { RepositoryError } from "@anton/domain";
-import type { ApprovalDecision, ApprovalRepository, Clock } from "@anton/domain";
+import type { ApprovalActor, ApprovalDecision, ApprovalRepository, Clock } from "@anton/domain";
 import { toolCallHashesEqual } from "@anton/policy";
 import {
   MAX_APPROVAL_LIST_LIMIT,
@@ -12,6 +12,7 @@ import type { ApprovalDetail, ApprovalList, DecideApprovalResponse } from "@anto
 import type { FastifyInstance } from "fastify";
 import type { ApprovalQueries } from "../approval/approval-queries.js";
 import type { ApprovalUseCases } from "../approval/decide-approval.js";
+import { actorOf } from "../auth/actor.js";
 import { ApprovalRequestError } from "./approval-errors.js";
 import { parseBody, parseParams, parseQuery } from "./validation.js";
 
@@ -19,8 +20,6 @@ const HTTP_OK = 200;
 const APPROVALS_PATH = "/api/v1/approvals";
 const APPROVAL_PATH = `${APPROVALS_PATH}/:id`;
 const GET_ONLY = { exposeHeadRoute: false } as const;
-// The actor is the session's, never the request's (ADR-0038). One user today.
-const SESSION_ACTOR = "user";
 
 export interface ApprovalApiDeps {
   readonly queries: ApprovalQueries;
@@ -56,6 +55,8 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: ApprovalApiDe
     decision: ApprovalDecision,
     echoedHash: string | undefined,
     requireReviewable: boolean,
+    // The session's actor, set by the auth hook: never taken from the request body (ADR-0042).
+    actor: ApprovalActor,
   ): DecideApprovalResponse {
     const approval = deps.approvals.get(id);
     if (approval === null) throw new RepositoryError("approval_not_found", id);
@@ -67,7 +68,7 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: ApprovalApiDe
     if (requireReviewable && approval.status === "pending" && !deps.queries.isReviewable(id)) {
       throw new ApprovalRequestError("not_reviewable");
     }
-    const result = deps.useCases.decideApproval(id, decision, SESSION_ACTOR);
+    const result = deps.useCases.decideApproval(id, decision, actor);
     switch (result.outcome) {
       case "decided":
         return { outcome: "decided", status: result.status, resumed: result.resumed };
@@ -88,12 +89,12 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: ApprovalApiDe
   app.post(`${APPROVAL_PATH}/approve`, async (request, reply) => {
     const { id } = parseParams(approvalParamsSchema, request.params);
     const body = parseBody(approveRequestSchema, request.body ?? {});
-    return reply.status(HTTP_OK).send(decide(id, "approve", body.argumentsHash, true));
+    return reply.status(HTTP_OK).send(decide(id, "approve", body.argumentsHash, true, actorOf(request).actor));
   });
 
   app.post(`${APPROVAL_PATH}/reject`, async (request, reply) => {
     const { id } = parseParams(approvalParamsSchema, request.params);
     parseBody(rejectRequestSchema, request.body ?? {});
-    return reply.status(HTTP_OK).send(decide(id, "reject", undefined, false));
+    return reply.status(HTTP_OK).send(decide(id, "reject", undefined, false, actorOf(request).actor));
   });
 }

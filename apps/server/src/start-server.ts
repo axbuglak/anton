@@ -3,7 +3,11 @@ import { basename } from "node:path";
 import { createHash } from "node:crypto";
 import { createRedactor } from "@anton/agent-runtime";
 import type { AgentLimits, Redactor } from "@anton/agent-runtime";
-import { createSqliteChatRepositories, createSqliteMemoryRepository } from "@anton/database";
+import {
+  createSqliteAuthStore,
+  createSqliteChatRepositories,
+  createSqliteMemoryRepository,
+} from "@anton/database";
 import type { MemoryRepository, Permission } from "@anton/domain";
 import { createKeywordRetriever, createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
@@ -12,6 +16,8 @@ import type { ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
 import type { ChatServices, RetrievalSettings, SystemPrompt } from "./application/index.js";
 import { createAccessPolicy } from "./app/access-policy.js";
+import { createSessionStreams } from "./auth/session-streams.js";
+import { announceSetupToken } from "./auth/setup-token.js";
 import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
@@ -58,6 +64,11 @@ export interface StartServerOptions {
    * Omit it for no tools (tests).
    */
   readonly toolRegistry?: ToolRegistry;
+  /**
+   * Where the one-time setup token line goes (`required` mode, no owner yet). Defaults to
+   * stdout. It is not the logger: the token is a secret and is shown once, here only.
+   */
+  readonly showSetupToken?: (line: string) => void;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -246,14 +257,35 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
               clock,
             }),
           };
+    // Authentication (P5-06, ADR-0042). The store audits through the same log, fail closed.
+    const authStore = createSqliteAuthStore(database, { clock, ids, audit });
+    const access = createAccessPolicy({
+      port: config.server.port,
+      extraOrigins: config.allowedOrigins,
+      trustOriginHosts: config.auth.trustOriginHosts,
+    });
+    if (config.auth.mode === "required") {
+      authStore.pruneEnded();
+      announceSetupToken({
+        store: authStore,
+        clock,
+        show: options.showSetupToken ?? ((line) => process.stdout.write(`${line}\n`)),
+      });
+    }
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptionsFor(config)),
       version: readPackageVersion(),
       now: () => Date.now(),
-      access: createAccessPolicy({
-        port: config.server.port,
-        extraOrigins: config.allowedOrigins,
-      }),
+      access,
+      auth: {
+        mode: config.auth.mode,
+        // Secure cookies need https (a remote bind, or a TLS proxy in front: ANTON_COOKIE_SECURE).
+        secureCookies: config.auth.cookieSecure,
+        store: authStore,
+        clock,
+        access,
+        streams: createSessionStreams(),
+      },
       memory: { service: memoryService },
       memoryRecords,
       auditApi: { audit },

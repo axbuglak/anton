@@ -17,6 +17,7 @@ import {
   TOOL_REJECTION_REASONS,
 } from "./tool-execution.js";
 import { RUN_ERROR_CODE_VALUES } from "./run-validation.js";
+import { SESSION_KINDS } from "./auth.js";
 
 /** Who caused the event. Only values that exist today: a person, the application, the model. */
 export const AUDIT_ACTORS = ["user", "system", "model"] as const;
@@ -37,10 +38,19 @@ export const AUDIT_EVENT_TYPES = [
   "side_effect.outcome",
   "error.recorded",
   "settings.changed",
+  "auth.paired",
+  "auth.session_created",
+  "auth.session_revoked",
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 
-export const AUDIT_RESOURCE_TYPES = ["run", "tool_execution", "approval", "conversation"] as const;
+export const AUDIT_RESOURCE_TYPES = [
+  "run",
+  "tool_execution",
+  "approval",
+  "conversation",
+  "session",
+] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];
 
 const RESOURCE_ID_PREFIX: Record<AuditResourceType, string> = {
@@ -48,6 +58,7 @@ const RESOURCE_ID_PREFIX: Record<AuditResourceType, string> = {
   tool_execution: "exec_",
   approval: "apr_",
   conversation: "conv_",
+  session: "ses_",
 };
 
 /** Settings whose change is audited, by name. The value is never recorded. */
@@ -238,6 +249,10 @@ const METADATA_SCHEMAS: Record<AuditEventType, Readonly<Record<string, Field>>> 
     attempt: optional("count"),
   },
   "settings.changed": { setting: required({ oneOf: AUDIT_SETTING_NAMES }) },
+  // Who is behind a session is never recorded: the session id is the resource, the kind is enough.
+  "auth.paired": { kind: required({ oneOf: SESSION_KINDS }) },
+  "auth.session_created": { kind: required({ oneOf: SESSION_KINDS }) },
+  "auth.session_revoked": { kind: required({ oneOf: SESSION_KINDS }) },
 };
 
 const ID_PATTERN = /^[a-z]{2,8}_[A-Za-z0-9]{1,64}$/;

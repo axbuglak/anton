@@ -1,4 +1,10 @@
-import { approvalIdSchema, conversationIdSchema, memoryIdSchema, runIdSchema } from "@anton/shared";
+import {
+  approvalIdSchema,
+  conversationIdSchema,
+  memoryIdSchema,
+  runIdSchema,
+  sessionIdSchema,
+} from "@anton/shared";
 import { InvalidArgumentError } from "./http/invalid-argument-error.js";
 
 const API_PREFIX = "/api/v1";
@@ -30,6 +36,26 @@ function withQuery(path: string, { limit, cursor }: ListQueryParams): string {
   }
   const serialized = query.toString();
   return serialized === "" ? path : `${path}?${serialized}`;
+}
+
+export function authStatusPath(): string {
+  return `${API_PREFIX}/auth/status`;
+}
+
+export function authPairPath(): string {
+  return `${API_PREFIX}/auth/pair`;
+}
+
+export function authLogoutPath(): string {
+  return `${API_PREFIX}/auth/logout`;
+}
+
+export function authSessionsPath(): string {
+  return `${API_PREFIX}/auth/sessions`;
+}
+
+export function authSessionPath(sessionId: string): string {
+  return `${authSessionsPath()}/${pathSegment(sessionIdSchema, "sessionId", sessionId)}`;
 }
 
 export function healthPath(): string {

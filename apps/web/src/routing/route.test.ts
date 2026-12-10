@@ -8,6 +8,7 @@ const NOT_FOUND: AppRoute = { kind: "not_found" };
 describe("parseRoute", () => {
   it("maps /memory (with or without a trailing slash) to the knowledge area", () => {
     expect(parseRoute("/memory", "/")).toEqual({ kind: "memory" });
+    expect(parseRoute("/sessions", "/")).toEqual({ kind: "sessions" });
     expect(parseRoute("/memory/", "/")).toEqual({ kind: "memory" });
     expect(parseRoute("/anton/memory", "/anton/")).toEqual({ kind: "memory" });
   });

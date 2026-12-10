@@ -237,7 +237,7 @@ describe("upgrading from 0007 with rows already stored", () => {
 
     const result = migrateDatabase(old);
 
-    expect(result.applied.map((entry) => entry.version)).toEqual([8, 9]);
+    expect(result.applied.map((entry) => entry.version)).toEqual([8, 9, 10]);
     expect(old.prepare("SELECT id, status FROM tool_executions").all()).toEqual([
       { id: "exec_1", status: "running" },
     ]);

@@ -17,6 +17,11 @@ export interface AccessPolicy {
 export interface AccessPolicyOptions {
   readonly port: number;
   readonly extraOrigins: readonly string[];
+  /**
+   * Also accepts the Host of each extra origin. Only for a server bound beyond loopback with
+   * authentication required (ADR-0042): the origins are then the operator's explicit list.
+   */
+  readonly trustOriginHosts?: boolean;
 }
 
 /** An allow-list entry is malformed. Names no value: the entry could be anything the operator typed. */
@@ -28,8 +33,9 @@ export class AccessPolicyConfigError extends Error {
 }
 
 /**
- * Loopback only. The bind address is not an input: it is not trusted as a Host value, and the
- * server only ever listens on loopback until authentication exists.
+ * Loopback names by default. The bind address is not an input: it is not trusted as a Host value.
+ * A server beyond loopback (which needs `AUTH_MODE=required`) lists its public origins explicitly,
+ * and only those hosts are added.
  */
 export function createAccessPolicy(options: AccessPolicyOptions): AccessPolicy {
   if (!options.extraOrigins.every(isExactHttpOrigin)) {
@@ -37,7 +43,14 @@ export function createAccessPolicy(options: AccessPolicyOptions): AccessPolicy {
   }
   const allowedHosts = LOOPBACK_HOSTNAMES.map((hostname) => `${hostname}:${String(options.port)}`);
   const allowedOrigins = [...allowedHosts.map((host) => `http://${host}`), ...options.extraOrigins];
-  return { allowedHosts: new Set(allowedHosts), allowedOrigins: new Set(allowedOrigins) };
+  const originHosts =
+    options.trustOriginHosts === true
+      ? options.extraOrigins.map((origin) => new URL(origin).host.toLowerCase())
+      : [];
+  return {
+    allowedHosts: new Set([...allowedHosts, ...originHosts]),
+    allowedOrigins: new Set(allowedOrigins),
+  };
 }
 
 // A header that arrives twice is joined or an array: it equals no accepted value, so it is

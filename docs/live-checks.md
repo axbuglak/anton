@@ -438,3 +438,16 @@ P5-05 ([ADR-0041](adr/0041-audit-events.md)): the trail was verified with the fa
 | Check                      | How                                                                                                                                                             | Expected                                                                                                                                                                                                      | Done |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | Run the flow, read the log | Ask Anton to create a note, approve it, then open `/audit` (header "Activity") or `curl "http://127.0.0.1:3000/api/v1/audit?runId=<run id>"` with the run's id. | The timeline reads run.started, model.used, policy.decision, approval.created, approval.decided, policy.decision, tool.requested, approval.consumed, tool.executed, side_effect.outcome, run.finished, with no note text, prompt, summary or path in any row. |      |
+
+
+## P5-06 client auth
+
+P5-06 ([ADR-0042](adr/0042-client-auth-and-sessions.md)): verified with the fake provider, temp SQLite and jsdom only. These checks need you, with `ANTON_AUTH_MODE=required` in `.env`.
+
+| Check                  | How                                                                                                                | Expected                                                                                          | Done |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---- |
+| Pair in the browser    | Start the server, copy the `ANTON SETUP TOKEN` line from the console, open the web app and paste it.               | The app opens. The same token a second time is refused. Reload keeps you signed in.               |      |
+| No cookie, no access   | `curl -i http://127.0.0.1:3000/api/v1/conversations`                                                               | 401 with the fixed body. `GET /api/v1/health` still answers 200.                                  |      |
+| Revoke from Sessions   | Open Sessions, pair a second browser, revoke it from the first.                                                    | The second browser loses access on its next action, and an open answer stream in it stops.        |      |
+| Phone over Tailscale   | Set `ANTON_HOST` to the Tailscale address, `ANTON_ALLOWED_ORIGINS` to the HTTPS URL, put HTTPS in front, then pair. | Works only over HTTPS (the Secure cookie). Plain http on the Tailscale address does not log in.   |      |
+

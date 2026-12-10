@@ -1,4 +1,5 @@
 ## 2026-12-10
+* **Creation** [2026-12-10T11:34:28Z]: Documented concept `decisions/client-auth-and-sessions.md` (Client authentication and sessions (P5-06)). — P5-06 client auth
 * **Creation** [2026-12-10T10:09:49Z]: Documented concept `decisions/audit-events.md` (Audit events (P5-05)). — P5-05 audit events
 * **Creation** [2026-12-10T09:19:23Z]: Documented concept `decisions/approval-api-and-ui.md` (Approval API and UI (P5-04)).
 * **Update** [2026-12-10T08:10:59Z]: Updated concept `decisions/approval-records-and-hashing.md`. — Link ADR-0039: the open P5-03 items are done

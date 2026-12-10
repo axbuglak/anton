@@ -75,7 +75,7 @@ describe("loadConfig", () => {
     });
 
     it.each(["0.0.0.0", "::ffff:c0a8:114", "192.168.1.20", `${FAKE_SECRET}.example.test`])(
-      "rejects a non-loopback ANTON_HOST without echoing it: %s",
+      "rejects a non-loopback ANTON_HOST without auth, and never echoes it: %s",
       (host) => {
         const error = captureConfigError({ ANTON_HOST: host });
 
@@ -814,5 +814,93 @@ describe("loadConfig audit retention", () => {
       expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_AUDIT_RETENTION_DAYS"]);
       expect(error.message).not.toContain("SECRET");
     }
+  });
+
+  describe("ANTON_AUTH_MODE (ADR-0042)", () => {
+    const REMOTE = { ANTON_HOST: "0.0.0.0", ANTON_AUTH_MODE: "required" };
+
+    it("defaults to localhost-dev on loopback", () => {
+      const config = loadConfig({});
+      expect(config.auth).toEqual({
+        mode: "localhost-dev",
+        remote: false,
+        cookieSecure: false,
+        trustOriginHosts: false,
+      });
+    });
+
+    it("refuses a non-loopback bind with localhost-dev", () => {
+      const error = captureConfigError({
+        ANTON_HOST: "0.0.0.0",
+        ANTON_AUTH_MODE: "localhost-dev",
+        ANTON_ALLOWED_ORIGINS: "https://anton.example.test",
+      });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_HOST"]);
+    });
+
+    it("refuses required on a non-loopback bind without an explicit origin list", () => {
+      const error = captureConfigError(REMOTE);
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+    });
+
+    it("does not count the development default origins as an explicit list", () => {
+      const error = captureConfigError({ ...REMOTE, NODE_ENV: "development" });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+    });
+
+    it("allows required on a non-loopback bind with an exact origin list", () => {
+      const config = loadConfig({ ...REMOTE, ANTON_ALLOWED_ORIGINS: "https://anton.example.test" });
+      expect(config.auth).toEqual({
+        mode: "required",
+        remote: true,
+        cookieSecure: true,
+        trustOriginHosts: true,
+      });
+    });
+
+    it("refuses a wildcard origin", () => {
+      const error = captureConfigError({ ...REMOTE, ANTON_ALLOWED_ORIGINS: "https://*.example.test" });
+      expect(error.issues.map((issue) => issue.variable)).toContain("ANTON_ALLOWED_ORIGINS");
+    });
+
+    it("ANTON_COOKIE_SECURE=true on loopback behind a TLS proxy trusts the explicit origins", () => {
+      const auth = loadConfig({
+        ANTON_AUTH_MODE: "required",
+        ANTON_COOKIE_SECURE: "true",
+        ANTON_ALLOWED_ORIGINS: "https://anton.tail.test",
+      }).auth;
+      expect(auth).toMatchObject({ remote: false, cookieSecure: true, trustOriginHosts: true });
+    });
+
+    it("refuses a cleartext non-loopback origin unless the cookie flag is explicitly false", () => {
+      const env = {
+        ANTON_AUTH_MODE: "required",
+        ANTON_ALLOWED_ORIGINS: "http://anton.tail.test",
+      };
+      expect(captureConfigError(env).issues.map((i) => i.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+      expect(loadConfig({ ...env, ANTON_COOKIE_SECURE: "false" }).auth.cookieSecure).toBe(false);
+      expect(() => loadConfig({ ...env, ANTON_ALLOWED_ORIGINS: "http://localhost:5173" })).not.toThrow();
+    });
+
+    it("refuses a bad ANTON_COOKIE_SECURE value", () => {
+      expect(captureConfigError({ ANTON_COOKIE_SECURE: "maybe" }).issues.map((i) => i.variable)).toEqual([
+        "ANTON_COOKIE_SECURE",
+      ]);
+    });
+
+    it("refuses an unknown mode without echoing it", () => {
+      const error = captureConfigError({ ANTON_AUTH_MODE: `${FAKE_SECRET}-mode` });
+      expect(error.issues.map((issue) => issue.variable)).toEqual(["ANTON_AUTH_MODE"]);
+      expect(`${error.message}${JSON.stringify(error.issues)}`).not.toContain(FAKE_SECRET);
+    });
+
+    it("keeps required on loopback as a local, non-secure-cookie server", () => {
+      expect(loadConfig({ ANTON_AUTH_MODE: "required" }).auth).toEqual({
+        mode: "required",
+        remote: false,
+        cookieSecure: false,
+        trustOriginHosts: false,
+      });
+    });
   });
 });

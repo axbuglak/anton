@@ -6,6 +6,13 @@ export type Environment = (typeof ENVIRONMENTS)[number];
 export const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
+/**
+ * `localhost-dev`: no login, and the server refuses any non-loopback bind. `required`: every
+ * protected route needs a session (ADR-0042), and only then may the server leave loopback.
+ */
+export const AUTH_MODES = ["localhost-dev", "required"] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+
 export const MODEL_PROVIDER_NAMES = ["ibm-gateway"] as const;
 export type ModelProviderName = (typeof MODEL_PROVIDER_NAMES)[number];
 
@@ -145,6 +152,15 @@ export interface AppConfig {
   };
   /** Extra browser origins allowed to call the API, as exact `scheme://host[:port]` strings. */
   readonly allowedOrigins: readonly string[];
+  readonly auth: {
+    readonly mode: AuthMode;
+    /** True when the bind address is not loopback: cookies are then Secure and `__Host-` prefixed. */
+    readonly remote: boolean;
+    /** `__Host-` Secure cookie. `ANTON_COOKIE_SECURE`: auto follows a remote bind. */
+    readonly cookieSecure: boolean;
+    /** The Host of each explicit allowed origin is accepted (required mode, explicit list only). */
+    readonly trustOriginHosts: boolean;
+  };
   readonly logging: {
     readonly level: LogLevel;
   };

@@ -11,6 +11,7 @@ import { VaultError, parseExcludedFolder, parseWritableFolder } from "@anton/int
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
 import {
+  AUTH_MODES,
   ENVIRONMENTS,
   LOG_LEVELS,
   MODEL_PROVIDER_NAMES,
@@ -36,10 +37,11 @@ import { ConfigError } from "./config-error.js";
 import { isExactHttpOrigin } from "./exact-origin.js";
 import { REPO_ROOT } from "./repo-root.js";
 
-// Loopback until client authentication exists (P5-06).
 const DEFAULT_HOST = "127.0.0.1";
 // Names only. The loopback guard never prints what the operator typed.
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "::1", "localhost"];
+// URL.hostname keeps the brackets of an IPv6 literal.
+const LOOPBACK_ORIGIN_HOSTS: readonly string[] = ["127.0.0.1", "[::1]", "localhost"];
 const DEFAULT_PORT = 3000;
 // The Vite dev server, so the web client can call the API in development. Production serves the
 // client from the same origin and needs none.
@@ -80,10 +82,14 @@ const wholeNumber = (min: number, max: number, messages: { readonly tooBig?: str
         .max(max, messages.tooBig === undefined ? {} : messages.tooBig),
     );
 
-// There is no authentication until P5-06 (ADR-0014), so the server must not listen beyond loopback.
-const loopbackHost = z.string().refine((value) => LOOPBACK_HOSTS.includes(value), {
-  error: "must be 127.0.0.1, ::1 or localhost until authentication exists",
-});
+// A bind address, not a URL: an IP literal or a host name. Whether it may be non-loopback is decided
+// together with ANTON_AUTH_MODE below (ADR-0042), so a bad shape and an unsafe combination are
+// reported separately. Neither message echoes the value.
+const MAX_HOST_LENGTH = 253;
+const bindHost = z
+  .string()
+  .max(MAX_HOST_LENGTH, { error: "must be a host name or an IP address" })
+  .regex(/^[A-Za-z0-9.:_-]+$/, { error: "must be a host name or an IP address" });
 
 const allowedOrigins = z
   .string()
@@ -253,7 +259,9 @@ const GATEWAY_REQUIRED_VARIABLES = [
 // Keyed by environment variable name, so a failing key is the variable to report.
 const envObjectSchema = z.object({
   NODE_ENV: z.enum(ENVIRONMENTS).default("development"),
-  ANTON_HOST: loopbackHost.default(DEFAULT_HOST),
+  ANTON_HOST: bindHost.default(DEFAULT_HOST),
+  ANTON_AUTH_MODE: z.enum(AUTH_MODES).default("localhost-dev"),
+  ANTON_COOKIE_SECURE: z.enum(["auto", "true", "false"]).default("auto"),
   ANTON_PORT: wholeNumber(1, MAX_PORT).default(DEFAULT_PORT),
   ANTON_ALLOWED_ORIGINS: allowedOrigins.optional(),
   ANTON_LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
@@ -342,6 +350,37 @@ const envObjectSchema = z.object({
 
 // The issue path is the variable name, so the ConfigError names it and never echoes a value.
 const envSchema = envObjectSchema.superRefine((values, context) => {
+  // Fail closed: leaving loopback needs authentication AND an explicit list of the origins that
+  // may reach the server. The development default list does not count (ADR-0042).
+  if (!LOOPBACK_HOSTS.includes(values.ANTON_HOST)) {
+    if (values.ANTON_AUTH_MODE !== "required") {
+      context.addIssue({
+        code: "custom",
+        path: ["ANTON_HOST"],
+        message: "must be 127.0.0.1, ::1 or localhost unless ANTON_AUTH_MODE is required",
+      });
+    } else if ((values.ANTON_ALLOWED_ORIGINS ?? []).length === 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["ANTON_ALLOWED_ORIGINS"],
+        message: "required when ANTON_HOST is not loopback: list the exact origins clients use",
+      });
+    }
+  }
+  if (values.ANTON_AUTH_MODE === "required" && values.ANTON_COOKIE_SECURE !== "false") {
+    // A token over cleartext http is readable by anyone on the path. Loopback http is fine.
+    const cleartext = (values.ANTON_ALLOWED_ORIGINS ?? []).some(
+      (origin) => origin.startsWith("http://") && !LOOPBACK_ORIGIN_HOSTS.includes(new URL(origin).hostname),
+    );
+    if (cleartext) {
+      context.addIssue({
+        code: "custom",
+        path: ["ANTON_ALLOWED_ORIGINS"],
+        message:
+          "must be https:// for a non-loopback origin when ANTON_AUTH_MODE is required (or set ANTON_COOKIE_SECURE=false explicitly)",
+      });
+    }
+  }
   if (values.MODEL_PROVIDER === undefined) {
     return;
   }
@@ -466,6 +505,16 @@ export function loadConfig(env: EnvSource): AppConfig {
     environment: values.NODE_ENV,
     server: Object.freeze({ host: values.ANTON_HOST, port: values.ANTON_PORT }),
     allowedOrigins: resolveAllowedOrigins(values),
+    auth: Object.freeze({
+      mode: values.ANTON_AUTH_MODE,
+      remote: !LOOPBACK_HOSTS.includes(values.ANTON_HOST),
+      cookieSecure:
+        values.ANTON_COOKIE_SECURE === "auto"
+          ? !LOOPBACK_HOSTS.includes(values.ANTON_HOST)
+          : values.ANTON_COOKIE_SECURE === "true",
+      trustOriginHosts:
+        values.ANTON_AUTH_MODE === "required" && values.ANTON_ALLOWED_ORIGINS !== undefined,
+    }),
     logging: Object.freeze({ level: values.ANTON_LOG_LEVEL }),
     database: Object.freeze({ path: resolveDatabasePath(values.ANTON_DATABASE_PATH) }),
     gateway: Object.freeze(buildGatewayConfig(values)),

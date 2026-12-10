@@ -13,7 +13,8 @@ import { Link } from "../routing/Link.js";
 import { RouterProvider, useRoute } from "../routing/RouterProvider.js";
 import { ToastRegion } from "../toast/ToastRegion.js";
 import { useToasts } from "../toast/use-toasts.js";
-import { ApiProvider, useApiClient } from "./ApiProvider.js";
+import { AuthGate, useAuthStatus } from "../auth/AuthGate.js";
+import { useApiClient } from "./ApiProvider.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 
 interface Props {
@@ -50,6 +51,22 @@ function ActivityLink() {
   );
 }
 
+/** Only shown when the server requires login: there are no sessions to manage in local dev. */
+function SessionsLink() {
+  const { route } = useRoute();
+  const auth = useAuthStatus();
+  if (auth === null || auth.mode !== "required") return null;
+  return (
+    <Link
+      to={{ kind: "sessions" }}
+      className="button shell__link"
+      aria-current={route.kind === "sessions" ? "page" : undefined}
+    >
+      Sessions
+    </Link>
+  );
+}
+
 /**
  * Owns the conversation list and the toasts above the shell, so both survive the drawer closing
  * and the chat reporting activity can refresh the list.
@@ -75,6 +92,7 @@ function Workspace() {
             <ApprovalBadge />
             <KnowledgeLink />
             <ActivityLink />
+            <SessionsLink />
           </>
         }
         sidebar={({ closeSidebar }) => (
@@ -105,9 +123,9 @@ function RoutedWorkspace() {
 function ConnectedApp({ createClient }: Props) {
   const [client] = useState(createClient);
   return (
-    <ApiProvider client={client}>
+    <AuthGate client={client}>
       <RoutedWorkspace />
-    </ApiProvider>
+    </AuthGate>
   );
 }
 

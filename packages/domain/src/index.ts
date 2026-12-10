@@ -275,3 +275,5 @@ export {
   validateNewAuditEvent,
 } from "./audit.js";
 export { createInMemoryAuditLog } from "./testing/in-memory-audit-log.js";
+export type { AuthSession, AuthStore, NewSession, PairOutcome, SessionKind } from "./auth.js";
+export { MAX_SESSION_LABEL_LENGTH, SESSION_KINDS } from "./auth.js";

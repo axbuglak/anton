@@ -89,7 +89,7 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P5-03](phase-5-policy/P5-03-run-pause-and-resume.md) | Run pause and resume on approval (done, unit, integration and fake-provider verified only, with a real restart over a temp SQLite file; there is no approval API or UI until P5-04, so a decision is only possible through the `decideApproval` use case, and the real gateway has never paused a run) | M |
 | [P5-04](phase-5-policy/P5-04-approval-api-and-ui.md) | Approval API and UI (done, fake provider, generated vault, temp SQLite and jsdom verified only; the real gateway and a real browser have not decided an approval, and there is no audit trail until P5-05 or auth until P5-06) | M |
 | [P5-05](phase-5-policy/P5-05-audit-events.md) | Audit events (done, fake provider, generated vault, temp SQLite and jsdom verified only; append-only table, strict per-event metadata, `GET /api/v1/audit` and a read-only `/audit` view; no `settings.changed` emit point exists yet) | S |
-| [P5-06](phase-5-policy/P5-06-client-auth-and-sessions.md) | Client auth and sessions | M |
+| [P5-06](phase-5-policy/P5-06-client-auth-and-sessions.md) | Client auth and sessions (done, fake provider, temp SQLite and jsdom verified only; a real browser pairing, a phone over Tailscale and HTTPS in front are pending, see live checks) | M |
 | [P5-07](phase-5-policy/P5-07-security-test-suite.md) | Security test suite | M |
 
 ## Phase 6 — MCP

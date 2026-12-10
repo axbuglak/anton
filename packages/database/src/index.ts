@@ -17,3 +17,10 @@ export { createSqliteChatRepositories } from "./chat/create-sqlite-chat-reposito
 export { createSqliteMemoryRepository, createSqliteNoteIndexStore } from "./memory/index.js";
 export { createSqliteAuditLog } from "./audit/sqlite-audit-log.js";
 export type { SqliteAuditLogDeps } from "./audit/sqlite-audit-log.js";
+export {
+  MAX_SESSION_LIFETIME_MS,
+  SESSION_IDLE_TIMEOUT_MS,
+  SESSION_TOUCH_INTERVAL_MS,
+  createSqliteAuthStore,
+} from "./auth/sqlite-auth-store.js";
+export type { SqliteAuthStoreDeps } from "./auth/sqlite-auth-store.js";

@@ -1,3 +1,4 @@
+import { CLIENT_HEADER_NAME, CLIENT_HEADER_VALUE } from "@anton/shared";
 import { abortable } from "../abortable.js";
 import { ApiError, NetworkError, UnexpectedResponseError, errorFromResponse } from "../errors.js";
 import type { ClearTimer, FetchLike, SetTimer } from "../types.js";
@@ -81,6 +82,9 @@ function buildInit(
   if (spec.method !== "GET") {
     // The server accepts an empty JSON body, so bodyless POSTs still declare JSON.
     headers["Content-Type"] = "application/json";
+    // A custom header makes a cross-site form or a simple request unable to act as this client:
+    // the server requires it on cookie-authenticated writes (ADR-0042). Not a secret.
+    headers[CLIENT_HEADER_NAME] = CLIENT_HEADER_VALUE;
   }
   return {
     method: spec.method,

@@ -173,7 +173,7 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/runs/$RUN/cancel
 
 #### Access policy and CORS
 
-The server listens on loopback only (`ANTON_HOST` is `127.0.0.1`, `::1` or `localhost`) until authentication exists (P5-06), and checks every request before routing:
+The server listens on loopback only unless `ANTON_AUTH_MODE=required` with an `ANTON_ALLOWED_ORIGINS` list (P5-06, ADR-0042), and checks every request before routing:
 
 - `Host` must be `localhost`, `127.0.0.1` or `[::1]` with the configured port, otherwise `403 forbidden` (DNS rebinding).
 - `Origin`, when present, must be the server's own origin or listed in `ANTON_ALLOWED_ORIGINS` (comma-separated, exact `scheme://host[:port]`, no path, no wildcard, at most 16). The development default is the Vite origins (`http://localhost:5173`, `http://127.0.0.1:5173`). The production default is none. A request without `Origin` (curl) is allowed.

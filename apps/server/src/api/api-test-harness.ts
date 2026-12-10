@@ -6,11 +6,17 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { createSqliteMemoryRepository, migrateDatabase, openDatabase } from "@anton/database";
+import {
+  createSqliteAuditLog,
+  createSqliteAuthStore,
+  createSqliteMemoryRepository,
+  migrateDatabase,
+  openDatabase,
+} from "@anton/database";
 import { createMemoryRecordService } from "@anton/memory";
 import type { MemoryRecordService } from "@anton/memory";
 import type { SqliteDatabase } from "@anton/database";
-import type { AntonEvent, ChatRepositories, Clock, EventBus } from "@anton/domain";
+import type { AntonEvent, AuthStore, ChatRepositories, Clock, EventBus } from "@anton/domain";
 import { FakeProvider } from "@anton/model-providers";
 import type { FakeScript } from "@anton/model-providers";
 import { apiErrorBodySchema } from "@anton/shared";
@@ -26,6 +32,7 @@ import { createAccessPolicy } from "../app/access-policy.js";
 import type { AccessPolicy } from "../app/access-policy.js";
 import { buildApp } from "../app/build-app.js";
 import type { ServerTimeouts } from "../app/build-app.js";
+import { createSessionStreams } from "../auth/session-streams.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
 import { createChatServices } from "../application/create-chat-services.js";
 import type { ChatServices } from "../application/create-chat-services.js";
@@ -54,6 +61,10 @@ export interface ApiHarnessOptions {
   readonly timeouts?: ServerTimeouts;
   /** Replaces the system clock, so a test can order timestamps without waiting for real time. */
   readonly clock?: Clock;
+  /** Runs the app with `AUTH_MODE=required` (P5-06). Absent: every request is the localhost user. */
+  readonly auth?: { readonly clock?: Clock; readonly sessionLifetimeMs?: number };
+  /** Told of every route as it is registered. */
+  readonly onRoute?: (route: { readonly method: string; readonly url: string }) => void;
   /** Registers test-only routes before the app listens. */
   readonly registerExtraRoutes?: (app: FastifyInstance) => void;
 }
@@ -216,6 +227,25 @@ export class ApiHarness {
 
   get memoryRecords(): MemoryRecordService {
     return this.running().memoryRecords;
+  }
+
+  /** Only with the `auth` option. */
+  get authStore(): AuthStore {
+    const store = this.running().authStore;
+    if (store === undefined) throw new Error("The harness runs without auth.");
+    return store;
+  }
+
+  get database(): SqliteDatabase {
+    return this.running().database;
+  }
+
+  get databaseFile(): string {
+    return this.databasePath;
+  }
+
+  get origin(): string {
+    return `http://127.0.0.1:${String(this.port)}`;
   }
 
   get registry(): SseConnectionRegistry {
@@ -387,6 +417,17 @@ export class ApiHarness {
         }),
         looksLikeSecret: (text) => testRedactor(text) !== text,
       });
+      const authStore =
+        this.options.auth === undefined
+          ? undefined
+          : createSqliteAuthStore(database, {
+              clock: this.options.auth.clock ?? { now: () => new Date() },
+              ids: createIdGenerator(),
+              audit: createSqliteAuditLog(database, {
+                clock: this.options.auth.clock ?? { now: () => new Date() },
+                ids: createIdGenerator(),
+              }),
+            });
       const registry = createSseConnectionRegistry({
         maxConnections: this.options.maxSseConnections ?? MAX_SSE_CONNECTIONS,
       });
@@ -402,6 +443,22 @@ export class ApiHarness {
         access,
         ...(this.options.timeouts === undefined ? {} : { timeouts: this.options.timeouts }),
         memoryRecords,
+        ...(this.options.onRoute === undefined ? {} : { onRoute: this.options.onRoute }),
+        ...(authStore === undefined
+          ? {}
+          : {
+              auth: {
+                mode: "required" as const,
+                secureCookies: false,
+                store: authStore,
+                clock: this.options.auth?.clock ?? { now: () => new Date() },
+                access,
+                streams: createSessionStreams(),
+                ...(this.options.auth?.sessionLifetimeMs === undefined
+                  ? {}
+                  : { sessionLifetimeMs: this.options.auth.sessionLifetimeMs }),
+              },
+            }),
         chatApi: {
           chat: services.chat,
           repositories: services.repositories,
@@ -414,7 +471,7 @@ export class ApiHarness {
       await app.listen({ host: LOOPBACK_HOST, port: 0 });
       const { port } = app.server.address() as AddressInfo;
       allowPort({ allowedHosts, allowedOrigins }, port);
-      this.current = { app, services, database, registry, port, memoryRecords };
+      this.current = { app, services, database, registry, port, memoryRecords, authStore };
     } catch (error) {
       await services?.shutdown();
       if (database.isOpen) {
@@ -461,6 +518,7 @@ interface RunningServer {
   readonly registry: SseConnectionRegistry;
   readonly port: number;
   readonly memoryRecords: MemoryRecordService;
+  readonly authStore: AuthStore | undefined;
 }
 
 function allowPort(

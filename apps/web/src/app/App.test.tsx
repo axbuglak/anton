@@ -30,9 +30,9 @@ describe("App", () => {
     );
     render(<App createClient={() => createFakeApiClient(getHealth)} />);
 
+    // P5-06: the app opens after the auth status answer (localhost-dev: no login screen).
+    await advance(0);
     expect(screen.getByRole("log", { name: "Conversation" })).toBeDefined();
-    expect(screen.getByRole("status").textContent).toBe("Connecting…");
-
     await advance(0);
 
     expect(screen.getByRole("status").textContent).toBe("Connected");
@@ -45,6 +45,7 @@ describe("App", () => {
     >(() => Promise.reject(new NetworkError()));
     render(<App createClient={() => createFakeApiClient(getHealth)} />);
 
+    await advance(0);
     await advance(2_000);
     expect(screen.getByRole("status").textContent).toBe("Backend unreachable");
 

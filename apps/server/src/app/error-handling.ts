@@ -73,11 +73,14 @@ export function clientErrorBody(status: number, requestId: string): ErrorBody {
 }
 
 /** Statuses that routes may answer with directly, instead of throwing. */
-export type DirectErrorStatus = 400 | 403 | 404 | 410 | 503;
+export type DirectErrorStatus = 400 | 401 | 403 | 404 | 410 | 429 | 503;
 
 /** Fixed codes only, so a client can branch on them and no caller can invent one. */
 export type DirectErrorCode =
   | "bad_request"
+  | "unauthorized"
+  | "too_many_requests"
+  | "not_found"
   | "forbidden"
   | "run_not_found"
   | "replay_gap"

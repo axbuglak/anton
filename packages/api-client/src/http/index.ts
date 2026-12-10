@@ -2,6 +2,10 @@ import {
   approvalDetailSchema,
   approvalListSchema,
   auditPageSchema,
+  authStatusSchema,
+  okResponseSchema,
+  pairResponseSchema,
+  sessionListSchema,
   cancelRunResponseSchema,
   decideApprovalResponseSchema,
   conversationDtoSchema,
@@ -23,6 +27,11 @@ import {
   approvalPath,
   approvalsPath,
   auditPath,
+  authLogoutPath,
+  authPairPath,
+  authSessionPath,
+  authSessionsPath,
+  authStatusPath,
   conversationPath,
   conversationsPath,
   healthPath,
@@ -257,6 +266,48 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "DELETE",
         path: memoryRecordPath(id),
         schema: deleteMemoryRecordResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getAuthStatus: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: authStatusPath(),
+        schema: authStatusSchema,
+        signal: callOptions?.signal,
+      })),
+
+    // The setup token goes in the body and is never stored by the client.
+    pair: (input, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: authPairPath(),
+        body: input,
+        schema: pairResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listSessions: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: authSessionsPath(),
+        schema: sessionListSchema,
+        signal: callOptions?.signal,
+      })),
+
+    revokeSession: (sessionId, callOptions) =>
+      request(() => ({
+        method: "DELETE",
+        path: authSessionPath(sessionId),
+        schema: okResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    logout: (callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: authLogoutPath(),
+        schema: okResponseSchema,
         signal: callOptions?.signal,
       })),
 

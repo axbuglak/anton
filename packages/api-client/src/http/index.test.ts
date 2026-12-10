@@ -160,6 +160,8 @@ describe("routes", () => {
     expect(headersOf(call)).toEqual({
       Accept: "application/json",
       "Content-Type": "application/json",
+      // P5-06: writes carry the CSRF marker header, reads do not.
+      "X-Anton-Client": "web",
     });
     expect(call.init.body).toBe('{"title":"Hello"}');
   });

@@ -11,6 +11,8 @@ import type { MemoryRecordService } from "@anton/memory";
 import type { MemoryService } from "../memory/index.js";
 import { registerMessageRoutes } from "../api/message-routes.js";
 import { registerRunRoutes } from "../api/run-routes.js";
+import { registerAuth, registerLocalhostActor } from "../auth/register-auth.js";
+import type { AuthDeps } from "../auth/register-auth.js";
 import { registerSseShutdown } from "../sse/register-sse-shutdown.js";
 import { enforceAccessPolicy, type AccessPolicy } from "./access-policy.js";
 import { registerJsonBodyParser } from "./json-body-parser.js";
@@ -73,6 +75,13 @@ export interface AppDependencies {
   readonly auditApi?: AuditApiDeps;
   /** Only tests pass this, to shorten the defaults. */
   readonly timeouts?: ServerTimeouts;
+  /**
+   * Client authentication (P5-06, ADR-0042). Absent in tests that need none: every request then
+   * acts as the localhost user, exactly as in `localhost-dev`.
+   */
+  readonly auth?: AuthDeps;
+  /** Only tests pass this: told of every route as it is registered, to enumerate them. */
+  readonly onRoute?: (route: { readonly method: string; readonly url: string }) => void;
 }
 
 /** Builds the HTTP app without listening, so tests can use `app.inject`. */
@@ -103,7 +112,20 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     done(null, payload);
   });
 
+  const observe = dependencies.onRoute;
+  if (observe !== undefined) {
+    app.addHook("onRoute", (route) => {
+      for (const method of [route.method].flat()) observe({ method, url: route.url });
+    });
+  }
+
   app.addHook("onRequest", enforceAccessPolicy(dependencies.access));
+  // After the Host and Origin policy: a request that fails it never reaches authentication.
+  if (dependencies.auth === undefined) {
+    registerLocalhostActor(app);
+  } else {
+    registerAuth(app, dependencies.auth);
+  }
 
   registerJsonBodyParser(app);
   registerErrorHandling(app);

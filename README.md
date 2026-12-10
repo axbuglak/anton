@@ -42,7 +42,7 @@ Status: early build. Phase 0 is done (tooling, config and logging, a server with
 
 `podman compose -f infrastructure/docker/compose.yaml up --build` (or `docker compose`), then open `http://localhost:5173`. It runs the backend and the web dev server in one container with the scripted fake model, no credentials needed. For the real gateway, put the settings from `.env.example` in a local `.env` at the repo root (`MODEL_PROVIDER=ibm-gateway` and the `IBM_GATEWAY_*` values): the container then starts the real backend by itself and keeps the database on the `anton-data` volume. Leave `MODEL_PROVIDER` blank for the fake model. The startup log prints `mode=real` or `mode=fake`. Rebuild after changing `.env`? No: it is read at start, so `down` and `up` is enough.
 
-The backend refuses non-loopback hosts until auth exists (P5-06), so it stays on loopback inside the container. Only the web port is published, on the host's `127.0.0.1`. This is a development setup, not the Phase 10 deployment image. Checked with podman only: the fake mode builds, serves the UI and answers `/api/v1/health` through the proxy. Real mode and Docker are untested.
+The backend refuses non-loopback hosts unless `ANTON_AUTH_MODE=required` and `ANTON_ALLOWED_ORIGINS` are set (P5-06), so this setup keeps it on loopback inside the container. Only the web port is published, on the host's `127.0.0.1`. This is a development setup, not the Phase 10 deployment image. Checked with podman only: the fake mode builds, serves the UI and answers `/api/v1/health` through the proxy. Real mode and Docker are untested.
 
 ## Phase 2 manual checklist
 

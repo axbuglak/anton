@@ -18,6 +18,12 @@ export function createFakeApiClient(
   };
   return {
     getHealth,
+    // Local development shape: no login screen. A test of the login flow overrides it.
+    getAuthStatus: () => Promise.resolve({ mode: "localhost-dev", paired: false, authenticated: true }),
+    pair: unexpected("pair"),
+    listSessions: unexpected("listSessions"),
+    revokeSession: unexpected("revokeSession"),
+    logout: unexpected("logout"),
     listConversations: unexpected("listConversations"),
     createConversation: unexpected("createConversation"),
     getConversation: unexpected("getConversation"),
