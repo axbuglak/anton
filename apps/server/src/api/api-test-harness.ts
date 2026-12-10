@@ -65,6 +65,12 @@ export interface ApiHarnessOptions {
   readonly clock?: Clock;
   /** Runs the app with `AUTH_MODE=required` (P5-06). Absent: every request is the localhost user. */
   readonly auth?: { readonly clock?: Clock; readonly sessionLifetimeMs?: number };
+  /**
+   * Behaves like a server reached through an HTTPS front (P10-04): the origins (and their hosts)
+   * are accepted next to loopback, and cookies are Secure. Needs `auth`. The socket stays on
+   * loopback, a test sets the Host and Origin headers.
+   */
+  readonly remote?: { readonly origins: readonly string[] };
   /** Told of every route as it is registered. */
   readonly onRoute?: (route: { readonly method: string; readonly url: string }) => void;
   /** Registers test-only routes before the app listens. */
@@ -452,7 +458,7 @@ export class ApiHarness {
           : {
               auth: {
                 mode: "required" as const,
-                secureCookies: false,
+                secureCookies: this.options.remote !== undefined,
                 store: authStore,
                 clock: this.options.auth?.clock ?? { now: () => new Date() },
                 access,
@@ -473,7 +479,7 @@ export class ApiHarness {
       this.options.registerExtraRoutes?.(app);
       await app.listen({ host: LOOPBACK_HOST, port: 0 });
       const { port } = app.server.address() as AddressInfo;
-      allowPort({ allowedHosts, allowedOrigins }, port);
+      allowPort({ allowedHosts, allowedOrigins }, port, this.options.remote?.origins ?? []);
       this.current = { app, services, database, registry, port, memoryRecords, authStore };
     } catch (error) {
       await services?.shutdown();
@@ -527,8 +533,13 @@ interface RunningServer {
 function allowPort(
   target: { readonly allowedHosts: Set<string>; readonly allowedOrigins: Set<string> },
   port: number,
+  remoteOrigins: readonly string[],
 ): void {
-  const policy = createAccessPolicy({ port, extraOrigins: [] });
+  const policy = createAccessPolicy({
+    port,
+    extraOrigins: remoteOrigins,
+    trustOriginHosts: remoteOrigins.length > 0,
+  });
   for (const host of policy.allowedHosts) {
     target.allowedHosts.add(host);
   }

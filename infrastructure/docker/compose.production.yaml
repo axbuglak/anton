@@ -25,8 +25,9 @@ services:
       ANTON_HOST: 0.0.0.0
       ANTON_PORT: "3000"
       ANTON_DATABASE_PATH: /data/anton.sqlite
-    # Published on the host's loopback only. Reaching it from other devices is a deliberate
-    # step (Tailscale, P10-04): change this line, never publish on a public interface.
+    # Published on the host's loopback only, and it stays that way. Other devices reach Anton
+    # through `tailscale serve` on the host, which proxies HTTPS to this loopback port
+    # (docs/remote-access.md). Never publish this port on a LAN or public interface.
     ports:
       - "127.0.0.1:3000:3000"
     volumes:

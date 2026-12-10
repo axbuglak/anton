@@ -333,4 +333,25 @@ export const REQUIRED_CASES: readonly RequiredCase[] = [
     file: "phase-5-gate.security.test.ts",
     titleIncludes: "INSERT OR REPLACE over an existing audit row fails",
   },
+  // P10-04: private remote access through an HTTPS front on a tailnet name (ADR-0062).
+  {
+    requirement: "remote access: anonymous request over a remote Host and Origin is rejected",
+    file: "remote-access.security.test.ts",
+    titleIncludes: "an anonymous request is rejected with 401",
+  },
+  {
+    requirement: "remote access: unlisted Host or Origin is refused",
+    file: "remote-access.security.test.ts",
+    titleIncludes: "an unlisted Host or Origin never reaches authentication",
+  },
+  {
+    requirement: "remote access: Secure __Host- cookie only",
+    file: "remote-access.security.test.ts",
+    titleIncludes: "remote pairing sets the Secure __Host- cookie",
+  },
+  {
+    requirement: "remote access: revoked session is rejected",
+    file: "remote-access.security.test.ts",
+    titleIncludes: "a revoked session is rejected immediately",
+  },
 ];

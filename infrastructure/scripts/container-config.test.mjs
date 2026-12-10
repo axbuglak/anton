@@ -75,3 +75,17 @@ describe(".dockerignore", () => {
     expect(dockerignore).toMatch(/^\*\*\/node_modules\/$/m);
   });
 });
+
+describe("recovery CLI in the image (P10-04)", () => {
+  const COMPILED_CLI = "apps/server/dist/cli/auth-revoke-all.js";
+  it("is compiled from src/cli and shipped with dist, and the docs name that path", () => {
+    expect(read("apps/server/src/cli/auth-revoke-all.ts")).toContain("loadConfig");
+    expect(containerfile).toContain("COPY --from=build /app/apps/server/dist ./apps/server/dist");
+    for (const doc of ["docs/remote-access.md", "docs/remote-access-threat-model.md"]) {
+      expect(read(doc)).toContain(`exec anton node ${COMPILED_CLI}`);
+    }
+  });
+  it("the container env, not .env, supplies the database path", () => {
+    expect(compose).toContain("ANTON_DATABASE_PATH: /data/anton.sqlite");
+  });
+});

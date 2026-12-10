@@ -21,6 +21,7 @@
     "test:security": "vitest run apps/server/src/security",
     "test:live": "vitest run --config vitest.live.config.ts",
     "provider:ask": "pnpm --filter @anton/server provider:ask",
+    "exposure:verify": "node infrastructure/scripts/verify-exposure.mjs",
     "auth:revoke-all": "pnpm --filter @anton/server auth:revoke-all",
     "memory:bench": "pnpm --filter @anton/server memory:bench",
     "retrieval:eval": "pnpm --filter @anton/server retrieval:eval",

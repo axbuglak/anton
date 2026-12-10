@@ -106,6 +106,8 @@ Test restoration. A backup that has never been restored is not verified.
 
 Use private networking such as Tailscale. Require authentication. Avoid public port forwarding. If remote access is enabled, document the threat model and ensure TLS and session protections.
 
+Setup, firewall and exposure check: [remote-access.md](remote-access.md). Threat model and credential rotation: [remote-access-threat-model.md](remote-access-threat-model.md). Decision: [ADR-0062](adr/0062-private-remote-access-tailscale.md).
+
 
 ---
 
