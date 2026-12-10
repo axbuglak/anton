@@ -1,6 +1,7 @@
 import type { SqliteDatabase } from "@anton/database";
 import type { Clock, IdGenerator } from "@anton/domain";
 import {
+  DEFAULT_BACKOFF,
   createJobHandlerRegistry,
   createEventDispatcher,
   createJobWorker,
@@ -63,6 +64,14 @@ export function wireJobs(parts: {
     handlers,
     tools: parts.tools ?? DENY_ALL_TOOLS,
     workerId: WORKER_ID,
+    backoff: DEFAULT_BACKOFF,
+    // The notification port: P7-05 replaces this log line (and P7-02 may pause a schedule here).
+    onDeadLetter: (notice) => {
+      logger.warn(
+        { jobId: notice.jobId, type: notice.type, attempts: notice.attempts },
+        "job dead-lettered",
+      );
+    },
     onEvent: (event) => {
       logger.info({ ...event }, "job event");
     },

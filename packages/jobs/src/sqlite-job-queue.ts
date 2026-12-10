@@ -11,7 +11,9 @@ import {
   MAX_APPROVAL_PAUSES,
   MAX_ATTEMPTS_LIMIT,
   MAX_IDEMPOTENCY_KEY_CHARS,
+  MAX_MANUAL_RETRIES,
   MAX_PAYLOAD_CHARS,
+  NOT_MANUALLY_RETRYABLE,
   errorCodeSchema,
   hashPayload,
   jobTypeSchema,
@@ -21,7 +23,9 @@ import {
   type Job,
   type JobAttempt,
   type JobClaim,
+  type RetryFailedOutcome,
 } from "./job.js";
+import { MAX_RETRY_DELAY_LIMIT_MS } from "./retry-policy.js";
 import type { JobQueue, RecoveryResult } from "./job-queue.js";
 
 export interface SqliteJobQueueDeps {
@@ -285,6 +289,13 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
 
     fail(claim, errorCode, options) {
       if (!errorCodeSchema.safeParse(errorCode).success) throw invalid("Invalid error code");
+      const delay = options?.delayMs;
+      if (
+        delay !== undefined &&
+        (!Number.isInteger(delay) || delay < 0 || delay > MAX_RETRY_DELAY_LIMIT_MS)
+      ) {
+        throw invalid("Invalid retry delay");
+      }
       return withTransaction(db, () => {
         const row = db
           .prepare(
@@ -299,10 +310,12 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
           row["cancel_requested"] === 0 &&
           Number(row["attempts"]) < Number(row["max_attempts"]);
         if (requeue) {
+          // A backoff delay parks the job as scheduled: not claimable until scheduled_at.
+          const delayMs = options.delayMs ?? 0;
           return leaveRunning(
             claim,
-            "status = 'queued', last_error_code = ?",
-            [errorCode],
+            "status = ?, scheduled_at = ?, last_error_code = ?",
+            [delayMs > 0 ? "scheduled" : "queued", later(delayMs), errorCode],
             "failed",
             errorCode,
           );
@@ -380,6 +393,32 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
           `DELETE FROM job_attempts WHERE job_id IN (SELECT id FROM jobs WHERE ${final})`,
         ).run(cutoff);
         return Number(db.prepare(`DELETE FROM jobs WHERE ${final}`).run(cutoff).changes);
+      });
+    },
+
+    retryFailed(jobId): RetryFailedOutcome {
+      return withTransaction(db, (): RetryFailedOutcome => {
+        const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId);
+        if (row === undefined) return "not_found";
+        const job = toJob(row);
+        if (job.status !== "failed") return "not_failed";
+        // A rejected approval, a paused-too-often job and a crashed non-replayable job are not
+        // reopened by a button: a person must decide again through the proper path.
+        if (NOT_MANUALLY_RETRYABLE.includes(job.lastErrorCode ?? "")) return "not_retryable";
+        const retries = Number(row["manual_retries"]);
+        if (retries >= MAX_MANUAL_RETRIES || job.attempts >= MAX_ATTEMPTS_LIMIT) {
+          return "limit_reached";
+        }
+        const stamp = now();
+        // One more attempt on top of those used. History and last_error_code stay for the UI.
+        const changed = db
+          .prepare(
+            `UPDATE jobs SET status = 'queued', scheduled_at = ?, max_attempts = ?, finished_at = NULL,
+               cancel_requested = 0, manual_retries = manual_retries + 1, updated_at = ?
+             WHERE id = ? AND status = 'failed'`,
+          )
+          .run(stamp, job.attempts + 1, stamp, jobId).changes;
+        return Number(changed) > 0 ? "retried" : "not_failed";
       });
     },
 

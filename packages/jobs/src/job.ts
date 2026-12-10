@@ -30,6 +30,14 @@ export const MAX_ATTEMPTS_LIMIT = 20;
 export const MAX_PAYLOAD_CHARS = 16_384;
 export const MAX_IDEMPOTENCY_KEY_CHARS = 128;
 export const MAX_APPROVAL_PAUSES = 5;
+export const MAX_MANUAL_RETRIES = 5;
+
+/** Failed for a reason a person's "retry" button must not override. */
+export const NOT_MANUALLY_RETRYABLE: readonly string[] = [
+  "approval_rejected",
+  "too_many_approval_pauses",
+  "interrupted_not_replayed",
+];
 
 // Closed codes written to `last_error_code`. A handler exception message is never stored.
 export const JOB_ERROR_CODES = {
@@ -111,6 +119,9 @@ export interface EnqueueResult {
   /** False when the idempotency key matched an existing job, which is returned unchanged. */
   readonly created: boolean;
 }
+
+export type RetryFailedOutcome =
+  "retried" | "not_found" | "not_failed" | "not_retryable" | "limit_reached";
 
 export type CancelOutcome = "cancelled" | "cancel_requested" | "already_final" | "not_found";
 

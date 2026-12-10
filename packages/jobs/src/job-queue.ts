@@ -5,6 +5,7 @@ import type {
   EnqueueInput,
   EnqueueResult,
   CancelOutcome,
+  RetryFailedOutcome,
 } from "./job.js";
 
 export interface RecoveryResult {
@@ -27,8 +28,20 @@ export interface JobQueue {
   /** Extends the lease. False when the claim is no longer current (recovered or cancelled). */
   heartbeat(claim: JobClaim, leaseMs: number): boolean;
   complete(claim: JobClaim): boolean;
-  /** `retry` puts the job back in the queue when attempts are left and the job is replay safe. */
-  fail(claim: JobClaim, errorCode: string, options?: { readonly retry?: boolean }): boolean;
+  /**
+   * `retry` puts the job back in the queue when attempts are left and the job is replay safe.
+   * `delayMs` parks it as `scheduled` until the backoff has passed.
+   */
+  fail(
+    claim: JobClaim,
+    errorCode: string,
+    options?: { readonly retry?: boolean; readonly delayMs?: number },
+  ): boolean;
+  /**
+   * User action on a dead-lettered job: gives it one more attempt (bounded by MAX_MANUAL_RETRIES),
+   * keeping the attempt history and payload. Refuses rejected approvals and non-replayed crashes.
+   */
+  retryFailed(jobId: string): RetryFailedOutcome;
   /** The job paused for a human decision: no lease, and the attempt does not count against the cap. */
   awaitApproval(claim: JobClaim, approvalId: string): boolean;
   /** An approval was decided: approved goes back to queued, rejected ends the job as failed. */

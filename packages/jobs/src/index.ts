@@ -8,6 +8,8 @@ export {
   JobIdempotencyConflictError,
   MAX_APPROVAL_PAUSES,
   MAX_ATTEMPTS_LIMIT,
+  MAX_MANUAL_RETRIES,
+  NOT_MANUALLY_RETRYABLE,
   MAX_PAYLOAD_CHARS,
   hashPayload,
 } from "./job.js";
@@ -21,6 +23,7 @@ export type {
   JobClaim,
   JobErrorCode,
   JobStatus,
+  RetryFailedOutcome,
 } from "./job.js";
 export type { JobQueue, RecoveryResult } from "./job-queue.js";
 export { createSqliteJobQueue } from "./sqlite-job-queue.js";
@@ -40,7 +43,6 @@ export {
   DEFAULT_RECOVER_INTERVAL_MS,
   createJobWorker,
 } from "./job-worker.js";
-export type { JobEvent, JobWorker, JobWorkerOptions } from "./job-worker.js";
 export {
   EVENT_CATEGORIES,
   EventDispatchError,
@@ -69,3 +71,17 @@ export type {
   EventDispatcherOptions,
   HandlerFailure,
 } from "./events/event-dispatcher.js";
+export type { JobDeadLetterNotice, JobEvent, JobWorker, JobWorkerOptions } from "./job-worker.js";
+export {
+  DEFAULT_BACKOFF,
+  NO_BACKOFF,
+  PermanentError,
+  TransientError,
+  classifyError,
+  createBackoffPolicy,
+  decideRetry,
+  errorCodeOf,
+} from "./retry-policy.js";
+export type { BackoffPolicy, ErrorClass, RetryDecision, RetryPolicy } from "./retry-policy.js";
+export { createEffectGuard, effectKey } from "./idempotency.js";
+export type { EffectGuard, EffectResult } from "./idempotency.js";
