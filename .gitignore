@@ -27,3 +27,6 @@ data/
 
 # Typecheck output (declarations, tsbuildinfo), kept out of the build output
 .cache/
+
+# Local container logs
+.log/
