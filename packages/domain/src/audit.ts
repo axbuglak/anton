@@ -68,6 +68,7 @@ export const AUDIT_SETTING_NAMES = ["conversation.retrieval_enabled"] as const;
 export const SIDE_EFFECT_PERMISSIONS = [
   "files.write",
   "memory.write",
+  "schedule.write",
   "email.send",
   "homeassistant.control",
   "browser.act",

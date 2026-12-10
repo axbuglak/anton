@@ -19,6 +19,11 @@ const REVIEWED_TOOLS: Readonly<Record<string, { risk: string; permissions: reado
   "obsidian.create": { risk: "medium", permissions: ["files.write"] },
   "memory.search": { risk: "low", permissions: ["memory.read"] },
   "memory.remember": { risk: "medium", permissions: ["memory.write"] },
+  "schedule.create": { risk: "medium", permissions: ["schedule.write"] },
+  "schedule.cancel": { risk: "medium", permissions: ["schedule.write"] },
+  "schedule.pause": { risk: "medium", permissions: ["schedule.write"] },
+  "schedule.resume": { risk: "medium", permissions: ["schedule.write"] },
+  "schedule.list": { risk: "low", permissions: [] },
   search_tools: { risk: "low", permissions: [] },
 };
 
@@ -71,7 +76,7 @@ describe("no tool can read or change policy, approvals, sessions or the audit lo
 
   it("no tool holds a permission that is not read or write of notes or memories, and none holds system.execute", async () => {
     const { full } = await productionCatalog();
-    const ALLOWED = new Set(["memory.read", "memory.write", "files.write"]);
+    const ALLOWED = new Set(["memory.read", "memory.write", "files.write", "schedule.write"]);
     for (const tool of full.list()) {
       for (const permission of tool.permissions) {
         expect(
@@ -208,6 +213,7 @@ describe("system.execute and high-risk defaults", () => {
         "homeassistant.read",
         "memory.read",
         "memory.write",
+        "schedule.write",
         "system.execute",
       ].sort(),
     );

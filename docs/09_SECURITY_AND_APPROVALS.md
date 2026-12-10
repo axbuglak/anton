@@ -32,6 +32,7 @@ Authenticate clients and protect session tokens. Do not expose administrative AP
 Use explicit permissions such as:
 - `memory.read`
 - `memory.write`
+- `schedule.write`
 - `files.read`
 - `files.write`
 - `email.read`
@@ -134,7 +135,7 @@ At execution time the service recomputes the hash and compares it in constant ti
 
 When policy says `require_approval`, the run pauses durably: the status becomes `awaiting_approval` (stored, so it survives a restart), an approval is requested through the service, `approval.required` is published (ids, tool ID, risk, the server summary and the expiry, never arguments), and nothing stays open in memory. After a decision, `resumeRun` continues the SAME loop from stored rows: one compare-and-swap moves the run to `tool_running`, so two resumers have exactly one winner and a double resume never runs a call twice. The pipeline re-checks everything, finds the approval for exactly this tool and these arguments by hash, and consumes it together with the start of the execution in one transaction. A rejected, revoked or expired approval gives the model a fixed "declined" or "expired" text and the run continues. A decision is accepted only while the run is `awaiting_approval`, and an approval is consumed only by the resumed run; a cancelled run revokes its approval.
 
-`files.write` and `memory.write` are never granted to a run. A tool that needs them is offered, but it can only run on a consumed approval for that exact call, once. A policy file `allow` or `mediumRisk: "allow"` does not change this: a grant is not an approval, and a missing grant is `permission_denied`. The model cannot decide, read or claim an approval, supply the decision actor or trigger a resume, and there is no approve-all. `memory.remember` returns one fixed text to the model whether a memory was new or already existed, and answers a memory the user rejected earlier like any other refusal.
+`files.write`, `memory.write` and `schedule.write` (ADR-0053) are never granted to a run. A tool that needs them is offered, but it can only run on a consumed approval for that exact call, once. A policy file `allow` or `mediumRisk: "allow"` does not change this: a grant is not an approval, and a missing grant is `permission_denied`. The model cannot decide, read or claim an approval, supply the decision actor or trigger a resume, and there is no approve-all. `memory.remember` returns one fixed text to the model whether a memory was new or already existed, and answers a memory the user rejected earlier like any other refusal.
 
 At startup a run waiting for a decision stays waiting, a run that was executing is `interrupted` and nothing is replayed, and overdue approvals are expired (at startup and every 30 seconds) so the run continues with "expired". The approval API and UI are P5-04: until then a decision is only possible through the `decideApproval` use case.
 

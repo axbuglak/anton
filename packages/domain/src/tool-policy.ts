@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   "memory.write",
   "files.read",
   "files.write",
+  "schedule.write",
   "email.read",
   "email.send",
   "homeassistant.read",

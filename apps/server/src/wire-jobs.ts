@@ -6,8 +6,17 @@ import {
   createEventDispatcher,
   createJobWorker,
   createSqliteJobQueue,
+  createEffectGuard,
+  createReminderHandler,
+  createScheduleDeadLetterHook,
+  createScheduler,
+  NOOP_REMINDER_NOTIFIER,
+  type ReminderNotifier,
+  type ScheduleService,
+  type ScheduleStore,
   type EventDefinition,
   type EventDispatcher,
+  type JobDeadLetterNotice,
   type JobHandlerRegistry,
   type JobQueue,
   type JobToolCaller,
@@ -46,8 +55,21 @@ export function wireJobs(parts: {
   readonly tools?: JobToolCaller;
   /** Event types later PRDs declare. Empty until then. */
   readonly eventDefinitions?: readonly EventDefinition[];
+  /**
+   * Schedules (ADR-0053). Without it no scheduler runs and no reminder handler exists. The
+   * notifier is the port P7-05 implements; the default does nothing.
+   */
+  readonly schedules?: {
+    readonly store: ScheduleStore;
+    readonly service: ScheduleService;
+    readonly notifier?: ReminderNotifier;
+    readonly tickIntervalMs?: number;
+  };
 }): JobsStack {
   const { logger } = parts;
+  // The queue exists before the schedule hook (which needs the queue), so the port calls a binding set below.
+  // eslint-disable-next-line prefer-const -- read by the queue callback below before it is assigned
+  let pauseScheduleOnDeadLetters: ((notice: JobDeadLetterNotice) => void) | undefined;
   // The dead-letter port covers every way a job ends failed. P7-05 replaces this log line.
   const queue = createSqliteJobQueue(parts.database, {
     clock: parts.clock,
@@ -57,6 +79,7 @@ export function wireJobs(parts: {
         { jobId: notice.jobId, type: notice.type, attempts: notice.attempts },
         "job dead-lettered",
       );
+      pauseScheduleOnDeadLetters?.(notice);
     },
     onError: (code) => {
       logger.error({ code }, "job queue error");
@@ -72,6 +95,17 @@ export function wireJobs(parts: {
     },
     "jobs recovered",
   );
+  const schedules = parts.schedules;
+  pauseScheduleOnDeadLetters =
+    schedules === undefined
+      ? undefined
+      : createScheduleDeadLetterHook({
+          queue,
+          service: schedules.service,
+          onPaused: (scheduleId) => {
+            logger.warn({ scheduleId }, "schedule paused after repeated dead letters");
+          },
+        });
   const worker = createJobWorker({
     queue,
     handlers,
@@ -94,6 +128,38 @@ export function wireJobs(parts: {
       logger.error({ ...failure }, "event handler failed");
     },
   });
+  let scheduler: ReturnType<typeof createScheduler> | undefined;
+  if (schedules !== undefined) {
+    handlers.register(
+      createReminderHandler({
+        store: schedules.store,
+        service: schedules.service,
+        notifier: schedules.notifier ?? NOOP_REMINDER_NOTIFIER,
+        guard: createEffectGuard(parts.database, { clock: parts.clock }),
+      }),
+    );
+    scheduler = createScheduler({
+      store: schedules.store,
+      queue,
+      clock: parts.clock,
+      ...(schedules.tickIntervalMs === undefined
+        ? {}
+        : { tickIntervalMs: schedules.tickIntervalMs }),
+      onError: (code) => {
+        logger.error({ code }, "scheduler error");
+      },
+    });
+  }
   worker.start();
-  return { queue, handlers, events, stop: () => worker.stop() };
+  // After the worker, so a slot that is already due is picked up on the first poll.
+  scheduler?.start();
+  return {
+    queue,
+    handlers,
+    events,
+    stop: async () => {
+      scheduler?.stop();
+      await worker.stop();
+    },
+  };
 }

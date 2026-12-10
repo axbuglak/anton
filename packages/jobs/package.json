@@ -14,6 +14,7 @@
   "dependencies": {
     "@anton/database": "workspace:*",
     "@anton/domain": "workspace:*",
+    "cron-parser": "5.10.7",
     "zod": "^4.6.7"
   }
 }

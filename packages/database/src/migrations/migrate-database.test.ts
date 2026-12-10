@@ -91,6 +91,7 @@ describe.each([
       { version: 11, name: "jobs" },
       { version: 12, name: "event_dedupe" },
       { version: 13, name: "job_retry" },
+      { version: 14, name: "schedules" },
     ]);
     expect(result.backupPath).toBeUndefined();
     const row = db.prepare("SELECT * FROM schema_migrations").get();

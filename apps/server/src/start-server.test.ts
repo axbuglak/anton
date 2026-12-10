@@ -155,6 +155,15 @@ async function sendAndWait(baseUrl: string, text: string): Promise<void> {
   await (await fetch(`${baseUrl}/api/v1/runs/${runId}/events`)).text();
 }
 
+// Registered by the composition root without any vault (ADR-0053); sorted like the offered list.
+const SCHEDULE_TOOLS = [
+  "schedule.cancel",
+  "schedule.create",
+  "schedule.list",
+  "schedule.pause",
+  "schedule.resume",
+];
+
 describe("startServer", () => {
   it("records no model id for an injected provider, even when the env holds gateway settings", async () => {
     // The dev fake runs with whatever .env the developer has: the real model must not be claimed.
@@ -219,7 +228,10 @@ describe("startServer", () => {
 
     expect(provider.requests).toHaveLength(1);
     // memory.search is registered by the composition root (ADR-0034); memory.remember is opt-in.
-    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(["memory.search"]);
+    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual([
+      "memory.search",
+      ...SCHEDULE_TOOLS,
+    ]);
   });
 
   it("offers a registered tool to the model", async () => {
@@ -232,6 +244,7 @@ describe("startServer", () => {
 
     expect(provider.requests[0]?.tools?.map((tool) => tool.name).sort()).toEqual([
       "memory.search",
+      ...SCHEDULE_TOOLS,
       "system.echo",
     ]);
   });
@@ -452,17 +465,24 @@ describe("startServer vault tools", () => {
       OBSIDIAN_VAULT_PATH: vaultDirectory(),
       OBSIDIAN_WATCH: "false",
     });
-    expect(names).toEqual(["memory.search", "obsidian.read", "obsidian.search", "system.get_time"]);
+    expect(names).toEqual([
+      "memory.search",
+      "obsidian.read",
+      "obsidian.search",
+      ...SCHEDULE_TOOLS,
+      "system.get_time",
+    ]);
   });
 
   it("has no vault tools without a vault, and still starts", async () => {
-    expect(await offeredTools({})).toEqual(["memory.search", "system.get_time"]);
+    expect(await offeredTools({})).toEqual(["memory.search", ...SCHEDULE_TOOLS, "system.get_time"]);
   });
 
   it("has no vault tools when the configured vault cannot be opened", async () => {
     const missing = join(tmpdir(), "anton-no-such-vault-dir");
     expect(await offeredTools({ OBSIDIAN_VAULT_PATH: missing })).toEqual([
       "memory.search",
+      ...SCHEDULE_TOOLS,
       "system.get_time",
     ]);
   });

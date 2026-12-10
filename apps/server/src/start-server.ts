@@ -21,6 +21,8 @@ import { announceSetupToken } from "./auth/setup-token.js";
 import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
+import { createScheduleService, createSqliteScheduleStore } from "@anton/jobs";
+import { registerScheduleTools } from "./tools/schedule-tools.js";
 import { wireJobs, type JobsStack } from "./wire-jobs.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
@@ -195,6 +197,11 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       repositories: createSqliteChatRepositories(database, { clock, ids, audit }),
       rememberEnabled: config.memory.rememberEnabled,
     });
+    // Schedules need only the database, so their tools are registered here, before the chat
+    // services read the registry. Creating one still needs an approval (ADR-0053).
+    const scheduleStore = createSqliteScheduleStore(database, { clock, ids });
+    const scheduleService = createScheduleService({ store: scheduleStore, clock });
+    registerScheduleTools(options.toolRegistry, scheduleService);
     const grantedPermissions: ReadonlySet<Permission> = lockedUnion(
       vaultGrants,
       memoryGrants,
@@ -333,7 +340,13 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       logger,
     });
     const retentionJob = auditJob;
-    jobsStack = wireJobs({ database, clock, ids, logger });
+    jobsStack = wireJobs({
+      database,
+      clock,
+      ids,
+      logger,
+      schedules: { store: scheduleStore, service: scheduleService },
+    });
     const jobs = jobsStack;
     const watchedMemory = memoryService;
     // The watcher stops before the chat services and the database, and one failing step never

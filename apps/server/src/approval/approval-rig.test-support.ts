@@ -31,6 +31,8 @@ import { createTestPolicy } from "../policy/test-policy.test-support.js";
 import type { PolicyGate } from "@anton/agent-runtime";
 import { createNativeToolRegistry } from "../tools/native-tools.js";
 import { registerMemoryTools } from "../tools/memory-tools.js";
+import { registerScheduleTools } from "../tools/schedule-tools.js";
+import { createScheduleService, createSqliteScheduleStore } from "@anton/jobs";
 import { registerObsidianTools } from "../tools/obsidian-tools.js";
 import type { VaultFixture } from "../tools/obsidian-fixtures.test-support.js";
 import { createApprovalStack } from "./approval-wiring.js";
@@ -125,6 +127,8 @@ export function createRig(options: RigOptions = {}) {
       repositories,
       rememberEnabled: options.rememberEnabled ?? true,
     });
+    const scheduleStore = createSqliteScheduleStore(db, { clock, ids });
+    registerScheduleTools(registry, createScheduleService({ store: scheduleStore, clock }));
     const stack = createApprovalStack({
       approvals: repositories.approvals,
       registry,

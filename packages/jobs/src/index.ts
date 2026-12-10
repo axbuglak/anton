@@ -85,3 +85,43 @@ export {
 export type { BackoffPolicy, ErrorClass, RetryDecision, RetryPolicy } from "./retry-policy.js";
 export { createEffectGuard, effectKey } from "./idempotency.js";
 export type { EffectGuard, EffectResult } from "./idempotency.js";
+export {
+  CATCH_UP_POLICIES,
+  DEFAULT_PAUSE_AFTER_DEAD_LETTERS,
+  MAX_ACTIVE_SCHEDULES,
+  MAX_REMINDER_MESSAGE_CHARS,
+  MAX_RUN_AT_AHEAD_DAYS,
+  ONCE_GRACE_MS,
+  MIN_INTERVAL_MINUTES,
+  REMINDER_JOB_TYPE,
+  SCHEDULE_KINDS,
+  ScheduleError,
+  reminderJobPayloadSchema,
+  reminderMessageSchema,
+  slotKey,
+} from "./schedules/schedule.js";
+export type {
+  CatchUpPolicy,
+  ReminderJobPayload,
+  Schedule,
+  ScheduleErrorCode,
+  ScheduleKind,
+} from "./schedules/schedule.js";
+export { createSqliteScheduleStore } from "./schedules/schedule-store.js";
+export type { ScheduleStore } from "./schedules/schedule-store.js";
+export { createScheduleService } from "./schedules/schedule-service.js";
+export type {
+  CreateScheduleInput,
+  ScheduleRequest,
+  ScheduleService,
+  ScheduleServiceOptions,
+} from "./schedules/schedule-service.js";
+export { createScheduler, DEFAULT_TICK_INTERVAL_MS } from "./schedules/scheduler.js";
+export type { Scheduler, SchedulerOptions, TickResult } from "./schedules/scheduler.js";
+export {
+  NOOP_REMINDER_NOTIFIER,
+  createReminderHandler,
+  createScheduleDeadLetterHook,
+} from "./schedules/reminder-handler.js";
+export type { Reminder, ReminderNotifier } from "./schedules/reminder-handler.js";
+export { isKnownTimeZone } from "./schedules/next-run.js";

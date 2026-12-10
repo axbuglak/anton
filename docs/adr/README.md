@@ -53,6 +53,7 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0050](0050-durable-job-queue.md)                                    | Durable job queue                                       | Accepted | 2026-12-10 |
 | [0051](0051-job-retry-backoff-idempotency.md)                        | Job retry, backoff and idempotency                      | Accepted | 2026-12-10 |
 | [0052](0052-event-dispatcher.md)                                     | Event dispatcher with bounded external dedupe           | Accepted | 2026-12-10 |
+| [0053](0053-schedules-and-reminders.md)                              | Schedules and reminders                                 | Accepted | 2026-12-10 |
 | [0060](0060-production-image-and-web-serving.md)                     | Production image, Compose and serving the web UI        | Accepted | 2026-12-10 |
 | [0061](0061-backup-and-restore.md)                                   | Backup and restore with a manifest                      | Accepted | 2026-12-10 |
 | [0062](0062-private-remote-access-tailscale.md)                      | Private remote access through Tailscale                 | Proposed | 2026-12-10 |
