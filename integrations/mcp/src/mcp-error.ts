@@ -7,6 +7,10 @@ export type McpErrorCode =
   | "connection_closed"
   | "server_not_connected"
   | "server_unknown"
+  | "server_busy"
+  | "stale_review"
+  | "unknown_tool"
+  | "circuit_open"
   | "protocol_error";
 
 /**

@@ -52,6 +52,7 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |
 | [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |
 | [0045](0045-mcp-tools-in-the-registry.md)                            | MCP tools in the registry                               | Accepted | 2026-12-10 |
+| [0046](0046-mcp-trust-and-failure-isolation.md)                      | MCP trust, pinning and failure isolation                | Accepted | 2026-12-10 |
 | [0050](0050-durable-job-queue.md)                                    | Durable job queue                                       | Accepted | 2026-12-10 |
 | [0051](0051-job-retry-backoff-idempotency.md)                        | Job retry, backoff and idempotency                      | Accepted | 2026-12-10 |
 | [0052](0052-event-dispatcher.md)                                     | Event dispatcher with bounded external dedupe           | Accepted | 2026-12-10 |

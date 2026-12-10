@@ -1,8 +1,11 @@
+import { createInMemoryMcpPinStore } from "@anton/domain";
 import { createToolRegistry } from "@anton/tool-registry";
 import { describe, expect, it, vi } from "vitest";
 import { parseMcpConfig } from "./config.js";
 import type { McpToolDescriptor } from "./connection.js";
 import { mapMcpTool } from "./map-tool.js";
+import { createMcpPinService } from "./pin-service.js";
+import { approveAll } from "./testing/approve-all.js";
 import { createMcpToolProvider } from "./tool-provider.js";
 
 function config(tools: Record<string, unknown> = {}, id = "files") {
@@ -354,3 +357,129 @@ describe("MCP tool implementation", () => {
     expect(callTool).not.toHaveBeenCalled();
   });
 });
+
+describe("pinning in the provider", () => {
+  function pinned(initial: McpToolDescriptor[], autoPin = false) {
+    let current = initial;
+    const registry = createToolRegistry();
+    const servers = parseMcpConfig({
+      servers: [{ id: "files", transport: "stdio", command: "/bin/x", enabled: true, autoPin }],
+    });
+    const pins = createMcpPinService({
+      store: createInMemoryMcpPinStore(),
+      servers,
+      clock: { now: () => new Date("2026-01-01T00:00:00.000Z") },
+    });
+    const provider = createMcpToolProvider({
+      manager: {
+        tools: () => current,
+        callTool: () => Promise.resolve({ text: "", isError: false, truncated: false }),
+      },
+      registry,
+      servers,
+      pins,
+      revokeApprovals: () => 0,
+    });
+    pins.onDecision((id) => provider.sync(id));
+    return { registry, provider, pins, set: (next: McpToolDescriptor[]) => (current = next) };
+  }
+
+  it("registers nothing before review and everything after approvePin", () => {
+    const { registry, provider, pins } = pinned([tool("a"), tool("b")]);
+    expect(provider.sync("files").registered).toEqual([]);
+    expect(registry.list()).toEqual([]);
+    approveAll(pins, "files");
+    expect(provider.registeredIds()).toEqual(["mcp.files.a", "mcp.files.b"]);
+  });
+
+  it("pulls a tool back when its definition changes and returns it after review", () => {
+    const { registry, provider, pins, set } = pinned([tool("a")], true);
+    provider.sync("files");
+    expect(provider.registeredIds()).toEqual(["mcp.files.a"]);
+    set([tool("a", { description: "now different" })]);
+    provider.sync("files");
+    expect(registry.list()).toEqual([]);
+    approveAll(pins, "files");
+    expect(provider.registeredIds()).toEqual(["mcp.files.a"]);
+  });
+
+  it("an empty discovery (a disconnect) does not rewrite the pin", () => {
+    const { provider, pins, set } = pinned([tool("a")], true);
+    provider.sync("files");
+    set([]);
+    provider.sync("files");
+    expect(pins.review("files")?.tools.map((t) => t.name)).toEqual(["a"]);
+    set([tool("a")]);
+    provider.sync("files");
+    expect(provider.registeredIds()).toEqual(["mcp.files.a"]);
+  });
+
+  it("fails closed when the pin store throws", () => {
+    const { provider, set } = pinned([tool("a")], true);
+    provider.sync("files");
+    expect(provider.registeredIds()).toEqual(["mcp.files.a"]);
+    const broken = createToolRegistry();
+    const servers = parseMcpConfig({
+      servers: [{ id: "files", transport: "stdio", command: "/bin/x", enabled: true }],
+    });
+    const failing = createMcpToolProvider({
+      manager: { tools: () => [tool("a")], callTool: vi.fn() },
+      registry: broken,
+      servers,
+      pins: {
+        admit: () => {
+          throw new Error("disk");
+        },
+        approvePin: () => 0,
+        rejectPin: () => 0,
+        revokePin: () => 0,
+        pruneUnconfigured: () => 0,
+        review: () => undefined,
+        onDecision: () => () => undefined,
+      },
+      revokeApprovals: () => 0,
+    });
+    expect(failing.sync("files").registered).toEqual([]);
+    expect(broken.list()).toEqual([]);
+    set([]);
+  });
+
+  it("revokePin unregisters the tool and revokes its open approvals", () => {
+    const { registry, provider, pins, revokedIds } = pinnedWithRevokes([tool("a")]);
+    provider.sync("files");
+    approveAll(pins, "files");
+    expect(provider.registeredIds()).toEqual(["mcp.files.a"]);
+    revokedIds.length = 0;
+    pins.revokePin("files", "a");
+    expect(registry.list()).toEqual([]);
+    expect(revokedIds).toContain("mcp.files.a");
+  });
+});
+
+function pinnedWithRevokes(initial: McpToolDescriptor[]) {
+  const registry = createToolRegistry();
+  const revokedIds: string[] = [];
+  const servers = parseMcpConfig({
+    servers: [{ id: "files", transport: "stdio", command: "/bin/x", enabled: true }],
+  });
+  const pins = createMcpPinService({
+    store: createInMemoryMcpPinStore(),
+    servers,
+    clock: { now: () => new Date("2026-01-01T00:00:00.000Z") },
+  });
+  const provider = createMcpToolProvider({
+    manager: {
+      tools: () => initial,
+      callTool: () => Promise.resolve({ text: "", isError: false, truncated: false }),
+    },
+    registry,
+    servers,
+    pins,
+    revokeApprovals: (id) => {
+      revokedIds.push(id);
+      return 0;
+    },
+  });
+  pins.onDecision((id) => provider.sync(id));
+  return { registry, provider, pins, revokedIds };
+}

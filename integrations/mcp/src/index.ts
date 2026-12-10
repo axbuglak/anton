@@ -1,6 +1,9 @@
 export {
   DEFAULT_CALL_TIMEOUT_MS,
+  DEFAULT_BREAKER_FAILURE_THRESHOLD,
+  DEFAULT_BREAKER_OPEN_MS,
   DEFAULT_CONNECT_TIMEOUT_MS,
+  DEFAULT_MAX_CONCURRENT_CALLS,
   DEFAULT_MAX_OUTPUT_CHARS,
   MAX_SERVERS,
   loadMcpConfigFile,
@@ -30,6 +33,23 @@ export type {
   McpServerHealth,
   McpServerState,
 } from "./manager.js";
+export { createCircuitBreaker } from "./circuit-breaker.js";
+export type {
+  CircuitBreaker,
+  CircuitBreakerOptions,
+  CircuitState,
+  CircuitTicket,
+} from "./circuit-breaker.js";
+export { createMcpPinService } from "./pin-service.js";
+export type {
+  McpPinDecision,
+  McpPinReviewView,
+  McpPinService,
+  McpPinServiceOptions,
+} from "./pin-service.js";
+export { evaluatePin, identityHashOf, definitionHashOf, toolListHashOf } from "./pinning.js";
+export type { PinChanges, PinEvaluation } from "./pinning.js";
+export { MAX_UNFLAGGED_DESCRIPTION_CHARS, detectSuspicious } from "./suspicious.js";
 export { killLiveMcpChildren } from "./stdio-transport.js";
 export {
   MAX_INPUT_SCHEMA_BYTES,

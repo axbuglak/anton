@@ -288,3 +288,22 @@ export {
   cleanNotificationText,
   safeNotificationLabel,
 } from "./notification.js";
+export {
+  MAX_MCP_PIN_TOOLS,
+  MAX_MCP_PIN_TOOL_NAME_LENGTH,
+  MCP_PIN_STATUSES,
+  MCP_SUSPICIOUS_CODES,
+  assertValidMcpServerId,
+  assertValidMcpServerPin,
+  isMcpPinStatus,
+  isMcpSuspiciousCode,
+} from "./mcp-pin.js";
+export type {
+  McpPinStatus,
+  McpPinSaveGuard,
+  McpPinStore,
+  McpServerPin,
+  McpSuspiciousCode,
+  McpToolPin,
+} from "./mcp-pin.js";
+export { createInMemoryMcpPinStore } from "./testing/in-memory-mcp-pin-store.js";

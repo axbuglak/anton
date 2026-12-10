@@ -11,6 +11,11 @@ export const MAX_TIMEOUT_MS = 120_000;
 export const DEFAULT_MAX_OUTPUT_CHARS = 100_000;
 export const MAX_OUTPUT_CHARS_LIMIT = 1_000_000;
 export const MAX_SERVERS = 16;
+export const DEFAULT_MAX_CONCURRENT_CALLS = 4;
+export const MAX_CONCURRENT_CALLS_LIMIT = 32;
+export const DEFAULT_BREAKER_FAILURE_THRESHOLD = 3;
+export const DEFAULT_BREAKER_OPEN_MS = 30_000;
+export const MAX_BREAKER_OPEN_MS = 3_600_000;
 
 // A value in `env` or `headerEnv` is the NAME of a host variable, never a secret itself. An
 // all-caps name pattern means a pasted key or token (mixed case, dashes, long) fails validation.
@@ -72,6 +77,31 @@ const commonShape = {
   enabled: z.boolean().default(false),
   // Informational only (ADR-0045): it never lowers a risk. Nothing is trusted automatically.
   trust: z.enum(["untrusted", "trusted"]).default("untrusted"),
+  // Pinning (P6-03, ADR-0046). false (the default): a server's tools need an explicit review
+  // before they are offered, on first sight and after any change. true: ONLY the first sight of
+  // this server is approved automatically; a later change still needs review. Flagged tools
+  // always need review.
+  autoPin: z.boolean().default(false),
+  // Isolation (P6-03): calls above the limit are refused at once, never queued without bound.
+  maxConcurrentCalls: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_CONCURRENT_CALLS_LIMIT)
+    .default(DEFAULT_MAX_CONCURRENT_CALLS),
+  // Consecutive failed calls (timeout, broken connection, malformed answer) that open the circuit.
+  breakerFailureThreshold: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(DEFAULT_BREAKER_FAILURE_THRESHOLD),
+  breakerOpenMs: z
+    .number()
+    .int()
+    .min(100)
+    .max(MAX_BREAKER_OPEN_MS)
+    .default(DEFAULT_BREAKER_OPEN_MS),
   tools: z
     .record(z.string().regex(TOOL_NAME_KEY, "not a valid MCP tool name"), toolOverrideSchema)
     .refine((tools) => Object.keys(tools).length <= MAX_TOOL_OVERRIDES, "too many tool entries")

@@ -86,6 +86,7 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   notification_not_found: { status: 404, code: "not_found", message: "Notification not found." },
   invalid_approval: INTERNAL_ERROR_MAPPING,
   duplicate_approval: INTERNAL_ERROR_MAPPING,
+  invalid_mcp_pin: INTERNAL_ERROR_MAPPING,
   illegal_run_transition: INTERNAL_ERROR_MAPPING,
   run_already_active: {
     status: 409,

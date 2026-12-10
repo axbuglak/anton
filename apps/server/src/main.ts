@@ -1,7 +1,9 @@
 // Entry point: reads the config, creates the real provider and starts the server.
 import { DatabaseError } from "@anton/database";
+import type { McpPinStore } from "@anton/domain";
 import { SystemPromptError, loadSystemPrompt } from "./application/index.js";
 import { PolicyConfigError } from "@anton/policy";
+import { createSystemClock } from "./clock/system-clock.js";
 import { ConfigError } from "./config/config-error.js";
 import { loadConfig } from "./config/load-config.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
@@ -41,6 +43,7 @@ async function main(): Promise<void> {
   }
 
   let revokeApprovalsForTool: ((toolId: string) => number) | undefined;
+  let mcpPinStore: McpPinStore | undefined;
   const toolRegistry = createNativeToolRegistry(config.environment);
   const server = await startServer({
     config,
@@ -53,20 +56,28 @@ async function main(): Promise<void> {
     onApprovalRevoker: (revoke) => {
       revokeApprovalsForTool = revoke;
     },
+    onMcpPinStore: (store) => {
+      mcpPinStore = store;
+    },
   });
   // After the server: MCP tools join the same registry the chat services already read (ADR-0045).
   const mcp = await wireMcp(
     process.env,
     logger,
-    revokeApprovalsForTool === undefined
+    revokeApprovalsForTool === undefined || mcpPinStore === undefined
       ? undefined
-      : { registry: toolRegistry, revokeApprovals: revokeApprovalsForTool },
+      : {
+          registry: toolRegistry,
+          revokeApprovals: revokeApprovalsForTool,
+          pinStore: mcpPinStore,
+          clock: createSystemClock(),
+        },
   );
   installShutdownHandlers({
     server: {
       close: async () => {
         // In parallel; a failure of either must not skip the other, and a server failure still fails.
-        const [, serverResult] = await Promise.allSettled([mcp.stop(), server.close()]);
+        const [, serverResult] = await Promise.allSettled([mcp.manager.stop(), server.close()]);
         if (serverResult.status === "rejected") throw serverResult.reason;
       },
     },

@@ -6,9 +6,10 @@ import type { AgentLimits, Redactor } from "@anton/agent-runtime";
 import {
   createSqliteAuthStore,
   createSqliteChatRepositories,
+  createSqliteMcpPinStore,
   createSqliteMemoryRepository,
 } from "@anton/database";
-import type { ApprovalRepository, MemoryRepository, Permission } from "@anton/domain";
+import type { ApprovalRepository, McpPinStore, MemoryRepository, Permission } from "@anton/domain";
 import { createKeywordRetriever, createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ApprovalService, PolicyEngine } from "@anton/policy";
@@ -81,6 +82,11 @@ export interface StartServerOptions {
    * how many it revoked. Used when an MCP tool is redefined (ADR-0045). Called once, during start.
    */
   readonly onApprovalRevoker?: (revokeForTool: (toolId: string) => number) => void;
+  /**
+   * Hands the composition root the MCP pin store over the same database (P6-03, ADR-0046), the
+   * same way `onApprovalRevoker` hands the revoker. Called once, during start.
+   */
+  readonly onMcpPinStore?: (store: McpPinStore) => void;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -241,6 +247,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         createToolApprovalRevoker(approvalRepositories.approvals, approvalStack.service),
       );
     }
+    options.onMcpPinStore?.(createSqliteMcpPinStore(database));
     const retrieval = createRetrievalSettings(config, {
       memoryService,
       memoryRepository,

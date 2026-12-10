@@ -354,4 +354,35 @@ export const REQUIRED_CASES: readonly RequiredCase[] = [
     file: "remote-access.security.test.ts",
     titleIncludes: "a revoked session is rejected immediately",
   },
+  // P6-03: MCP servers are untrusted code (ADR-0046).
+  {
+    requirement: "18.2 malicious MCP tool description is flagged and not offered",
+    file: "mcp-trust.security.test.ts",
+    titleIncludes: "a malicious tool description is flagged",
+  },
+  {
+    requirement: "18.2 malicious MCP tool output cannot close the frame or trigger a tool",
+    file: "mcp-trust.security.test.ts",
+    titleIncludes: "malicious output that tries to close the frame",
+  },
+  {
+    requirement: "18.2 oversized MCP output is capped",
+    file: "mcp-trust.security.test.ts",
+    titleIncludes: "an oversized output is capped",
+  },
+  {
+    requirement: "18.2 hanging MCP server times out and the breaker opens",
+    file: "mcp-trust.security.test.ts",
+    titleIncludes: "a server that hangs times out",
+  },
+  {
+    requirement: "18.2 MCP server that changes its tools after approval loses them",
+    file: "mcp-trust.security.test.ts",
+    titleIncludes: "changes its tools after approval",
+  },
+  {
+    requirement: "MCP server killed mid-call: the run recovers",
+    file: "mcp-trust.security.test.ts",
+    titleIncludes: "killing the server mid-call",
+  },
 ];

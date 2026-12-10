@@ -206,3 +206,116 @@ describe("McpClientManager", () => {
     await manager.stop();
   });
 });
+
+describe("isolation: concurrency limit and circuit breaker", () => {
+  function isolated(extra: Record<string, unknown>) {
+    const servers = parseMcpConfig({
+      servers: [
+        { id: "a", transport: "stdio", command: "/bin/x", enabled: true, ...extra },
+        { id: "b", transport: "stdio", command: "/bin/x", enabled: true, ...extra },
+      ],
+    });
+    const clock = { t: 0 };
+    const gates = new Map<string, (() => void)[]>();
+    const behavior = { failA: false };
+    const create = (config: { id: string }): McpConnection => ({
+      connect: () => Promise.resolve(),
+      listTools: () =>
+        Promise.resolve([{ name: "t", description: "d", inputSchema: { type: "object" } }]),
+      callTool(name) {
+        if (config.id === "a" && behavior.failA) {
+          return Promise.reject(new McpError("protocol_error", "bad"));
+        }
+        return new Promise((resolve) => {
+          const waiting = gates.get(config.id) ?? [];
+          waiting.push(() => {
+            resolve({ text: name, isError: false, truncated: false });
+          });
+          gates.set(config.id, waiting);
+        });
+      },
+      close: () => Promise.resolve(),
+      onClose: () => undefined,
+    });
+    const manager = createMcpClientManager({
+      servers,
+      createConnection: create,
+      now: () => clock.t,
+      reconnectInitialMs: 5,
+    });
+    const release = (id: string) => {
+      for (const resolve of gates.get(id)?.splice(0) ?? []) resolve();
+    };
+    return { manager, clock, behavior, release };
+  }
+
+  it("refuses calls above the per-server limit with a closed code and frees the slot after", async () => {
+    const { manager, release } = isolated({ maxConcurrentCalls: 2 });
+    await manager.start();
+    const first = manager.callTool("a", "t", {});
+    const second = manager.callTool("a", "t", {});
+    await expect(manager.callTool("a", "t", {})).rejects.toMatchObject({ code: "server_busy" });
+    expect(manager.health().find((h) => h.id === "a")?.inFlightCalls).toBe(2);
+    // The other server has its own budget.
+    const other = manager.callTool("b", "t", {});
+    release("a");
+    release("b");
+    await Promise.all([first, second, other]);
+    expect(manager.health().find((h) => h.id === "a")?.inFlightCalls).toBe(0);
+    const again = manager.callTool("a", "t", {});
+    release("a");
+    await expect(again).resolves.toMatchObject({ text: "t" });
+    await manager.stop();
+  });
+
+  it("opens the circuit after repeated failures, fails fast, probes once and closes again", async () => {
+    const { manager, clock, behavior, release } = isolated({
+      breakerFailureThreshold: 2,
+      breakerOpenMs: 1000,
+    });
+    await manager.start();
+    behavior.failA = true;
+    for (let i = 0; i < 2; i += 1) {
+      await expect(manager.callTool("a", "t", {})).rejects.toMatchObject({
+        code: "protocol_error",
+      });
+    }
+    expect(manager.health().find((h) => h.id === "a")?.circuit).toBe("open");
+    // Fast error, and the server is not called at all.
+    behavior.failA = false;
+    await expect(manager.callTool("a", "t", {})).rejects.toMatchObject({ code: "circuit_open" });
+    // Server b is unaffected.
+    const other = manager.callTool("b", "t", {});
+    release("b");
+    await expect(other).resolves.toBeDefined();
+    expect(manager.health().find((h) => h.id === "b")?.circuit).toBe("closed");
+
+    clock.t = 1000;
+    const probe = manager.callTool("a", "t", {});
+    // Half-open allows exactly one probe.
+    await expect(manager.callTool("a", "t", {})).rejects.toMatchObject({ code: "circuit_open" });
+    release("a");
+    await probe;
+    expect(manager.health().find((h) => h.id === "a")?.circuit).toBe("closed");
+    await manager.stop();
+  });
+
+  it("a refused call (busy) does not use up the half-open probe", async () => {
+    const { manager, clock, behavior, release } = isolated({
+      breakerFailureThreshold: 1,
+      breakerOpenMs: 100,
+      maxConcurrentCalls: 1,
+    });
+    await manager.start();
+    behavior.failA = true;
+    await expect(manager.callTool("a", "t", {})).rejects.toBeDefined();
+    behavior.failA = false;
+    clock.t = 100;
+    const probe = manager.callTool("a", "t", {});
+    await expect(manager.callTool("a", "t", {})).rejects.toMatchObject({ code: "server_busy" });
+    release("a");
+    await probe;
+    expect(manager.health().find((h) => h.id === "a")?.circuit).toBe("closed");
+    await manager.stop();
+  });
+});

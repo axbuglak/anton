@@ -1,11 +1,13 @@
 import {
   createMcpClientManager,
+  createMcpPinService,
   createMcpToolProvider,
   createSdkConnection,
   killLiveMcpChildren,
   loadMcpConfigFile,
 } from "@anton/integration-mcp";
-import type { McpClientManager, McpLogger } from "@anton/integration-mcp";
+import type { McpClientManager, McpLogger, McpPinService } from "@anton/integration-mcp";
+import type { Clock, McpPinStore } from "@anton/domain";
 import type { ToolRegistry } from "@anton/tool-registry";
 
 /** Env var naming the user-owned MCP config file. Unset means no MCP servers (the default). */
@@ -18,6 +20,16 @@ export interface McpToolExposure {
    * it a redefined MCP tool could keep an old approval, so nothing is exposed (ADR-0045).
    */
   readonly revokeApprovals: (toolId: string) => number;
+  /** Pins and review state (ADR-0046). Required: without it no MCP tool is exposed. */
+  readonly pinStore: McpPinStore;
+  readonly clock: Clock;
+}
+
+/** The manager plus the review API (`approvePin`/`rejectPin`); the HTTP and UI are P6-04. */
+export interface McpStack {
+  readonly manager: McpClientManager;
+  /** Absent when nothing is exposed (no registry or no pin store). */
+  readonly pins: McpPinService | undefined;
 }
 
 /**
@@ -30,19 +42,29 @@ export async function wireMcp(
   env: Readonly<Record<string, string | undefined>>,
   logger: McpLogger,
   expose?: McpToolExposure,
-): Promise<McpClientManager> {
+): Promise<McpStack> {
   const servers = await loadMcpConfigFile(env[MCP_CONFIG_ENV]);
   const manager = createMcpClientManager({
     servers,
     logger,
     createConnection: (config) => createSdkConnection(config, { hostEnv: env }),
   });
+  let pins: McpPinService | undefined;
   if (expose !== undefined) {
+    pins = createMcpPinService({
+      store: expose.pinStore,
+      servers,
+      clock: expose.clock,
+      logger,
+    });
+    // Pins of servers that left the config are not trusted state: drop them (counts only logged).
+    pins.pruneUnconfigured();
     const provider = createMcpToolProvider({
       manager,
       registry: expose.registry,
       servers,
       logger,
+      pins,
       revokeApprovals: (toolId) => {
         const revoked = expose.revokeApprovals(toolId);
         // Counts only: never arguments or summaries.
@@ -53,9 +75,13 @@ export async function wireMcp(
     manager.onToolsChanged((serverId) => {
       provider.sync(serverId);
     });
+    // A review decision changes what may be offered, with no connection event to trigger a sync.
+    pins.onDecision((serverId) => {
+      provider.sync(serverId);
+    });
   }
   // Last resort if the process exits without the shutdown sequence: synchronous SIGKILL.
   process.on("exit", killLiveMcpChildren);
   void manager.start();
-  return manager;
+  return { manager, pins };
 }

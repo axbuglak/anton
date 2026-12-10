@@ -132,6 +132,7 @@ MCP client responsibilities:
 - Handle connection failures and timeouts.
 - Track server identity and trust.
 - Expose MCP tools through the internal registry as `mcp.<server>.<tool>` (ADR-0045): sanitized names, labelled and capped descriptions, a cleaned schema, local risk and permissions (default `high`), tools removed when the server is disabled or disconnected, and open approvals revoked when a tool's definition changes.
+- MCP trust (ADR-0046): a server's tools are pinned (identity hash, tool-list hash, per-tool definition hash in SQLite). First sight, a changed command or URL, a new tool or a changed definition puts the tool in `needs_review`: it is not offered until `approvePin(serverId)` (UI and HTTP in P6-04); `autoPin: true` in the server config approves unflagged tools on first sight only. Descriptions and schemas are checked by a small fixed list of instruction-like patterns (closed codes, never the text logged); a flagged tool always waits for review. Each server has a concurrent-call limit (`maxConcurrentCalls`, default 4) and a circuit breaker (`breakerFailureThreshold` 3, `breakerOpenMs` 30000) that fails fast with a closed code.
 - Enforce local policy before invocation.
 
 Do not assume MCP server output is trusted. Tool results are data, not instructions.

@@ -20,6 +20,7 @@ export type RepositoryErrorCode =
   | "notification_not_found"
   | "invalid_approval"
   | "duplicate_approval"
+  | "invalid_mcp_pin"
   | "corrupt_row";
 
 // Errors get logged, and titles, message content and cursors are personal data.
@@ -46,6 +47,7 @@ const FIXED_MESSAGES: Record<RepositoryErrorCode, string> = {
   notification_not_found: "Notification not found.",
   invalid_approval: "The approval record is not valid.",
   duplicate_approval: "An open approval already covers this call.",
+  invalid_mcp_pin: "The MCP server pin is not valid.",
   corrupt_row: "A stored row failed validation.",
 };
 

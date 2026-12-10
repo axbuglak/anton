@@ -5,6 +5,8 @@ import type {
   McpConnectionFactory,
   McpToolDescriptor,
 } from "./connection.js";
+import { createCircuitBreaker } from "./circuit-breaker.js";
+import type { CircuitBreaker, CircuitState } from "./circuit-breaker.js";
 import { McpError } from "./mcp-error.js";
 import type { McpErrorCode } from "./mcp-error.js";
 
@@ -16,6 +18,8 @@ export interface McpServerHealth {
   readonly toolCount: number;
   readonly lastErrorCode: McpErrorCode | undefined;
   readonly failedAttempts: number;
+  readonly circuit: CircuitState;
+  readonly inFlightCalls: number;
 }
 
 /** Ids and codes only: never arguments, output, env values or server messages. */
@@ -78,6 +82,9 @@ interface Entry {
   retryTimer: NodeJS.Timeout | undefined;
   connectedAt: number | undefined;
   disabledAtRuntime: boolean;
+  // Per server, never shared (ADR-0046): one wedged server cannot slow or open another.
+  readonly breaker: CircuitBreaker;
+  inFlight: number;
 }
 
 function withGuard<T>(work: Promise<T>, ms: number, code: McpErrorCode): Promise<T> {
@@ -100,7 +107,8 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
   const initialMs = options.reconnectInitialMs ?? DEFAULT_RECONNECT_INITIAL_MS;
   const maxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
   const stabilityMs = options.stabilityWindowMs ?? DEFAULT_STABILITY_WINDOW_MS;
-  const now = options.now ?? Date.now;
+  // Monotonic by default: a wall-clock step (NTP, sleep) must not hold a circuit open or fake stability.
+  const now = options.now ?? ((): number => performance.now());
   const entries = new Map<string, Entry>();
   let stopped = false;
   const changeListeners: ((serverId: string) => void)[] = [];
@@ -118,6 +126,12 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       retryTimer: undefined,
       connectedAt: undefined,
       disabledAtRuntime: false,
+      breaker: createCircuitBreaker({
+        failureThreshold: config.breakerFailureThreshold,
+        openMs: config.breakerOpenMs,
+        now,
+      }),
+      inFlight: 0,
     });
   }
 
@@ -242,6 +256,8 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
         toolCount: entry.tools.length,
         lastErrorCode: entry.lastErrorCode,
         failedAttempts: entry.failedAttempts,
+        circuit: entry.breaker.state(),
+        inFlightCalls: entry.inFlight,
       }));
     },
 
@@ -264,10 +280,29 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       if (entry.state !== "connected" || connection === undefined) {
         throw new McpError("server_not_connected", "MCP server is not connected");
       }
+      // Checked before the breaker so a refused call never uses up the half-open probe.
+      if (entry.inFlight >= entry.config.maxConcurrentCalls) {
+        throw new McpError("server_busy", "MCP server has too many calls in flight");
+      }
+      const ticket = entry.breaker.tryAcquire();
+      if (ticket === undefined) {
+        throw new McpError("circuit_open", "MCP server is failing: calls are paused");
+      }
       const guardMs = entry.config.callTimeoutMs + GUARD_MARGIN_MS;
+      entry.inFlight += 1;
       try {
-        return await withGuard(connection.callTool(tool, args), guardMs, "call_timeout");
+        const result = await withGuard(connection.callTool(tool, args), guardMs, "call_timeout");
+        // A tool-level error (isError) means the server answered: it is not a server failure.
+        entry.breaker.recordSuccess(ticket);
+        return result;
       } catch (error) {
+        entry.breaker.recordFailure(ticket);
+        if (entry.breaker.state() === "open") {
+          options.logger?.warn(
+            { serverId, code: codeOf(error), circuit: "open" },
+            "mcp circuit opened",
+          );
+        }
         // A hang means the server is wedged: drop it and let backoff reconnect.
         if (codeOf(error) === "call_timeout" && entry.connection === connection) {
           entry.lastErrorCode = "call_timeout";
@@ -277,6 +312,8 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
           });
         }
         throw error;
+      } finally {
+        entry.inFlight -= 1;
       }
     },
 

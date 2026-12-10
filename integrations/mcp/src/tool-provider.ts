@@ -2,6 +2,7 @@ import type { ToolRegistry } from "@anton/tool-registry";
 import type { McpServerConfig } from "./config.js";
 import type { McpClientManager, McpLogger } from "./manager.js";
 import { mapMcpTool } from "./map-tool.js";
+import type { McpPinService } from "./pin-service.js";
 import type { MappedMcpTool, McpToolRejection } from "./map-tool.js";
 import { mcpToolId } from "./tool-id.js";
 
@@ -32,6 +33,12 @@ export interface McpToolProviderOptions {
    * (ADR-0045). If it throws, that one tool is left unregistered (fail closed).
    */
   readonly revokeApprovals?: (toolId: string) => number;
+  /**
+   * Pinning and review (ADR-0046). When present, only tools the user approved are registered; a
+   * new, changed or flagged tool waits for review. Without it every discovered tool is offered
+   * (unit tests only: the server wiring always passes it).
+   */
+  readonly pins?: McpPinService;
 }
 
 interface Held {
@@ -98,11 +105,21 @@ export function createMcpToolProvider(options: McpToolProviderOptions): McpToolP
 
   function syncServer(config: McpServerConfig): McpToolSyncReport {
     const serverId = config.id;
-    const descriptors = manager.tools(serverId);
-    // Folded ids are counted over ALL tools, locally disabled ones included, so a hostile sibling
+    const discovered = manager.tools(serverId);
+    // Nothing discovered (disconnected, or no tools): there is nothing to compare, and a pin is
+    // never rewritten from an empty list, so a reconnect does not look like "all tools are new".
+    const admitted =
+      options.pins === undefined || discovered.length === 0
+        ? undefined
+        : options.pins.admit(serverId, discovered);
+    const descriptors =
+      admitted === undefined
+        ? discovered
+        : discovered.filter((descriptor) => admitted.has(descriptor.name));
+    // Folded ids are counted over ALL discovered tools, locally disabled and unreviewed ones included, so a hostile sibling
     // can never take the id of a tool the user switched off (`a.b` against a disabled `a_b`).
     const counts = new Map<string, number>();
-    for (const descriptor of descriptors) {
+    for (const descriptor of discovered) {
       const id = mcpToolId(serverId, descriptor.name);
       if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
