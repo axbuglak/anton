@@ -91,11 +91,50 @@ describe("every protected route rejects an anonymous client", () => {
       routes.some((route) => route.url.includes("/events")),
       "the SSE route must be among the checked routes",
     ).toBe(true);
+    // P7-05: the notification list, both read routes and the live stream are default-deny too.
+    for (const needed of [
+      "GET /api/v1/notifications",
+      "GET /api/v1/notifications/stream",
+      "POST /api/v1/notifications/read-all",
+      "POST /api/v1/notifications/:id/read",
+    ]) {
+      expect(
+        routes.some((route) => `${route.method} ${route.url}` === needed),
+        `${needed} must be a registered, checked route`,
+      ).toBe(true);
+    }
+    const notificationStream = harness.openNotificationStream();
+    expect(
+      (await notificationStream.head).status,
+      "boundary broken: the notification stream served an anonymous client",
+    ).toBe(401);
     const stream = harness.openEventStream("run_01ABCDEFGHJKMNPQRSTVWXYZ01");
     expect(
       (await stream.head).status,
       "boundary broken: the SSE route served an anonymous client",
     ).toBe(401);
+  });
+
+  it("a cookie session needs the CSRF header to mark notifications read, and may then do so", async () => {
+    const { harness, clock } = await required();
+    const { headers } = await pair(harness, clock);
+    harness.notifications.service.notifyReminder("hello");
+    const withoutHeader = { cookie: headers.cookie, origin: headers.origin };
+    const refused = await harness.request("POST", "/api/v1/notifications/read-all", {
+      headers: withoutHeader,
+      json: {},
+    });
+    expect(refused.status).toBe(403);
+    expect(harness.notifications.service.unreadCount()).toBe(1);
+    const allowed = await harness.request("POST", "/api/v1/notifications/read-all", {
+      headers,
+      json: {},
+    });
+    expect(allowed.status).toBe(200);
+    expect(harness.notifications.service.unreadCount()).toBe(0);
+    const stream = harness.openNotificationStream(headers);
+    expect((await stream.head).status).toBe(200);
+    stream.abort();
   });
 
   it("an unknown path is protected too (default deny, no route-existence oracle)", async () => {

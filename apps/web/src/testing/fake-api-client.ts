@@ -50,7 +50,23 @@ export function createFakeApiClient(
     getApproval: unexpected("getApproval"),
     approve: unexpected("approve"),
     reject: unexpected("reject"),
+    // The shell lists notifications and opens their stream on every page: by default none.
+    listNotifications: () => Promise.resolve({ items: [], unreadCount: 0, hasMore: false }),
+    markNotificationRead: unexpected("markNotificationRead"),
+    markAllNotificationsRead: unexpected("markAllNotificationsRead"),
+    streamNotifications: (options) => idleNotificationStream(options?.signal),
     streamRunEvents: unexpected("streamRunEvents"),
     ...overrides,
   };
+}
+
+/** A stream that never yields and ends (rejecting like the real one) when its signal aborts. */
+// eslint-disable-next-line require-yield
+async function* idleNotificationStream(signal: AbortSignal | undefined): AsyncGenerator<never> {
+  await new Promise<void>((_resolve, reject) => {
+    if (signal?.aborted === true) reject(new Error("aborted"));
+    signal?.addEventListener("abort", () => {
+      reject(new Error("aborted"));
+    });
+  });
 }

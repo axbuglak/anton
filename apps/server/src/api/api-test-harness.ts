@@ -34,6 +34,8 @@ import { buildApp } from "../app/build-app.js";
 import type { ServerTimeouts } from "../app/build-app.js";
 import { createSessionStreams } from "../auth/session-streams.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
+import { wireNotifications } from "../wire-notifications.js";
+import type { NotificationsStack } from "../wire-notifications.js";
 import { createChatServices } from "../application/create-chat-services.js";
 import type { ChatServices } from "../application/create-chat-services.js";
 import { createLogger, createPinoLogger } from "../logging/create-logger.js";
@@ -244,6 +246,11 @@ export class ApiHarness {
     return store;
   }
 
+  /** The notification service and its in-app channel, over the harness database. */
+  get notifications(): NotificationsStack {
+    return this.running().notifications;
+  }
+
   get database(): SqliteDatabase {
     return this.running().database;
   }
@@ -326,6 +333,23 @@ export class ApiHarness {
         host: LOOPBACK_HOST,
         port: this.port,
         path: `/api/v1/runs/${runId}/events`,
+        headers,
+        agent: false,
+      },
+      () => undefined,
+    );
+    const client = recordResponse(request, () => request.destroy());
+    this.clients.add(client);
+    return client;
+  }
+
+  /** An SSE client for the notification stream. It is aborted by `dispose` if the test forgets to. */
+  openNotificationStream(headers: Record<string, string> = {}): SseClient {
+    const request = http.get(
+      {
+        host: LOOPBACK_HOST,
+        port: this.port,
+        path: "/api/v1/notifications/stream",
         headers,
         agent: false,
       },
@@ -436,6 +460,13 @@ export class ApiHarness {
                 ids: createIdGenerator(),
               }),
             });
+      const notifications = wireNotifications({
+        database,
+        clock: this.options.clock ?? { now: () => new Date() },
+        ids: createIdGenerator(),
+        logger: createLogger(LOG_OPTIONS, sink),
+        config: { quietHours: undefined, timeZone: "UTC", rateLimitMax: 10, retentionDays: 0 },
+      });
       const registry = createSseConnectionRegistry({
         maxConnections: this.options.maxSseConnections ?? MAX_SSE_CONNECTIONS,
       });
@@ -451,6 +482,11 @@ export class ApiHarness {
         access,
         ...(this.options.timeouts === undefined ? {} : { timeouts: this.options.timeouts }),
         memoryRecords,
+        notificationApi: {
+          service: notifications.service,
+          inApp: notifications.inApp,
+          sse: { registry, scheduleInterval: this.scheduler.schedule },
+        },
         ...(this.options.webRoot === undefined ? {} : { webRoot: this.options.webRoot }),
         ...(this.options.onRoute === undefined ? {} : { onRoute: this.options.onRoute }),
         ...(authStore === undefined
@@ -480,7 +516,16 @@ export class ApiHarness {
       await app.listen({ host: LOOPBACK_HOST, port: 0 });
       const { port } = app.server.address() as AddressInfo;
       allowPort({ allowedHosts, allowedOrigins }, port, this.options.remote?.origins ?? []);
-      this.current = { app, services, database, registry, port, memoryRecords, authStore };
+      this.current = {
+        app,
+        services,
+        database,
+        registry,
+        port,
+        memoryRecords,
+        authStore,
+        notifications,
+      };
     } catch (error) {
       await services?.shutdown();
       if (database.isOpen) {
@@ -499,6 +544,7 @@ export class ApiHarness {
     try {
       await running.app.close();
     } finally {
+      running.notifications.stop();
       try {
         await running.services.shutdown();
       } finally {
@@ -528,6 +574,7 @@ interface RunningServer {
   readonly port: number;
   readonly memoryRecords: MemoryRecordService;
   readonly authStore: AuthStore | undefined;
+  readonly notifications: NotificationsStack;
 }
 
 function allowPort(

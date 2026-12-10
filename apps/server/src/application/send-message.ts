@@ -492,6 +492,19 @@ export function createChatService(deps: ChatServiceDeps): ChatServiceWithIdle {
     safePublish(context.run.runId, () => {
       context.publisher.approvalRequired(safeApprovalPayload(payload));
     });
+    announceApproval(context.run.runId, payload);
+  }
+
+  // Separate from the publish above: a client that is not listening still gets told (P7-05).
+  function announceApproval(
+    runId: string,
+    payload: { readonly approvalId: string; readonly toolId: string },
+  ): void {
+    try {
+      deps.onApprovalRequired?.({ approvalId: payload.approvalId, toolId: payload.toolId });
+    } catch (error) {
+      logger.warn({ runId, ...describeError(error) }, "approval notification failed");
+    }
   }
 
   function revokeOpenApprovals(runId: string): void {

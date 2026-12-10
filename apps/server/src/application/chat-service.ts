@@ -50,6 +50,14 @@ export interface ChatServiceDeps {
    * (ADR-0039). Offering is not running. Defaults to `grantedPermissions`.
    */
   readonly offerablePermissions?: ReadonlySet<Permission>;
+  /**
+   * Told once a run has paused for an approval (P7-05). Ids only: the summary and the arguments
+   * never leave. A throw is contained and logged by the caller.
+   */
+  readonly onApprovalRequired?: (info: {
+    readonly approvalId: string;
+    readonly toolId: string;
+  }) => void;
   /** Reads and cancels the approvals of a paused run. Absent: runs never pause. */
   readonly approvalControl?: ApprovalControl;
   /** Estimated input tokens the context builder aims for (P3-05). */

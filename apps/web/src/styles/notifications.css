@@ -1,0 +1,106 @@
+/* Notification bell and panel (P7-05). Theme tokens only, so contrast follows theme.css: text on
+   --color-surface uses --color-text, secondary text --color-text-muted (both 4.5:1 or more). */
+.notification-bell {
+  position: relative;
+}
+
+.notification-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 20;
+  display: grid;
+  gap: var(--space-2);
+  width: min(26rem, 90vw);
+  max-height: min(32rem, 70vh);
+  margin-top: var(--space-2);
+  padding: var(--space-4);
+  overflow: auto;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.notification-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.notification-panel__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.notification-panel__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notification {
+  padding: var(--space-2);
+  border-inline-start: 4px solid var(--color-accent);
+  background: var(--color-bg);
+}
+
+.notification[data-read="true"] {
+  border-inline-start-color: var(--color-border-subtle);
+}
+
+.notification[data-read="false"] .notification__title {
+  font-weight: 600;
+}
+
+.notification__heading,
+.notification__body,
+.notification__meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.notification__kind,
+.notification__count,
+.notification__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.notification__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* A phone: the panel spans the screen under the header instead of hanging off the bell. */
+@media (max-width: 40rem) {
+  .notification-bell {
+    position: static;
+  }
+
+  .notification-panel {
+    position: fixed;
+    inset-inline: var(--space-2);
+    top: calc(env(safe-area-inset-top) + 3.5rem);
+    width: auto;
+    max-height: calc(100dvh - 5rem);
+  }
+}
+
+.notification-bell__stale {
+  margin-inline-start: var(--space-2);
+  color: var(--color-warn);
+  font-weight: 700;
+}
+
+.notification:focus-visible,
+.notification-panel__title:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}

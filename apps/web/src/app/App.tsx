@@ -2,6 +2,8 @@ import type { ApiClient } from "@anton/api-client";
 import { useCallback, useState } from "react";
 import { ApprovalBadge } from "../approvals/ApprovalBadge.js";
 import { ApprovalsProvider } from "../approvals/ApprovalsProvider.js";
+import { NotificationBell } from "../notifications/NotificationBell.js";
+import { NotificationsProvider } from "../notifications/NotificationsProvider.js";
 import { ComposerFocusProvider } from "../conversations/composer-focus.js";
 import { RoutedChat } from "../conversations/RoutedChat.js";
 import { useConversationList } from "../conversations/use-conversation-list.js";
@@ -97,6 +99,7 @@ function Workspace() {
         }
         headerNav={
           <>
+            <NotificationBell />
             <ApprovalBadge />
             <KnowledgeLink />
             <ActivityLink />
@@ -122,7 +125,9 @@ function RoutedWorkspace() {
   return (
     <RouterProvider>
       <ApprovalsProvider>
-        <Workspace />
+        <NotificationsProvider>
+          <Workspace />
+        </NotificationsProvider>
       </ApprovalsProvider>
     </RouterProvider>
   );

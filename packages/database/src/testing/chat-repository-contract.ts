@@ -49,6 +49,7 @@ export function createTestIds(): IdGenerator {
     job: 0,
     jat: 0,
     sch: 0,
+    ntf: 0,
   };
   return {
     next(prefix) {

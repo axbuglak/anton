@@ -1,5 +1,6 @@
 import {
   approvalIdSchema,
+  notificationIdSchema,
   conversationIdSchema,
   memoryIdSchema,
   runIdSchema,
@@ -157,4 +158,32 @@ export function auditPath(query: AuditPathQuery = {}): string {
   }
   const text = params.toString();
   return text === "" ? `${API_PREFIX}/audit` : `${API_PREFIX}/audit?${text}`;
+}
+
+export interface NotificationPathQuery {
+  readonly unread?: boolean | undefined;
+  readonly limit?: number | undefined;
+  readonly before?: number | undefined;
+}
+
+export function notificationsPath(query: NotificationPathQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.unread === true) params.set("unread", "true");
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.before !== undefined) params.set("before", String(query.before));
+  const serialized = params.toString();
+  const base = `${API_PREFIX}/notifications`;
+  return serialized === "" ? base : `${base}?${serialized}`;
+}
+
+export function notificationsReadAllPath(): string {
+  return `${API_PREFIX}/notifications/read-all`;
+}
+
+export function notificationReadPath(id: string): string {
+  return `${API_PREFIX}/notifications/${pathSegment(notificationIdSchema, "id", id)}/read`;
+}
+
+export function notificationStreamPath(): string {
+  return `${API_PREFIX}/notifications/stream`;
 }

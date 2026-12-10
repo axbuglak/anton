@@ -72,6 +72,8 @@ export interface ChatServicesDeps {
    * Absent: `require_approval` stays a hard stop and runs never pause.
    */
   readonly approvals?: ApprovalWiring;
+  /** Told when a run pauses for an approval (P7-05). Ids only. */
+  readonly onApprovalRequired?: ChatServiceDeps["onApprovalRequired"];
   /** Cap on tool schemas per model request, `search_tools` included (P3-06). */
   readonly maxOfferedTools?: number;
   /** Bounds of one agent run. They apply with or without tools: the caller owns the config. */
@@ -163,6 +165,9 @@ export function createChatServices(deps: ChatServicesDeps): ChatServices {
           ...(deps.modelId === undefined ? {} : { modelId: deps.modelId }),
           ...(deps.agentLimits === undefined ? {} : { agentLimits: deps.agentLimits }),
           ...(deps.audit === undefined ? {} : { audit: deps.audit }),
+          ...(deps.onApprovalRequired === undefined
+            ? {}
+            : { onApprovalRequired: deps.onApprovalRequired }),
           ...toolDeps(deps, toolExecutor, toolSelector, grantedPermissions),
           ...(deps.approvals === undefined || toolExecutor === undefined
             ? {}

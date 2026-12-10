@@ -21,6 +21,10 @@ import type {
   MemoryReindexResponse,
   MemorySearchResponse,
   MemoryStatusResponse,
+  MarkAllReadResponse,
+  MarkReadResponse,
+  NotificationList,
+  NotificationStreamEvent,
   MessageDto,
   Page,
   RunDto,
@@ -86,6 +90,19 @@ export interface AuditListOptions extends CallOptions {
 export interface ApprovalListOptions extends CallOptions {
   /** Default `pending`. */
   readonly status?: ApprovalDto["status"];
+}
+
+export interface NotificationListOptions extends CallOptions {
+  readonly unread?: boolean;
+  /** 1 to 100. */
+  readonly limit?: number;
+  /** The `seq` of the oldest notification already shown: asks for older ones. */
+  readonly before?: number;
+}
+
+export interface NotificationStreamOptions {
+  readonly signal?: AbortSignal;
+  readonly onReconnect?: (info: { readonly attempt: number; readonly delayMs: number }) => void;
 }
 
 export interface ApproveOptions extends CallOptions {
@@ -165,5 +182,17 @@ export interface ApiClient {
   /** Rejects with `ApiError` (409 `approval_stale`, `approval_expired`, `approval_hash_mismatch`, `approval_not_reviewable`). */
   approve(id: string, options: ApproveOptions): Promise<DecideApprovalResponse>;
   reject(id: string, options?: CallOptions): Promise<DecideApprovalResponse>;
+  /** Newest first. `unreadCount` is the total, whatever the filter. Text is plain text only. */
+  listNotifications(options?: NotificationListOptions): Promise<NotificationList>;
+  markNotificationRead(id: string, options?: CallOptions): Promise<MarkReadResponse>;
+  markAllNotificationsRead(options?: CallOptions): Promise<MarkAllReadResponse>;
+  /**
+   * Live notifications. Reconnects with backoff when the connection drops or goes idle, and
+   * never ends by itself: stop it with `signal`. There is no replay, so list again after a
+   * `onReconnect` to catch up.
+   */
+  streamNotifications(
+    options?: NotificationStreamOptions,
+  ): AsyncGenerator<NotificationStreamEvent, void, void>;
   streamRunEvents(runId: string, options?: StreamOptions): AsyncGenerator<AntonEvent, void, void>;
 }

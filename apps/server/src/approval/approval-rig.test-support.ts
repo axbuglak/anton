@@ -73,6 +73,8 @@ export interface RigOptions {
   /** Exact secret values the redactor must mask (stands in for the gateway key). */
   readonly redactionLiterals?: readonly string[];
   readonly writableFolders?: readonly string[];
+  /** Told when a run pauses for an approval (P7-05). */
+  readonly onApprovalRequired?: (info: { approvalId: string; toolId: string }) => void;
   /** Runs inside `policy.evaluate`, before the real decision: lets a test cancel at that moment. */
   readonly beforePolicy?: (runId: string, session: () => Session) => void;
 }
@@ -158,6 +160,9 @@ export function createRig(options: RigOptions = {}) {
       ),
       toolCatalog: registry,
       approvals: stack.wiring,
+      ...(options.onApprovalRequired === undefined
+        ? {}
+        : { onApprovalRequired: options.onApprovalRequired }),
     });
     if (services.chat === undefined) throw new Error("no chat service");
     const chat = services.chat;

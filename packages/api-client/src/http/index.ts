@@ -12,7 +12,10 @@ import {
   deleteMemoryRecordResponseSchema,
   healthResponseSchema,
   memoryRecordDtoSchema,
+  markAllReadResponseSchema,
+  markReadResponseSchema,
   memoryRecordPageSchema,
+  notificationListSchema,
   memoryReindexResponseSchema,
   memorySearchResponseSchema,
   memoryStatusResponseSchema,
@@ -42,12 +45,18 @@ import {
   memorySearchPath,
   memoryStatusPath,
   messagesPath,
+  notificationReadPath,
+  notificationsPath,
+  notificationsReadAllPath,
   runCancelPath,
   runEventsPath,
   runPath,
 } from "../paths.js";
 import type { AuditPathQuery } from "../paths.js";
-import { streamRunEvents as readRunEvents } from "../sse/index.js";
+import {
+  streamNotifications as readNotifications,
+  streamRunEvents as readRunEvents,
+} from "../sse/index.js";
 import type {
   AuditListOptions,
   ApiClient,
@@ -352,6 +361,40 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         schema: decideApprovalResponseSchema,
         signal: callOptions?.signal,
       })),
+
+    listNotifications: (listOptions) =>
+      request(() => ({
+        method: "GET",
+        path: notificationsPath({
+          unread: listOptions?.unread,
+          limit: listOptions?.limit,
+          before: listOptions?.before,
+        }),
+        schema: notificationListSchema,
+        signal: listOptions?.signal,
+      })),
+
+    markNotificationRead: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: notificationReadPath(id),
+        schema: markReadResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    markAllNotificationsRead: (callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: notificationsReadAllPath(),
+        schema: markAllReadResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    streamNotifications: (streamOptions) =>
+      readNotifications(
+        { baseUrl, fetch, random: options.random ?? Math.random, setTimer, clearTimer },
+        streamOptions,
+      ),
 
     // Throws InvalidArgumentError synchronously for a malformed id, before a generator exists.
     streamRunEvents: (

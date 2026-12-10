@@ -53,6 +53,8 @@ export function wireJobs(parts: {
   readonly ids: IdGenerator;
   readonly logger: Logger;
   readonly tools?: JobToolCaller;
+  /** Told when a job is dead-lettered (P7-05): ids and the job type only. Never throws out. */
+  readonly onDeadLetter?: (notice: JobDeadLetterNotice) => void;
   /** Event types later PRDs declare. Empty until then. */
   readonly eventDefinitions?: readonly EventDefinition[];
   /**
@@ -70,7 +72,8 @@ export function wireJobs(parts: {
   // The queue exists before the schedule hook (which needs the queue), so the port calls a binding set below.
   // eslint-disable-next-line prefer-const -- read by the queue callback below before it is assigned
   let pauseScheduleOnDeadLetters: ((notice: JobDeadLetterNotice) => void) | undefined;
-  // The dead-letter port covers every way a job ends failed. P7-05 replaces this log line.
+  // The dead-letter port covers every way a job ends failed. The log line stays (a notification
+  // can be rate limited); the schedule pause and the notification are independent of each other.
   const queue = createSqliteJobQueue(parts.database, {
     clock: parts.clock,
     ids: parts.ids,
@@ -79,7 +82,16 @@ export function wireJobs(parts: {
         { jobId: notice.jobId, type: notice.type, attempts: notice.attempts },
         "job dead-lettered",
       );
-      pauseScheduleOnDeadLetters?.(notice);
+      try {
+        pauseScheduleOnDeadLetters?.(notice);
+      } catch {
+        logger.error({ code: "schedule_pause_failed" }, "job queue error");
+      }
+      try {
+        parts.onDeadLetter?.(notice);
+      } catch {
+        logger.error({ code: "dead_letter_notify_failed" }, "job queue error");
+      }
     },
     onError: (code) => {
       logger.error({ code }, "job queue error");

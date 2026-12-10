@@ -5,6 +5,10 @@ import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
 import { registerAuditRoutes } from "../api/audit-routes.js";
 import type { AuditApiDeps } from "../api/audit-routes.js";
+import {
+  registerNotificationRoutes,
+  type NotificationApiDeps,
+} from "../api/notification-routes.js";
 import { registerMemoryRecordRoutes } from "../api/memory-record-routes.js";
 import { registerMemoryRoutes } from "../api/memory-routes.js";
 import type { MemoryRecordService } from "@anton/memory";
@@ -74,6 +78,8 @@ export interface AppDependencies {
   readonly approvalApi?: ApprovalApiDeps;
   /** The read-only audit routes (P5-05). */
   readonly auditApi?: AuditApiDeps;
+  /** The notification routes (P7-05, ADR-0054). Absent in tests that do not need them. */
+  readonly notificationApi?: NotificationApiDeps;
   /** The built web UI directory (P10-01). Absent in development and tests: no UI is served. */
   readonly webRoot?: string;
   /** Only tests pass this, to shorten the defaults. */
@@ -160,6 +166,11 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
   }
   if (dependencies.approvalApi !== undefined) {
     registerApprovalRoutes(app, dependencies.approvalApi);
+  }
+
+  if (dependencies.notificationApi !== undefined) {
+    registerNotificationRoutes(app, dependencies.notificationApi);
+    registerSseShutdown(app, dependencies.notificationApi.sse.registry);
   }
 
   if (dependencies.chatApi !== undefined) {

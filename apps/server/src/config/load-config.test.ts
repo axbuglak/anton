@@ -911,3 +911,44 @@ describe("loadConfig audit retention", () => {
     });
   });
 });
+
+describe("loadConfig notifications (ADR-0054)", () => {
+  it("defaults: no quiet hours, UTC, 10 per window, 90 days", () => {
+    expect(loadConfig({}).notifications).toEqual({
+      quietHours: undefined,
+      timeZone: "UTC",
+      rateLimitMax: 10,
+      retentionDays: 90,
+    });
+  });
+
+  it("accepts quiet hours with a zone and the numeric bounds", () => {
+    const config = loadConfig({
+      ANTON_NOTIFY_QUIET_HOURS: "22:00-07:00",
+      ANTON_NOTIFY_TIME_ZONE: "Europe/Berlin",
+      ANTON_NOTIFY_RATE_LIMIT_MAX: "1000",
+      ANTON_NOTIFY_RETENTION_DAYS: "0",
+    });
+    expect(config.notifications).toEqual({
+      quietHours: "22:00-07:00",
+      timeZone: "Europe/Berlin",
+      rateLimitMax: 1000,
+      retentionDays: 0,
+    });
+  });
+
+  it("refuses bad values without echoing them", () => {
+    for (const env of [
+      { ANTON_NOTIFY_QUIET_HOURS: "late-SECRET" },
+      { ANTON_NOTIFY_QUIET_HOURS: "07:00-07:00" },
+      { ANTON_NOTIFY_TIME_ZONE: "Mars/SECRET" },
+      { ANTON_NOTIFY_RATE_LIMIT_MAX: "0" },
+      { ANTON_NOTIFY_RATE_LIMIT_MAX: "1001" },
+      { ANTON_NOTIFY_RETENTION_DAYS: "3651" },
+    ]) {
+      const error = captureConfigError(env);
+      expect(error.issues).toHaveLength(1);
+      expect(error.message).not.toContain("SECRET");
+    }
+  });
+});

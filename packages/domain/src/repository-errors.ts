@@ -17,6 +17,7 @@ export type RepositoryErrorCode =
   | "invalid_tool_execution"
   | "duplicate_tool_execution"
   | "approval_not_found"
+  | "notification_not_found"
   | "invalid_approval"
   | "duplicate_approval"
   | "corrupt_row";
@@ -42,6 +43,7 @@ const FIXED_MESSAGES: Record<RepositoryErrorCode, string> = {
   invalid_tool_execution: "The tool execution record is not valid.",
   duplicate_tool_execution: "This tool call was already recorded.",
   approval_not_found: "Approval not found.",
+  notification_not_found: "Notification not found.",
   invalid_approval: "The approval record is not valid.",
   duplicate_approval: "An open approval already covers this call.",
   corrupt_row: "A stored row failed validation.",

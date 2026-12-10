@@ -24,6 +24,7 @@ import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import { createScheduleService, createSqliteScheduleStore } from "@anton/jobs";
 import { registerScheduleTools } from "./tools/schedule-tools.js";
 import { wireJobs, type JobsStack } from "./wire-jobs.js";
+import { wireNotifications, type NotificationsStack } from "./wire-notifications.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
@@ -168,6 +169,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   let sweepTimer: NodeJS.Timeout | undefined;
   let auditJob: AuditRetentionJob | undefined;
   let jobsStack: JobsStack | undefined;
+  let notifications: NotificationsStack | undefined;
   try {
     // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
     // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
@@ -187,6 +189,15 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     // One audit log over this database (ADR-0041). Every repository handle below writes through
     // it, so an approval change and its audit row are one transaction.
     const audit = createAudit({ database, clock, ids, logger });
+    // Notifications (P7-05, ADR-0054) before the chat services, which tell them of approvals.
+    notifications = wireNotifications({
+      database,
+      clock,
+      ids,
+      logger,
+      config: config.notifications,
+    });
+    const notificationStack = notifications;
     const memoryRepository = createSqliteMemoryRepository(database, {
       clock,
       ids,
@@ -244,6 +255,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       clock,
       ids,
       audit,
+      onApprovalRequired: (info) => {
+        notificationStack.service.notifyApprovalNeeded(info);
+      },
       contextBudgetTokens: config.context.budgetTokens,
       redactor: createConfiguredRedactor(config),
       grantedPermissions,
@@ -303,6 +317,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         show: options.showSetupToken ?? ((line) => process.stdout.write(`${line}\n`)),
       });
     }
+    // One registry for both stream kinds: the cap counts every open event stream.
+    const sse = createSseServices({ logger });
     const app = buildApp({
       loggerInstance: createPinoLogger(loggerOptionsFor(config)),
       version: readPackageVersion(),
@@ -321,13 +337,18 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       memory: { service: memoryService },
       memoryRecords,
       auditApi: { audit },
+      notificationApi: {
+        service: notificationStack.service,
+        inApp: notificationStack.inApp,
+        sse,
+      },
       ...(approvalApi === undefined ? {} : { approvalApi }),
       chatApi: {
         chat: services.chat,
         repositories: services.repositories,
         bus: services.bus,
         redactor: createConfiguredRedactor(config),
-        sse: createSseServices({ logger }),
+        sse,
       },
     });
     const chatServices = services;
@@ -356,6 +377,13 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       ids,
       logger,
       schedules: { store: scheduleStore, service: scheduleService },
+      onDeadLetter: (notice) => {
+        notificationStack.service.notifyJobFailed({
+          jobId: notice.jobId,
+          type: notice.type,
+          attempts: notice.attempts,
+        });
+      },
     });
     const jobs = jobsStack;
     const watchedMemory = memoryService;
@@ -372,6 +400,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
               retentionJob.stop();
             },
             () => jobs.stop(),
+            () => {
+              notificationStack.stop();
+            },
             () => watchedMemory?.close(),
             () => chatServices.shutdown(),
           ]),
@@ -391,6 +422,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       },
       () => auditJob?.stop(),
       () => jobsStack?.stop(),
+      () => notifications?.stop(),
       () => memoryService?.close(),
       () => services?.shutdown(),
       () => {

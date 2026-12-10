@@ -183,7 +183,25 @@ export interface AppConfig {
   readonly policyFile: string | undefined;
   /** Audit trail (P5-05, ADR-0041). */
   readonly audit: AuditConfig;
+  /** Notifications (P7-05, ADR-0054). */
+  readonly notifications: NotificationsConfig;
 }
+
+export interface NotificationsConfig {
+  /** `HH:MM-HH:MM` in `timeZone`, or undefined for no quiet hours. */
+  readonly quietHours: string | undefined;
+  /** An IANA zone name. */
+  readonly timeZone: string;
+  /** New notifications of one kind allowed per ten minutes. Repeats collapse and do not count. */
+  readonly rateLimitMax: number;
+  /** Read notifications older than this many days are pruned. 0 keeps them. */
+  readonly retentionDays: number;
+}
+
+export const NOTIFICATION_RATE_LIMIT_RANGE = { min: 1, max: 1000 } as const;
+export const DEFAULT_NOTIFICATION_RATE_LIMIT_MAX = 10;
+export const NOTIFICATION_RETENTION_DAYS_RANGE = { min: 0, max: 3650 } as const;
+export const DEFAULT_NOTIFICATION_RETENTION_DAYS = 90;
 
 export interface AuditConfig {
   /** Rows older than this many days are pruned. 0 keeps them forever. */

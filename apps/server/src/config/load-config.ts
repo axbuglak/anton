@@ -7,6 +7,7 @@ import {
 } from "@anton/agent-runtime";
 import { DEFAULT_DENIED_MEMORY_TOPICS, MAX_RUN_LABEL_LENGTH, MEMORY_TOPICS } from "@anton/domain";
 import type { MemoryTopic } from "@anton/domain";
+import { parseQuietHours } from "@anton/jobs";
 import { VaultError, parseExcludedFolder, parseWritableFolder } from "@anton/integration-obsidian";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -18,6 +19,10 @@ import {
   DEFAULT_AGENT_CONFIG,
   DEFAULT_CONTEXT_CONFIG,
   AUDIT_RETENTION_DAYS_RANGE,
+  DEFAULT_NOTIFICATION_RATE_LIMIT_MAX,
+  DEFAULT_NOTIFICATION_RETENTION_DAYS,
+  NOTIFICATION_RATE_LIMIT_RANGE,
+  NOTIFICATION_RETENTION_DAYS_RANGE,
   DEFAULT_AUDIT_RETENTION_DAYS,
   DEFAULT_RETRIEVAL_CONFIG,
   RETRIEVAL_BUDGET_SHARE_RANGE,
@@ -156,6 +161,30 @@ function isValidExcludedFolder(entry: string): boolean {
     throw error;
   }
 }
+
+// Checked with the same parsers the runtime uses, so what is accepted here cannot fail later.
+const quietHoursRange = z.string().refine(
+  (value) => {
+    try {
+      parseQuietHours(value);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { error: "must look like 22:00-07:00 (two different times, 24-hour clock)" },
+);
+const timeZoneName = z.string().refine(
+  (value) => {
+    try {
+      parseQuietHours("00:00-01:00", value);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { error: "must be an IANA time zone name such as Europe/Berlin" },
+);
 
 // The vault is the user's own directory, so a relative path would depend on the working directory.
 const vaultPath = z
@@ -324,6 +353,17 @@ const envObjectSchema = z.object({
     AUDIT_RETENTION_DAYS_RANGE.min,
     AUDIT_RETENTION_DAYS_RANGE.max,
   ).default(DEFAULT_AUDIT_RETENTION_DAYS),
+  // Notifications (P7-05, ADR-0054). Messages are fixed and never echo the value.
+  ANTON_NOTIFY_QUIET_HOURS: quietHoursRange.optional(),
+  ANTON_NOTIFY_TIME_ZONE: timeZoneName.default("UTC"),
+  ANTON_NOTIFY_RATE_LIMIT_MAX: wholeNumber(
+    NOTIFICATION_RATE_LIMIT_RANGE.min,
+    NOTIFICATION_RATE_LIMIT_RANGE.max,
+  ).default(DEFAULT_NOTIFICATION_RATE_LIMIT_MAX),
+  ANTON_NOTIFY_RETENTION_DAYS: wholeNumber(
+    NOTIFICATION_RETENTION_DAYS_RANGE.min,
+    NOTIFICATION_RETENTION_DAYS_RANGE.max,
+  ).default(DEFAULT_NOTIFICATION_RETENTION_DAYS),
   // Unset disables the Obsidian integration. Nothing else depends on it.
   OBSIDIAN_VAULT_PATH: vaultPath.optional(),
   OBSIDIAN_EXCLUDE: excludedFolders.optional(),
@@ -536,5 +576,11 @@ export function loadConfig(env: EnvSource): AppConfig {
     retrieval: Object.freeze(buildRetrievalConfig(values)),
     policyFile: values.ANTON_POLICY_FILE,
     audit: Object.freeze({ retentionDays: values.ANTON_AUDIT_RETENTION_DAYS }),
+    notifications: Object.freeze({
+      quietHours: values.ANTON_NOTIFY_QUIET_HOURS,
+      timeZone: values.ANTON_NOTIFY_TIME_ZONE,
+      rateLimitMax: values.ANTON_NOTIFY_RATE_LIMIT_MAX,
+      retentionDays: values.ANTON_NOTIFY_RETENTION_DAYS,
+    }),
   });
 }
