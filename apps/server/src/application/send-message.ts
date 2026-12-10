@@ -809,15 +809,27 @@ const BUS_REFUSED_RUN_ERROR: RunError = safeRunError("unavailable", true);
  * controls and bidi characters become spaces and the length is capped.
  */
 export function safeApprovalPayload<T extends { readonly summary: string }>(payload: T): T {
-  const cleaned = payload.summary
-    // eslint-disable-next-line no-control-regex
-    .replace(
-      /[\x00-\x1F\x7F-\x9F\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu,
-      " ",
-    )
+  const cleaned = Array.from(payload.summary, (char) =>
+    isControlOrBidiCodePoint(char.codePointAt(0) ?? 0) ? " " : char,
+  )
+    .join("")
     .slice(0, MAX_APPROVAL_SUMMARY_CHARS)
     .trim();
   return { ...payload, summary: cleaned === "" ? "Approval needed" : cleaned };
+}
+
+const CLEANED_CODE_POINT_RANGES: readonly (readonly [number, number])[] = [
+  [0x00, 0x1f],
+  [0x7f, 0x9f],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x2064],
+  [0x2066, 0x2069],
+  [0xfeff, 0xfeff],
+];
+
+function isControlOrBidiCodePoint(codePoint: number): boolean {
+  return CLEANED_CODE_POINT_RANGES.some(([low, high]) => codePoint >= low && codePoint <= high);
 }
 
 function isRunAlreadyActive(error: unknown): boolean {

@@ -145,7 +145,15 @@ export function createToolExecutor(
       scheduler: deps.scheduler,
       logFields: { executionId: guard.executionId, toolId: tool.id },
     });
-    return finishCall(call, scope, guard.executionId, tool, await limited, startedAt, draft.approvalId);
+    return finishCall(
+      call,
+      scope,
+      guard.executionId,
+      tool,
+      await limited,
+      startedAt,
+      draft.approvalId,
+    );
   }
 
   /**

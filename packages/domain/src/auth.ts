@@ -52,10 +52,7 @@ export interface AuthStore {
    * One transaction: compare in constant time, consume the token (compare-and-set), create the
    * owner and the first session, revoke any bearer session (a fresh pairing resets trust), and audit. Two concurrent attempts cannot both succeed.
    */
-  pair(input: {
-    readonly presentedHash: string;
-    readonly session: NewSession;
-  }): PairOutcome;
+  pair(input: { readonly presentedHash: string; readonly session: NewSession }): PairOutcome;
   createSession(session: NewSession): AuthSession;
   /** Not revoked, not past its absolute expiry and not idle for too long. Else null. */
   findActiveSession(tokenHash: string, kind: SessionKind): AuthSession | null;

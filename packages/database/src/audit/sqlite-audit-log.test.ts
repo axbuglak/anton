@@ -28,7 +28,7 @@ const DAY = 24 * 60 * 60 * 1000;
 interface Rig {
   readonly log: AuditLog & AuditRetention;
   readonly db: SqliteDatabase | undefined;
-  advance(ms: number): void;
+  readonly advance: (ms: number) => void;
   readonly failures: string[];
 }
 
@@ -140,19 +140,27 @@ describe.each([
     const bad = (metadata: Record<string, string | number | boolean>) => {
       log.record({ ...runStarted("run_a"), metadata });
     };
-    expect(() => bad({ conversationId: "conv_1", note: SECRET })).toThrow(AuditError);
-    expect(() => bad({})).toThrow(AuditError);
-    expect(() => bad({ conversationId: "not an id" })).toThrow(AuditError);
-    expect(() => log.record({ ...runStarted("run_a"), resourceId: "conv_9" })).toThrow(AuditError);
-    expect(() => log.record({ ...runStarted("run_a"), type: "bogus" as never })).toThrow(
-      AuditError,
-    );
+    expect(() => {
+      bad({ conversationId: "conv_1", note: SECRET });
+    }).toThrow(AuditError);
+    expect(() => {
+      bad({});
+    }).toThrow(AuditError);
+    expect(() => {
+      bad({ conversationId: "not an id" });
+    }).toThrow(AuditError);
+    expect(() => {
+      log.record({ ...runStarted("run_a"), resourceId: "conv_9" });
+    }).toThrow(AuditError);
+    expect(() => {
+      log.record({ ...runStarted("run_a"), type: "bogus" as never });
+    }).toThrow(AuditError);
     expect(log.list({}).items).toEqual([]);
   });
 
   it("rejects the approval summary text: only its length is allowed", () => {
     const { log } = makeRig();
-    expect(() =>
+    expect(() => {
       log.record({
         type: "approval.created",
         actor: "system",
@@ -166,19 +174,19 @@ describe.each([
           expiresAt: "2026-03-04T05:16:07.000Z",
           summary: `Create ${SECRET}`,
         },
-      }),
-    ).toThrow(AuditError);
+      });
+    }).toThrow(AuditError);
   });
 
   it("caps metadata and id sizes", () => {
     const { log } = makeRig();
     expect(MAX_AUDIT_METADATA_CHARS).toBe(1024);
-    expect(() =>
+    expect(() => {
       log.record({
         ...runStarted("run_a"),
         metadata: { conversationId: `conv_${"a".repeat(70)}` },
-      }),
-    ).toThrow(AuditError);
+      });
+    }).toThrow(AuditError);
   });
 
   it("telemetry never throws and reports the code and type only", () => {
@@ -274,12 +282,18 @@ describe("audit_events table (sqlite)", () => {
     const rig = sqliteRig();
     rig.log.record(runStarted("run_a"));
     const db = rig.db as SqliteDatabase;
-    expect(() => db.exec("UPDATE audit_events SET actor = 'user'")).toThrow(/append-only/);
-    expect(() => db.exec("DELETE FROM audit_events")).toThrow(/append-only/);
-    expect(() =>
-      db.exec("INSERT INTO audit_retention_gate (id, cutoff) VALUES (2, NULL)"),
-    ).toThrow();
-    expect(() => db.exec("DELETE FROM audit_retention_gate")).toThrow();
+    expect(() => {
+      db.exec("UPDATE audit_events SET actor = 'user'");
+    }).toThrow(/append-only/);
+    expect(() => {
+      db.exec("DELETE FROM audit_events");
+    }).toThrow(/append-only/);
+    expect(() => {
+      db.exec("INSERT INTO audit_retention_gate (id, cutoff) VALUES (2, NULL)");
+    }).toThrow();
+    expect(() => {
+      db.exec("DELETE FROM audit_retention_gate");
+    }).toThrow();
     expect(db.prepare("SELECT count(*) AS n FROM audit_events").get()).toEqual({ n: 1 });
   });
 
@@ -291,7 +305,9 @@ describe("audit_events table (sqlite)", () => {
     const db = rig.db as SqliteDatabase;
     expect(db.prepare("SELECT cutoff FROM audit_retention_gate").get()).toEqual({ cutoff: null });
     rig.log.record(runStarted("run_b"));
-    expect(() => db.exec("DELETE FROM audit_events")).toThrow(/append-only/);
+    expect(() => {
+      db.exec("DELETE FROM audit_events");
+    }).toThrow(/append-only/);
   });
 
   it("a prune that fails rolls back and leaves the gate closed", () => {
@@ -326,12 +342,12 @@ describe("audit_events table (sqlite)", () => {
         .run(seq, id);
     expect(() => row("aud_000001", null)).toThrow(/append-only/);
     expect(() => row("aud_other", 1)).toThrow(/append-only/);
-    expect(() =>
+    expect(() => {
       db.exec(
         `REPLACE INTO audit_events (seq, id, occurred_at, actor, event_type, resource_type, resource_id, metadata)
          VALUES (1, 'aud_zzz', '2026-03-04T05:06:07.000Z', 'user', 'run.started', 'run', 'run_x', '{}')`,
-      ),
-    ).toThrow(/append-only/);
+      );
+    }).toThrow(/append-only/);
     expect(() => row("aud_new", null)).not.toThrow();
     expect(db.prepare("SELECT count(*) AS n FROM audit_events").get()).toEqual({ n: 2 });
     expect(rig.log.list({}).items[0]?.type).toBe("run.started");
@@ -339,9 +355,9 @@ describe("audit_events table (sqlite)", () => {
 
   it("refuses a gate cutoff in the future even from raw SQL", () => {
     const db = sqliteRig().db as SqliteDatabase;
-    expect(() =>
-      db.exec("UPDATE audit_retention_gate SET cutoff = '2999-01-01T00:00:00.000Z'"),
-    ).toThrow(/future/);
+    expect(() => {
+      db.exec("UPDATE audit_retention_gate SET cutoff = '2999-01-01T00:00:00.000Z'");
+    }).toThrow(/future/);
   });
 
   it("returns the readable rows and flags a corrupt one by seq only", () => {

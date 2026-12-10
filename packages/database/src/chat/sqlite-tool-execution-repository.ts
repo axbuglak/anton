@@ -110,7 +110,8 @@ export function createSqliteToolExecutionRepository(
   function auditExecuted(execution: ToolExecution): void {
     if (execution.status === "running") return;
     const started = Date.parse(execution.startedAt);
-    const completed = execution.completedAt === null ? Number.NaN : Date.parse(execution.completedAt);
+    const completed =
+      execution.completedAt === null ? Number.NaN : Date.parse(execution.completedAt);
     deps.audit?.recordTelemetry({
       type: "tool.executed",
       actor: "system",
@@ -121,9 +122,13 @@ export function createSqliteToolExecutionRepository(
         ...(execution.toolId === null ? {} : { toolId: execution.toolId }),
         ...(execution.argumentsHash === null ? {} : { argumentsHash: execution.argumentsHash }),
         status: execution.status,
-        ...(execution.rejectionReason === null ? {} : { rejectionReason: execution.rejectionReason }),
+        ...(execution.rejectionReason === null
+          ? {}
+          : { rejectionReason: execution.rejectionReason }),
         ...(execution.failureCode === null ? {} : { failureCode: execution.failureCode }),
-        ...(Number.isNaN(completed - started) ? {} : { durationMs: Math.max(0, completed - started) }),
+        ...(Number.isNaN(completed - started)
+          ? {}
+          : { durationMs: Math.max(0, completed - started) }),
         ...(execution.resultChars === null ? {} : { resultChars: execution.resultChars }),
         ...(execution.status === "succeeded" ? { truncated: execution.truncated } : {}),
       },

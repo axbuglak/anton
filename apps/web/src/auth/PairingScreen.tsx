@@ -1,5 +1,5 @@
 import { ApiError } from "@anton/api-client";
-import { useState, type FormEvent, type ReactElement } from "react";
+import { useState, type SyntheticEvent, type ReactElement } from "react";
 import { useApiClient } from "../app/ApiProvider.js";
 
 const MAX_TOKEN_CHARS = 128;
@@ -30,7 +30,7 @@ export function PairingScreen({ onPaired }: Props): ReactElement {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  function submit(event: FormEvent): void {
+  function submit(event: SyntheticEvent): void {
     event.preventDefault();
     if (busy || token.trim() === "") return;
     const presented = token.trim();

@@ -359,7 +359,8 @@ export function registerAuth(app: FastifyInstance, deps: AuthDeps): void {
 export function registerLocalhostActor(app: FastifyInstance): void {
   app.decorateRequest("actor", null);
   app.decorateRequest("credential", null);
-  app.addHook("onRequest", async (request) => {
+  app.addHook("onRequest", (request) => {
     request.actor = LOCALHOST_ACTOR;
+    return Promise.resolve();
   });
 }

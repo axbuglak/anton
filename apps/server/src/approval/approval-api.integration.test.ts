@@ -68,6 +68,14 @@ async function post(app: FastifyInstance, id: string, action: string, payload?: 
   });
 }
 
+/** Light-my-request returns `any` from json(); this gives the few fields these tests read a type. */
+function jsonBody(response: { json: () => unknown }): {
+  error: { code: string };
+  arguments: unknown;
+} {
+  return response.json() as { error: { code: string }; arguments: unknown };
+}
+
 describe("approval routes", () => {
   it("lists pending approvals without arguments and serves them only in the detail", async () => {
     const { session, app } = await setup();
@@ -127,7 +135,7 @@ describe("approval routes", () => {
       argumentsHash: firstApproval.argumentsHash,
     });
     expect(late.statusCode).toBe(409);
-    expect(late.json().error.code).toBe("approval_stale");
+    expect(jsonBody(late).error.code).toBe("approval_stale");
 
     session.provider.enqueue([...toolCall("call_2", CREATE_ARGS)]);
     session.provider.enqueue(textScript("Saved it."));
@@ -165,7 +173,7 @@ describe("approval routes", () => {
       url: `/api/v1/approvals/${approval.id}`,
       headers: HEADERS,
     });
-    expect(closed.json().arguments).toEqual({ state: "not_shown" });
+    expect(jsonBody(closed).arguments).toEqual({ state: "not_shown" });
     expect(closed.body).not.toContain("umbrella");
   });
 
@@ -178,7 +186,7 @@ describe("approval routes", () => {
 
     const response = await post(app, approval.id, "approve", { argumentsHash: "0".repeat(64) });
     expect(response.statusCode).toBe(409);
-    expect(response.json().error.code).toBe("approval_hash_mismatch");
+    expect(jsonBody(response).error.code).toBe("approval_hash_mismatch");
     expect(session.services.repositories.approvals.get(approval.id)?.status).toBe("pending");
     expect(session.services.repositories.runs.get(runId)?.status).toBe("awaiting_approval");
   });
@@ -195,7 +203,7 @@ describe("approval routes", () => {
       argumentsHash: approval.argumentsHash,
     });
     expect(response.statusCode).toBe(409);
-    expect(response.json().error.code).toBe("approval_expired");
+    expect(jsonBody(response).error.code).toBe("approval_expired");
   });
 
   it("validates input: unknown id 404, malformed id 400, actor and extra fields refused", async () => {
@@ -310,7 +318,7 @@ describe("approval routes", () => {
       argumentsHash: approval.argumentsHash,
     });
     expect(response.statusCode).toBe(409);
-    expect(response.json().error.code).toBe("approval_not_reviewable");
+    expect(jsonBody(response).error.code).toBe("approval_not_reviewable");
     expect(session.services.repositories.approvals.get(approval.id)?.status).toBe("pending");
   });
 

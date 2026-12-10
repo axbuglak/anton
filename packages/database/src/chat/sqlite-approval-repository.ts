@@ -162,7 +162,12 @@ export function createSqliteApprovalRepository(
   // change rolls back with it.
   function audit(
     approval: Approval,
-    type: "approval.created" | "approval.decided" | "approval.consumed" | "approval.expired" | "approval.revoked",
+    type:
+      | "approval.created"
+      | "approval.decided"
+      | "approval.consumed"
+      | "approval.expired"
+      | "approval.revoked",
     actor: "user" | "system",
     extra: Readonly<Record<string, string | number | boolean>> = {},
   ): void {
@@ -204,9 +209,14 @@ export function createSqliteApprovalRepository(
     const now = nowIso();
     const status = APPROVAL_DECISION_STATUS[decision];
     return withinTransaction(db, () =>
-      auditChange(result(id, decideIfPending.get(status, now, actor, id, now)), "approval.decided", actor, {
-        status,
-      }),
+      auditChange(
+        result(id, decideIfPending.get(status, now, actor, id, now)),
+        "approval.decided",
+        actor,
+        {
+          status,
+        },
+      ),
     );
   }
 

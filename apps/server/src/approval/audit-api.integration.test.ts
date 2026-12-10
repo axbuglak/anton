@@ -31,7 +31,10 @@ async function finishedRun(): Promise<{ session: Session; runId: string }> {
   vaults.push(fixture);
   const session = createRig({ vault: fixture }).start();
   session.provider.enqueue([
-    { type: "tool-call-complete", toolCall: { id: "c1", name: "obsidian.create", arguments: CREATE_ARGS } },
+    {
+      type: "tool-call-complete",
+      toolCall: { id: "c1", name: "obsidian.create", arguments: CREATE_ARGS },
+    },
     { type: "done", finishReason: "tool_calls" },
   ]);
   session.provider.enqueue(textScript("Saved it."));
@@ -97,9 +100,7 @@ describe("GET /api/v1/audit", () => {
     const get = (query: string) =>
       app.inject({ method: "GET", url: `/api/v1/audit?${query}`, headers: HEADERS });
 
-    const policy = auditPageSchema.parse(
-      (await get(`runId=${runId}&type=policy.decision`)).json(),
-    );
+    const policy = auditPageSchema.parse((await get(`runId=${runId}&type=policy.decision`)).json());
     expect(policy.items).toHaveLength(2);
 
     const first = auditPageSchema.parse((await get(`runId=${runId}&limit=4`)).json());
@@ -118,9 +119,7 @@ describe("GET /api/v1/audit", () => {
     expect((await get("from=yesterday")).statusCode).toBe(400);
     expect((await get("cursor=garbage")).statusCode).toBe(400);
     expect((await get("extra=1")).statusCode).toBe(400);
-    const future = auditPageSchema.parse(
-      (await get("from=2999-01-01T00:00:00.000Z")).json(),
-    );
+    const future = auditPageSchema.parse((await get("from=2999-01-01T00:00:00.000Z")).json());
     expect(future.items).toEqual([]);
   });
 

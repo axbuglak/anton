@@ -370,7 +370,8 @@ const envSchema = envObjectSchema.superRefine((values, context) => {
   if (values.ANTON_AUTH_MODE === "required" && values.ANTON_COOKIE_SECURE !== "false") {
     // A token over cleartext http is readable by anyone on the path. Loopback http is fine.
     const cleartext = (values.ANTON_ALLOWED_ORIGINS ?? []).some(
-      (origin) => origin.startsWith("http://") && !LOOPBACK_ORIGIN_HOSTS.includes(new URL(origin).hostname),
+      (origin) =>
+        origin.startsWith("http://") && !LOOPBACK_ORIGIN_HOSTS.includes(new URL(origin).hostname),
     );
     if (cleartext) {
       context.addIssue({

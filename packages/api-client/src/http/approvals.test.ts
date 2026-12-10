@@ -32,7 +32,10 @@ function json(body: unknown, status = 200): Response {
 function clientWith(respond: () => Response) {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetch: FetchLike = (input, init) => {
-    calls.push({ url: String(input), init: init ?? {} });
+    calls.push({
+      url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      init: init ?? {},
+    });
     return Promise.resolve(respond());
   };
   return { client: createApiClient({ baseUrl: "http://x", fetch }), calls };
@@ -70,8 +73,8 @@ describe("approval client methods", () => {
       `http://x/api/v1/approvals/${ID}/reject`,
     ]);
     expect(calls.map((call) => call.init.method)).toEqual(["POST", "POST"]);
-    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ argumentsHash: HASH });
-    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({});
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ argumentsHash: HASH });
+    expect(JSON.parse(calls[1]?.init.body as string)).toEqual({});
   });
 
   it("maps a stale answer to an ApiError and refuses a malformed id before any request", async () => {

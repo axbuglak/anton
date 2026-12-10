@@ -96,12 +96,8 @@ describe("ApprovalCard", () => {
 
     expect(approve).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledWith("apr_01", { argumentsHash: HASH });
-    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Reject" }).disabled).toBe(true);
     expect(screen.queryByText(/Approved\./)).toBeNull();
 
     await act(async () => {
@@ -215,7 +211,7 @@ describe("ApprovalCard failures and limits", () => {
     show(detail(), { approve });
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     expect(await screen.findByText(/could not be sent/)).toBeTruthy();
-    const again = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    const again = screen.getByRole<HTMLButtonElement>("button", { name: "Approve" });
     expect(again.disabled).toBe(false);
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
   });

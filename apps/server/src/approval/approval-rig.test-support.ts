@@ -68,6 +68,8 @@ export interface RigOptions {
   readonly vault?: VaultFixture;
   readonly rememberEnabled?: boolean;
   readonly ttlMs?: number;
+  /** Exact secret values the redactor must mask (stands in for the gateway key). */
+  readonly redactionLiterals?: readonly string[];
   readonly writableFolders?: readonly string[];
   /** Runs inside `policy.evaluate`, before the real decision: lets a test cancel at that moment. */
   readonly beforePolicy?: (runId: string, session: () => Session) => void;
@@ -99,6 +101,7 @@ export function createRig(options: RigOptions = {}) {
       error: (fields: unknown, message?: string) => logs.push(JSON.stringify([fields, message])),
       debug: (fields: unknown, message?: string) => logs.push(JSON.stringify([fields, message])),
     });
+    const redactor = createRedactor({ literals: options.redactionLiterals ?? [] });
     const granted = new Set<Permission>();
     if (options.vault !== undefined) {
       registerObsidianTools(registry, options.vault.memory);
@@ -127,7 +130,7 @@ export function createRig(options: RigOptions = {}) {
       registry,
       clock,
       ids,
-      redact: createRedactor({ literals: [] }),
+      redact: redactor,
       ...(options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
     });
     const provider = new FakeProvider();
@@ -137,7 +140,7 @@ export function createRig(options: RigOptions = {}) {
       logger: capture,
       systemPrompt: TEST_SYSTEM_PROMPT,
       contextBudgetTokens: TEST_CONTEXT_BUDGET_TOKENS,
-      redactor: createRedactor({ literals: [] }),
+      redactor,
       clock,
       ids,
       audit,

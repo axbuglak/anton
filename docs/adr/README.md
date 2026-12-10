@@ -46,4 +46,6 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0038](0038-approval-records-and-hashing.md)                         | Approval records, canonical hashing and single use      | Accepted | 2026-12-09 |
 | [0039](0039-run-pause-and-resume.md)                                 | Run pause and resume on approval                        | Accepted | 2026-12-10 |
 | [0040](0040-approval-api-and-ui.md)                                  | Approval API and UI                                     | Accepted | 2026-12-10 |
-| [0042](0042-client-auth-and-sessions.md)                              | Client authentication and sessions                      | Accepted | 2026-12-10 |
+| [0041](0041-audit-events.md)                                         | Audit events                                            | Accepted | 2026-12-10 |
+| [0042](0042-client-auth-and-sessions.md)                             | Client authentication and sessions                      | Accepted | 2026-12-10 |
+| [0043](0043-security-test-suite.md)                                  | Security test suite and its required-cases manifest     | Accepted | 2026-12-10 |

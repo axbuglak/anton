@@ -37,7 +37,10 @@ export type AuditPageDto = z.infer<typeof auditPageSchema>;
 const ISO = z.string().max(40);
 
 export const auditQuerySchema = z.strictObject({
-  runId: z.string().regex(/^run_[A-Za-z0-9]{1,64}$/).optional(),
+  runId: z
+    .string()
+    .regex(/^run_[A-Za-z0-9]{1,64}$/)
+    .optional(),
   type: z.enum(AUDIT_EVENT_TYPES).optional(),
   from: ISO.optional(),
   to: ISO.optional(),

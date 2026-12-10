@@ -54,8 +54,10 @@ describe("AuthGate", () => {
 
     await screen.findByText("app open");
     expect(pair).toHaveBeenCalledWith({ token: "secret-setup-token" });
-    expect(JSON.stringify({ ...window.localStorage })).not.toContain("secret-setup-token");
-    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain("secret-setup-token");
+    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain("secret-setup-token");
+    expect(JSON.stringify(Object.entries(window.sessionStorage))).not.toContain(
+      "secret-setup-token",
+    );
   });
 
   it("shows a fixed message for a refused token and does not loop", async () => {
@@ -148,6 +150,6 @@ describe("SessionsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
     await screen.findByRole("alert");
     expect(screen.getByText("Phone")).toBeDefined();
-    await act(async () => undefined);
+    await act(() => Promise.resolve());
   });
 });

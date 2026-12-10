@@ -34,16 +34,22 @@ export function createSessionStreams(options: SessionStreamsOptions = {}): Sessi
       return handle;
     });
   const clearTimer =
-    options.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+    options.clearTimer ??
+    ((handle) => {
+      clearTimeout(handle as ReturnType<typeof setTimeout>);
+    });
   const bySession = new Map<string, Set<ServerResponse>>();
   return {
     register(sessionId, response, endsAtMs) {
       if (endsAtMs !== undefined) {
         const arm = (): unknown =>
-          setTimer(() => {
-            if (nowMs() >= endsAtMs) response.destroy();
-            else timer = arm();
-          }, Math.min(Math.max(endsAtMs - nowMs(), 0), MAX_TIMER_MS));
+          setTimer(
+            () => {
+              if (nowMs() >= endsAtMs) response.destroy();
+              else timer = arm();
+            },
+            Math.min(Math.max(endsAtMs - nowMs(), 0), MAX_TIMER_MS),
+          );
         let timer = arm();
         response.once("close", () => {
           clearTimer(timer);

@@ -47,8 +47,17 @@ export function startAuditRetentionJob(parts: {
   runOnce();
   if (retentionDays <= 0) return { runOnce, stop: () => undefined };
   const schedule = parts.setIntervalFn ?? ((callback, ms) => setInterval(callback, ms));
-  const clear = parts.clearIntervalFn ?? ((handle) => clearInterval(handle as NodeJS.Timeout));
+  const clear =
+    parts.clearIntervalFn ??
+    ((handle) => {
+      clearInterval(handle as NodeJS.Timeout);
+    });
   const handle = schedule(runOnce, AUDIT_PRUNE_INTERVAL_MS);
   handle.unref();
-  return { runOnce, stop: () => clear(handle) };
+  return {
+    runOnce,
+    stop: () => {
+      clear(handle);
+    },
+  };
 }

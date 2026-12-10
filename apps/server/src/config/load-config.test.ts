@@ -859,7 +859,10 @@ describe("loadConfig audit retention", () => {
     });
 
     it("refuses a wildcard origin", () => {
-      const error = captureConfigError({ ...REMOTE, ANTON_ALLOWED_ORIGINS: "https://*.example.test" });
+      const error = captureConfigError({
+        ...REMOTE,
+        ANTON_ALLOWED_ORIGINS: "https://*.example.test",
+      });
       expect(error.issues.map((issue) => issue.variable)).toContain("ANTON_ALLOWED_ORIGINS");
     });
 
@@ -877,15 +880,19 @@ describe("loadConfig audit retention", () => {
         ANTON_AUTH_MODE: "required",
         ANTON_ALLOWED_ORIGINS: "http://anton.tail.test",
       };
-      expect(captureConfigError(env).issues.map((i) => i.variable)).toEqual(["ANTON_ALLOWED_ORIGINS"]);
+      expect(captureConfigError(env).issues.map((i) => i.variable)).toEqual([
+        "ANTON_ALLOWED_ORIGINS",
+      ]);
       expect(loadConfig({ ...env, ANTON_COOKIE_SECURE: "false" }).auth.cookieSecure).toBe(false);
-      expect(() => loadConfig({ ...env, ANTON_ALLOWED_ORIGINS: "http://localhost:5173" })).not.toThrow();
+      expect(() =>
+        loadConfig({ ...env, ANTON_ALLOWED_ORIGINS: "http://localhost:5173" }),
+      ).not.toThrow();
     });
 
     it("refuses a bad ANTON_COOKIE_SECURE value", () => {
-      expect(captureConfigError({ ANTON_COOKIE_SECURE: "maybe" }).issues.map((i) => i.variable)).toEqual([
-        "ANTON_COOKIE_SECURE",
-      ]);
+      expect(
+        captureConfigError({ ANTON_COOKIE_SECURE: "maybe" }).issues.map((i) => i.variable),
+      ).toEqual(["ANTON_COOKIE_SECURE"]);
     });
 
     it("refuses an unknown mode without echoing it", () => {

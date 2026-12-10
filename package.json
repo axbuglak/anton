@@ -18,6 +18,7 @@
     "format:check": "prettier --check .",
     "docs:check": "node infrastructure/scripts/check-docs.mjs",
     "test": "vitest run",
+    "test:security": "vitest run apps/server/src/security",
     "test:live": "vitest run --config vitest.live.config.ts",
     "provider:ask": "pnpm --filter @anton/server provider:ask",
     "auth:revoke-all": "pnpm --filter @anton/server auth:revoke-all",

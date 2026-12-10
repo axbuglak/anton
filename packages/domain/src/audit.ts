@@ -282,7 +282,9 @@ function fits(kind: Kind, value: unknown): boolean {
     case "flag":
       return typeof value === "boolean";
     case "count":
-      return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT;
+      return (
+        typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT
+      );
   }
 }
 
@@ -338,7 +340,10 @@ export function validateNewAuditEvent(input: NewAuditEvent): NewAuditEvent & {
   if (typeof resourceId !== "string" || !ID_PATTERN.test(resourceId)) fail();
   if (!resourceId.startsWith(RESOURCE_ID_PREFIX[resourceType])) fail();
   const run = runId === undefined || runId === null ? null : runId;
-  if (run !== null && (typeof run !== "string" || !run.startsWith("run_") || !ID_PATTERN.test(run))) {
+  if (
+    run !== null &&
+    (typeof run !== "string" || !run.startsWith("run_") || !ID_PATTERN.test(run))
+  ) {
     fail();
   }
   if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) fail();
@@ -358,7 +363,10 @@ export function validateAuditQuery(query: AuditQuery): void {
     throw new AuditError("invalid_query");
   };
   if (query.type !== undefined && !isAuditEventType(query.type)) bad();
-  if (query.runId !== undefined && !(query.runId.startsWith("run_") && ID_PATTERN.test(query.runId))) {
+  if (
+    query.runId !== undefined &&
+    !(query.runId.startsWith("run_") && ID_PATTERN.test(query.runId))
+  ) {
     bad();
   }
   for (const bound of [query.from, query.to]) {
@@ -371,5 +379,7 @@ export function validateAuditQuery(query: AuditQuery): void {
   ) {
     bad();
   }
-  if (query.order !== undefined && query.order !== "asc" && query.order !== "desc") bad();
+  // Widened on purpose: the query may come from an untyped boundary.
+  const order: string | undefined = query.order;
+  if (order !== undefined && order !== "asc" && order !== "desc") bad();
 }

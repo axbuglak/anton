@@ -149,9 +149,7 @@ describe("audit trail of the approval flow", () => {
     await vi.waitFor(() => {
       expect(timeline(session, runId)).toContain("run.finished");
     });
-    const rows = JSON.stringify(
-      session.db.prepare("SELECT * FROM audit_events").all(),
-    );
+    const rows = JSON.stringify(session.db.prepare("SELECT * FROM audit_events").all());
     expect(rows).not.toContain(SECRET);
     expect(rows).not.toContain("Zwiebelkuchen");
     expect(rows).not.toContain("Anton/Inbox");

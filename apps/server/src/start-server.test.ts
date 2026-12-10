@@ -489,10 +489,10 @@ describe("startServer vault tools", () => {
       created.push(timer);
       return timer;
     }) as typeof setInterval;
-    globalThis.clearInterval = ((timer: Parameters<typeof clearInterval>[0]) => {
+    globalThis.clearInterval = (timer: Parameters<typeof clearInterval>[0]) => {
       cleared.push(timer);
       realClear(timer);
-    }) as typeof clearInterval;
+    };
     try {
       const config = loadConfig({
         NODE_ENV: "test",

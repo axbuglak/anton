@@ -131,7 +131,15 @@ export function createSqliteAuthStore(db: SqliteDatabase, deps: SqliteAuthStoreD
   function insertNew(session: NewSession, at: string): AuthSession {
     assertNewSession(session);
     const id = deps.ids.next("ses");
-    insertSession.run(id, session.tokenHash, session.kind, session.label, at, at, session.expiresAt);
+    insertSession.run(
+      id,
+      session.tokenHash,
+      session.kind,
+      session.label,
+      at,
+      at,
+      session.expiresAt,
+    );
     return {
       id,
       kind: session.kind,
@@ -235,7 +243,12 @@ export function createSqliteAuthStore(db: SqliteDatabase, deps: SqliteAuthStoreD
       return withTransaction(db, () => {
         const rows = revokeEvery.all(now());
         for (const row of rows) {
-          audit("auth.session_revoked", String(row["id"]), row["kind"] === "web" ? "web" : "bearer", "system");
+          audit(
+            "auth.session_revoked",
+            String(row["id"]),
+            row["kind"] === "web" ? "web" : "bearer",
+            "system",
+          );
         }
         return rows.length;
       });

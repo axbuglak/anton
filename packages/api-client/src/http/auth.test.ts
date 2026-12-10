@@ -16,7 +16,10 @@ function stub(body: unknown): { fetch: typeof fetch; calls: { url: string; init:
   return {
     calls,
     fetch: (input, init) => {
-      calls.push({ url: String(input), init: init ?? {} });
+      calls.push({
+        url: typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        init: init ?? {},
+      });
       return Promise.resolve(
         new Response(JSON.stringify(body), {
           status: 200,

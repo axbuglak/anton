@@ -15,7 +15,9 @@ try {
     clock: createSystemClock(),
     ids: createIdGenerator(),
   });
-  console.log(`Revoked ${String(store.revokeAll())} session(s). Restart the server for a new setup token.`);
+  console.log(
+    `Revoked ${String(store.revokeAll())} session(s). Restart the server for a new setup token.`,
+  );
 } finally {
   database.close();
 }

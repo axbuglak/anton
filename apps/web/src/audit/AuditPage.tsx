@@ -46,7 +46,13 @@ export function AuditPage(): ReactElement {
       {audit.status === "failed" ? (
         <p role="alert">
           The activity log could not be loaded.{" "}
-          <button type="button" className="button" onClick={audit.retry}>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              audit.retry();
+            }}
+          >
             Try again
           </button>
         </p>
@@ -88,7 +94,9 @@ export function AuditPage(): ReactElement {
           type="button"
           className="button"
           disabled={audit.loadingMore}
-          onClick={audit.loadMore}
+          onClick={() => {
+            audit.loadMore();
+          }}
         >
           {audit.loadingMore ? "Loading…" : "Load more"}
         </button>

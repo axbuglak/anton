@@ -328,7 +328,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             () => {
               if (sweepTimer !== undefined) clearInterval(sweepTimer);
             },
-            () => retentionJob.stop(),
+            () => {
+              retentionJob.stop();
+            },
             () => watchedMemory?.close(),
             () => chatServices.shutdown(),
           ]),

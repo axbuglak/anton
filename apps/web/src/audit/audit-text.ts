@@ -8,7 +8,14 @@ const SHORT_HASH_CHARS = 12;
 const MAX_FIELD = 120;
 
 /** Metadata keys whose value says what happened (a status or a reason), in display order. */
-const OUTCOME_KEYS = ["status", "decision", "reason", "rejectionReason", "failureCode", "code"] as const;
+const OUTCOME_KEYS = [
+  "status",
+  "decision",
+  "reason",
+  "rejectionReason",
+  "failureCode",
+  "code",
+] as const;
 
 export function safe(value: string): string {
   return displayText(value, MAX_FIELD);

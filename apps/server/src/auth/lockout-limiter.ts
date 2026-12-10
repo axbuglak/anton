@@ -14,8 +14,7 @@ export interface LockoutOptions {
 }
 
 export type LockoutCheck =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly retryAfterSeconds: number };
+  { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
 
 /**
  * In-memory failure lockout with exponential backoff (single process, ADR-0042). Keys are a few

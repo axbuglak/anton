@@ -341,7 +341,7 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         path: approvalActionPath(id, "approve"),
         body: { argumentsHash: callOptions.argumentsHash },
         schema: decideApprovalResponseSchema,
-        signal: callOptions?.signal,
+        signal: callOptions.signal,
       })),
 
     reject: (id, callOptions) =>
@@ -370,6 +370,15 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
 
 function withoutSignal(options: AuditListOptions | undefined): AuditPathQuery {
   if (options === undefined) return {};
-  const { signal: _signal, ...query } = options;
-  return query;
+  // Pick the path fields only, so the abort signal never reaches the URL.
+  const { runId, type, from, to, limit, order, cursor } = options;
+  return {
+    ...(runId !== undefined && { runId }),
+    ...(type !== undefined && { type }),
+    ...(from !== undefined && { from }),
+    ...(to !== undefined && { to }),
+    ...(limit !== undefined && { limit }),
+    ...(order !== undefined && { order }),
+    ...(cursor !== undefined && { cursor }),
+  };
 }

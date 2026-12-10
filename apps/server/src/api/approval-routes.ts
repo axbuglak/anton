@@ -89,12 +89,16 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: ApprovalApiDe
   app.post(`${APPROVAL_PATH}/approve`, async (request, reply) => {
     const { id } = parseParams(approvalParamsSchema, request.params);
     const body = parseBody(approveRequestSchema, request.body ?? {});
-    return reply.status(HTTP_OK).send(decide(id, "approve", body.argumentsHash, true, actorOf(request).actor));
+    return reply
+      .status(HTTP_OK)
+      .send(decide(id, "approve", body.argumentsHash, true, actorOf(request).actor));
   });
 
   app.post(`${APPROVAL_PATH}/reject`, async (request, reply) => {
     const { id } = parseParams(approvalParamsSchema, request.params);
     parseBody(rejectRequestSchema, request.body ?? {});
-    return reply.status(HTTP_OK).send(decide(id, "reject", undefined, false, actorOf(request).actor));
+    return reply
+      .status(HTTP_OK)
+      .send(decide(id, "reject", undefined, false, actorOf(request).actor));
   });
 }

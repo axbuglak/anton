@@ -8,3 +8,9 @@ status: stable
 ---
 
 Decision record: docs/adr/0042-client-auth-and-sessions.md. Single user. Default-deny hook with a route-enumeration test. Sessions stored as SHA-256 of 256-bit tokens, `__Host-` HttpOnly SameSite=Strict cookie or bearer. Cookie writes need X-Anton-Client and an allowed Origin. Pairing token is shown once on the console and recovers only when no session is active. Migration 0010 rebuilds audit_events for auth event types. Related: [[decisions/audit-events]], [[decisions/approval-api-and-ui]]. Future: passkeys, OAuth, multi-user as a separate ADR.
+
+# Related Concepts
+- [Audit events (P5-05)](audit-events.md)
+- [Approval API and UI (P5-04)](approval-api-and-ui.md)
+- [Policy engine and approval hard stop (P5-01)](policy-engine.md)
+- [Approval integrity](../requirements/approval-integrity.md)

@@ -22,3 +22,4 @@ Recorded in docs/adr/0041-audit-events.md (ADR-0041). Verified with the fake pro
 - [Approval records and argument hashing (P5-02)](approval-records-and-hashing.md)
 - [Run pause and resume on approval (P5-03)](run-pause-and-resume.md)
 - [Approval integrity](../requirements/approval-integrity.md)
+- [Client authentication and sessions (P5-06)](client-auth-and-sessions.md)

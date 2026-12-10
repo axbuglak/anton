@@ -37,7 +37,16 @@ export interface TestClock extends Clock {
 // Counter ids are zero-padded so their text order equals their creation order,
 // like ULIDs created in sequence, and they still satisfy the id-shape rules.
 export function createTestIds(): IdGenerator {
-  const counters: Record<IdPrefix, number> = { conv: 0, msg: 0, run: 0, exec: 0, mem: 0, apr: 0, aud: 0, ses: 0 };
+  const counters: Record<IdPrefix, number> = {
+    conv: 0,
+    msg: 0,
+    run: 0,
+    exec: 0,
+    mem: 0,
+    apr: 0,
+    aud: 0,
+    ses: 0,
+  };
   return {
     next(prefix) {
       counters[prefix] += 1;

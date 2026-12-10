@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import type { Clock } from "@anton/domain";
 import { describe, expect, it } from "vitest";
 import { stallingScript } from "../application/chat-test-harness.js";
-import { ApiHarness, useApiHarness, type HttpResponse } from "../api/api-test-harness.js";
+import type { ApiHarness } from "../api/api-test-harness.js";
+import { useApiHarness, type HttpResponse } from "../api/api-test-harness.js";
 import { waitUntil } from "../sse/sse.test-support.js";
 import { PUBLIC_ROUTES, SESSION_LIFETIME_MS } from "./register-auth.js";
 import { announceSetupToken, SETUP_TOKEN_LINE_PREFIX } from "./setup-token.js";
@@ -42,7 +43,11 @@ async function rig(): Promise<Rig> {
 }
 
 function issueToken(r: Rig): string {
-  announceSetupToken({ store: r.harness.authStore, clock: r.clock, show: (line) => r.shown.push(line) });
+  announceSetupToken({
+    store: r.harness.authStore,
+    clock: r.clock,
+    show: (line) => r.shown.push(line),
+  });
   const line = r.shown.at(-1) ?? "";
   return line.slice(SETUP_TOKEN_LINE_PREFIX.length).split(" ")[0] ?? "";
 }
@@ -62,7 +67,11 @@ async function pair(r: Rig): Promise<{ cookie: string; token: string; response: 
   return { cookie: cookieOf(response), token, response };
 }
 
-function withCookie(r: Rig, cookie: string, extra: Record<string, string> = {}): Record<string, string> {
+function withCookie(
+  r: Rig,
+  cookie: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
   return { cookie, origin: r.harness.origin, ...CSRF, ...extra };
 }
 
@@ -115,9 +124,9 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
     });
     expect(expired.status).toBe(401);
     expect(wrong.status).toBe(401);
-    expect(JSON.stringify((expired.body as { error: { code: string; message: string } }).error.message)).toBe(
-      JSON.stringify((wrong.body as { error: { message: string } }).error.message),
-    );
+    expect(
+      JSON.stringify((expired.body as { error: { code: string; message: string } }).error.message),
+    ).toBe(JSON.stringify((wrong.body as { error: { message: string } }).error.message));
   });
 
   it("never stores a raw token: the whole database file is scanned", async () => {
@@ -147,9 +156,7 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
       const key = `${route.method} ${route.url}`;
       if (route.method === "HEAD" || route.method === "OPTIONS") continue;
       if (PUBLIC_ROUTES.has(key)) continue;
-      const url = route.url
-        .replace(":id", "run_01ABC")
-        .replace(/:[A-Za-z]+/g, "x");
+      const url = route.url.replace(":id", "run_01ABC").replace(/:[A-Za-z]+/g, "x");
       const response = await r.harness.request(route.method, url, {
         ...(route.method === "GET" ? {} : { json: {} }),
       });
@@ -159,7 +166,10 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
     expect(protectedCount.value).toBeGreaterThan(15);
     // The allowlist names real routes only.
     for (const key of PUBLIC_ROUTES) {
-      expect(r.routes.some((route) => `${route.method} ${route.url}` === key), key).toBe(true);
+      expect(
+        r.routes.some((route) => `${route.method} ${route.url}` === key),
+        key,
+      ).toBe(true);
     }
     // An unknown path is protected too (default deny).
     expect((await r.harness.request("GET", "/api/v1/nothing-here")).status).toBe(401);
@@ -210,12 +220,17 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
   it("rejects expired and idle sessions, and revocation is immediate", async () => {
     const r = await rig();
     const { cookie } = await pair(r);
-    const ok = await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) });
+    const ok = await r.harness.request("GET", "/api/v1/conversations", {
+      headers: withCookie(r, cookie),
+    });
     expect(ok.status).toBe(200);
 
     // Idle: unused for more than 7 days.
     r.clock.advance(8 * MS_PER_DAY);
-    expect((await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) })).status).toBe(401);
+    expect(
+      (await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) }))
+        .status,
+    ).toBe(401);
   });
 
   it("rejects a session past its absolute expiry even when it is kept busy", async () => {
@@ -230,23 +245,33 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
         expect(response.status).toBe(401);
       }
     }
-    expect((await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) })).status).toBe(401);
+    expect(
+      (await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) }))
+        .status,
+    ).toBe(401);
   });
 
   it("lists sessions without secrets, marks the current one, and logout revokes", async () => {
     const r = await rig();
     const { cookie } = await pair(r);
-    const list = await r.harness.request("GET", "/api/v1/auth/sessions", { headers: withCookie(r, cookie) });
+    const list = await r.harness.request("GET", "/api/v1/auth/sessions", {
+      headers: withCookie(r, cookie),
+    });
     const items = (list.body as { items: { current: boolean; label: string }[] }).items;
     expect(items).toHaveLength(1);
     expect(items[0]?.current).toBe(true);
     expect(items[0]?.label).toBe("Test browser");
     expect(list.text).not.toMatch(/token|hash/i);
 
-    const out = await r.harness.request("POST", "/api/v1/auth/logout", { headers: withCookie(r, cookie) });
+    const out = await r.harness.request("POST", "/api/v1/auth/logout", {
+      headers: withCookie(r, cookie),
+    });
     expect(out.status).toBe(200);
     expect(String(out.headers["set-cookie"])).toContain("Max-Age=0");
-    expect((await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) })).status).toBe(401);
+    expect(
+      (await r.harness.request("GET", "/api/v1/conversations", { headers: withCookie(r, cookie) }))
+        .status,
+    ).toBe(401);
   });
 
   it("CSRF: a cookie POST needs the client header and an allowed Origin", async () => {
@@ -272,7 +297,10 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
     const { cookie } = await pair(r);
     const bearer = await bearerFor(r, cookie);
     const auth = { authorization: `Bearer ${bearer}` };
-    expect((await r.harness.request("POST", "/api/v1/conversations", { headers: auth, json: {} })).status).toBe(201);
+    expect(
+      (await r.harness.request("POST", "/api/v1/conversations", { headers: auth, json: {} }))
+        .status,
+    ).toBe(201);
 
     const both = await r.harness.request("GET", "/api/v1/conversations", {
       headers: { ...auth, cookie },
@@ -281,14 +309,26 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
     // A bearer token as a cookie value, and a cookie token as a bearer, are both refused.
     const cookieToken = cookie.split("=")[1] ?? "";
     expect(
-      (await r.harness.request("GET", "/api/v1/conversations", { headers: { authorization: `Bearer ${cookieToken}` } })).status,
+      (
+        await r.harness.request("GET", "/api/v1/conversations", {
+          headers: { authorization: `Bearer ${cookieToken}` },
+        })
+      ).status,
     ).toBe(401);
     expect(
-      (await r.harness.request("GET", "/api/v1/conversations", { headers: { cookie: `anton_session=${bearer}` } })).status,
+      (
+        await r.harness.request("GET", "/api/v1/conversations", {
+          headers: { cookie: `anton_session=${bearer}` },
+        })
+      ).status,
     ).toBe(401);
     // Issuing a bearer session needs a session.
     expect(
-      (await r.harness.request("POST", "/api/v1/auth/sessions", { json: { kind: "bearer", label: "x" } })).status,
+      (
+        await r.harness.request("POST", "/api/v1/auth/sessions", {
+          json: { kind: "bearer", label: "x" },
+        })
+      ).status,
     ).toBe(401);
   });
 
@@ -310,13 +350,20 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
     const { cookie } = await pair(r);
     const bearer = await bearerFor(r, cookie);
     const auth = { authorization: `Bearer ${bearer}` };
-    const created = await r.harness.request("POST", "/api/v1/conversations", { headers: auth, json: {} });
+    const created = await r.harness.request("POST", "/api/v1/conversations", {
+      headers: auth,
+      json: {},
+    });
     const conversationId = (created.body as { id: string }).id;
     r.harness.provider.enqueue(stallingScript());
-    const sent = await r.harness.request("POST", `/api/v1/conversations/${conversationId}/messages`, {
-      headers: auth,
-      json: { text: "hi" },
-    });
+    const sent = await r.harness.request(
+      "POST",
+      `/api/v1/conversations/${conversationId}/messages`,
+      {
+        headers: auth,
+        json: { text: "hi" },
+      },
+    );
     const { runId } = sent.body as { runId: string };
 
     const anonymous = r.harness.openEventStream(runId);
@@ -336,10 +383,16 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
     const r = await rig();
     const { cookie, token } = await pair(r);
     const bearer = await bearerFor(r, cookie);
-    await r.harness.request("GET", "/api/v1/conversations", { headers: { authorization: `Bearer ${bearer}` } });
-    await r.harness.request("GET", "/api/v1/conversations", { headers: { authorization: "Bearer nope-nope-nope-nope" } });
+    await r.harness.request("GET", "/api/v1/conversations", {
+      headers: { authorization: `Bearer ${bearer}` },
+    });
+    await r.harness.request("GET", "/api/v1/conversations", {
+      headers: { authorization: "Bearer nope-nope-nope-nope" },
+    });
     const rows = r.harness.database
-      .prepare("SELECT event_type, actor, resource_type, metadata FROM audit_events WHERE resource_type = 'session'")
+      .prepare(
+        "SELECT event_type, actor, resource_type, metadata FROM audit_events WHERE resource_type = 'session'",
+      )
       .all();
     expect(rows.map((row) => row["event_type"])).toEqual(["auth.paired", "auth.session_created"]);
     expect(rows.every((row) => row["actor"] === "user")).toBe(true);
@@ -349,7 +402,6 @@ describe("client auth (required mode)", { timeout: TEST_TIMEOUT_MS }, () => {
       expect(JSON.stringify(rows)).not.toContain(secret);
     }
   });
-
 });
 
 describe("recovery and localhost-dev", { timeout: TEST_TIMEOUT_MS }, () => {
@@ -377,9 +429,13 @@ describe("recovery and localhost-dev", { timeout: TEST_TIMEOUT_MS }, () => {
     process.env["IBM_GATEWAY_API_KEY"] = key;
     try {
       const { response, cookie } = await pair(r);
-      const list = await r.harness.request("GET", "/api/v1/auth/sessions", { headers: withCookie(r, cookie) });
+      const list = await r.harness.request("GET", "/api/v1/auth/sessions", {
+        headers: withCookie(r, cookie),
+      });
       const status = await r.harness.request("GET", "/api/v1/auth/status");
-      expect(JSON.stringify([response.body, list.body, status.body, response.headers])).not.toContain(key);
+      expect(
+        JSON.stringify([response.body, list.body, status.body, response.headers]),
+      ).not.toContain(key);
     } finally {
       delete process.env["IBM_GATEWAY_API_KEY"];
     }
@@ -403,7 +459,9 @@ describe("review fixes", { timeout: TEST_TIMEOUT_MS }, () => {
     const r = await rig();
     const first = await pair(r);
     const bearer = await bearerFor(r, first.cookie);
-    await r.harness.request("POST", "/api/v1/auth/logout", { headers: withCookie(r, first.cookie) });
+    await r.harness.request("POST", "/api/v1/auth/logout", {
+      headers: withCookie(r, first.cookie),
+    });
     // Only the bearer session is left: a new setup token can still be issued and used.
     expect(r.harness.authStore.hasActiveWebSession()).toBe(false);
     const second = await pair(r);
@@ -427,9 +485,13 @@ describe("review fixes", { timeout: TEST_TIMEOUT_MS }, () => {
     const sessions = r.harness.authStore.listActive();
     const web = sessions.find((s) => s.kind === "web");
     const own = sessions.find((s) => s.kind === "bearer");
-    const other = await r.harness.request("DELETE", `/api/v1/auth/sessions/${web?.id ?? ""}`, { headers: auth });
+    const other = await r.harness.request("DELETE", `/api/v1/auth/sessions/${web?.id ?? ""}`, {
+      headers: auth,
+    });
     expect(other.status).toBe(403);
-    const self = await r.harness.request("DELETE", `/api/v1/auth/sessions/${own?.id ?? ""}`, { headers: auth });
+    const self = await r.harness.request("DELETE", `/api/v1/auth/sessions/${own?.id ?? ""}`, {
+      headers: auth,
+    });
     expect(self.status).toBe(200);
   });
 
@@ -438,7 +500,9 @@ describe("review fixes", { timeout: TEST_TIMEOUT_MS }, () => {
     const { cookie } = await pair(r);
     expect(r.harness.authStore.revokeAll()).toBe(1);
     for (let i = 0; i < 40; i += 1) {
-      const stale = await r.harness.request("GET", "/api/v1/conversations", { headers: { cookie } });
+      const stale = await r.harness.request("GET", "/api/v1/conversations", {
+        headers: { cookie },
+      });
       expect(stale.status).toBe(401);
     }
     const last = await r.harness.request("GET", "/api/v1/conversations", { headers: { cookie } });
@@ -455,7 +519,9 @@ describe("review fixes", { timeout: TEST_TIMEOUT_MS }, () => {
       json: { kind: "bearer", label: "p" },
       headers: withCookie(r, cookie),
     });
-    const list = await r.harness.request("GET", "/api/v1/auth/sessions", { headers: withCookie(r, cookie) });
+    const list = await r.harness.request("GET", "/api/v1/auth/sessions", {
+      headers: withCookie(r, cookie),
+    });
     const status = await r.harness.request("GET", "/api/v1/auth/status");
     for (const res of [response, bearerMint, list, status]) {
       expect(res.headers["cache-control"]).toBe("no-store");

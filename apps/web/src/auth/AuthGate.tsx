@@ -52,15 +52,14 @@ export function AuthGate({ client, children }: Props): ReactElement {
     client
       .getAuthStatus({ signal: controller.signal })
       .then((status) => {
-        setState(
-          status.authenticated ? { kind: "open", status } : { kind: "locked" },
-        );
+        setState(status.authenticated ? { kind: "open", status } : { kind: "locked" });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         // A 401 or 429 on the status check means "needs pairing", not "server down": showing the
         // pairing screen once avoids a retry loop against a rate limit.
-        const needsPairing = error instanceof ApiError && (error.status === 401 || error.status === 429);
+        const needsPairing =
+          error instanceof ApiError && (error.status === 401 || error.status === 429);
         setState(needsPairing ? { kind: "locked" } : { kind: "unreachable" });
       });
     return () => {
