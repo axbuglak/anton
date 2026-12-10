@@ -32,6 +32,9 @@
       "path": "integrations/obsidian/tsconfig.build.json"
     },
     {
+      "path": "integrations/web-search/tsconfig.build.json"
+    },
+    {
       "path": "apps/server/tsconfig.build.json"
     }
   ]

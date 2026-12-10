@@ -38,6 +38,7 @@ import { createIdGenerator } from "./ids/create-id-generator.js";
 import { createSecretGuard } from "./memory/secret-guard.js";
 import { registerMemoryTools } from "./tools/memory-tools.js";
 import { registerVaultToolsAndGrants } from "./tools/obsidian-tools.js";
+import { wireWebSearch } from "./wire-web-search.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
 import { createPinoLogger } from "./logging/create-logger.js";
@@ -97,7 +98,11 @@ function toAgentLimits(agent: AgentConfig): AgentLimits {
  */
 export function createConfiguredRedactor(config: AppConfig): Redactor {
   const gatewayKey = config.gateway.provider === undefined ? [] : [config.gateway.apiKey];
-  return createRedactor({ literals: [...config.context.redactionLiterals, ...gatewayKey] });
+  const searchKey =
+    config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey];
+  return createRedactor({
+    literals: [...config.context.redactionLiterals, ...gatewayKey, ...searchKey],
+  });
 }
 
 /** Counts only: the budgets are settings, not secrets. */
@@ -164,6 +169,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     // Read-only and low risk. Until per-run grants (P5) the server grants exactly this, and only
     // when the vault tools exist.
     const vaultGrants = registerVaultToolsAndGrants(options.toolRegistry, memoryService);
+    const webGrants = wireWebSearch(options.toolRegistry, config, logger);
     // Memory records live in SQLite, so they need no vault (ADR-0034).
     const clock = createSystemClock();
     const ids = createIdGenerator();
@@ -185,7 +191,11 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       repositories: createSqliteChatRepositories(database, { clock, ids, audit }),
       rememberEnabled: config.memory.rememberEnabled,
     });
-    const grantedPermissions: ReadonlySet<Permission> = lockedUnion(vaultGrants, memoryGrants);
+    const grantedPermissions: ReadonlySet<Permission> = lockedUnion(
+      vaultGrants,
+      memoryGrants,
+      webGrants,
+    );
     // The approval service shares the clock and ids of the repositories (ADR-0038, ADR-0039).
     const approvalRepositories = createSqliteChatRepositories(database, { clock, ids, audit });
     const approvalStack =

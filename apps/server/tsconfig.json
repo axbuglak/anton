@@ -17,6 +17,7 @@
     { "path": "../../packages/tool-registry" },
     { "path": "../../packages/policy" },
     { "path": "../../integrations/obsidian" },
+    { "path": "../../integrations/web-search" },
     { "path": "../../packages/domain" }
   ]
 }

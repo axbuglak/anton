@@ -32,6 +32,9 @@
       "path": "integrations/obsidian"
     },
     {
+      "path": "integrations/web-search"
+    },
+    {
       "path": "apps/server"
     },
     {

@@ -334,6 +334,15 @@ const envObjectSchema = z.object({
   OBSIDIAN_WRITABLE_FOLDERS: writableFolders.optional(),
   // Opt-in for the memory.remember tool (ADR-0034). Off by default, and it cannot run before P5-01.
   MEMORY_REMEMBER_ENABLED: switchValue.default(false),
+  // No default, ever. A blank value means "not configured". The message never echoes the key.
+  BRAVE_SEARCH_API_KEY: z
+    .string()
+    .trim()
+    .transform((value) => (value === "" ? undefined : value))
+    .refine((value) => value === undefined || /^[\x21-\x7e]{8,200}$/.test(value), {
+      error: "must be 8 to 200 printable characters without spaces",
+    })
+    .optional(),
   // Unset means the default list. `general` and `location` may be listed too.
   MEMORY_DENIED_CATEGORIES: deniedMemoryTopics.optional(),
   // Unset: on when a vault is configured or a confirmed memory exists (ADR-0035).
@@ -523,6 +532,7 @@ export function loadConfig(env: EnvSource): AppConfig {
     context: Object.freeze(buildContextConfig(values)),
     obsidian: Object.freeze(buildObsidianConfig(values)),
     memory: Object.freeze(buildMemoryConfig(values)),
+    webSearch: Object.freeze({ braveApiKey: values.BRAVE_SEARCH_API_KEY }),
     retrieval: Object.freeze(buildRetrievalConfig(values)),
     policyFile: values.ANTON_POLICY_FILE,
     audit: Object.freeze({ retentionDays: values.ANTON_AUDIT_RETENTION_DAYS }),

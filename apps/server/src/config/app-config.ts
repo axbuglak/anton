@@ -173,6 +173,8 @@ export interface AppConfig {
   readonly context: ContextConfig;
   readonly obsidian: ObsidianConfig;
   readonly memory: MemoryConfig;
+  /** Web search (P4-10, ADR-0066). Without a key the `web.search` tool is not registered. */
+  readonly webSearch: { readonly braveApiKey: string | undefined };
   readonly retrieval: RetrievalConfig;
   /**
    * Absolute path of the user's policy file (P5-01, ADR-0037), read once at startup. Undefined

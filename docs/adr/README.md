@@ -50,3 +50,5 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0042](0042-client-auth-and-sessions.md)                             | Client authentication and sessions                      | Accepted | 2026-12-10 |
 | [0043](0043-security-test-suite.md)                                  | Security test suite and its required-cases manifest     | Accepted | 2026-12-10 |
 | [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
+| [0066](0066-web-search-provider-and-tool.md)                         | Web search provider interface and the Brave adapter     | Accepted | 2026-12-10 |
+| [0067](0067-web-search-limits-and-privacy.md)                        | Web search limits, privacy and failure behaviour        | Accepted | 2026-12-10 |
