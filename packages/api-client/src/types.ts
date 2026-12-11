@@ -4,6 +4,12 @@ import type {
   AuditPageDto,
   AuthStatus,
   IntegrationDetail,
+  JobActionResponse,
+  JobDetailDto,
+  JobList,
+  ScheduleActionResponse,
+  ScheduleDto,
+  ScheduleList,
   IntegrationList,
   IntegrationPinDecisionRequest,
   IntegrationPinResponse,
@@ -98,6 +104,15 @@ export interface AuditListOptions extends CallOptions {
 export interface ApprovalListOptions extends CallOptions {
   /** Default `pending`. */
   readonly status?: ApprovalDto["status"];
+}
+
+export interface JobListOptions extends CallOptions {
+  readonly status?: readonly string[];
+  readonly type?: string;
+  /** 1 to 100. */
+  readonly limit?: number;
+  /** The `nextBefore` of the previous page. */
+  readonly before?: string;
 }
 
 export interface NotificationListOptions extends CallOptions {
@@ -223,6 +238,18 @@ export interface ApiClient {
     toolName: string,
     options?: CallOptions,
   ): Promise<IntegrationPinResponse>;
+  /** Jobs for the Tasks view: DTOs without payload, key or message. */
+  listJobs(options?: JobListOptions): Promise<JobList>;
+  getJob(id: string, options?: CallOptions): Promise<JobDetailDto>;
+  /** Rejects with `ApiError` 409 `job_already_final` or `job_not_cancellable`. */
+  cancelJob(id: string, options?: CallOptions): Promise<JobActionResponse>;
+  /** Rejects with `ApiError` 409 `job_not_failed`, `job_not_retryable` or `job_retry_limit`. */
+  retryJob(id: string, options?: CallOptions): Promise<JobActionResponse>;
+  listSchedules(options?: CallOptions): Promise<ScheduleList>;
+  getSchedule(id: string, options?: CallOptions): Promise<ScheduleDto>;
+  pauseSchedule(id: string, options?: CallOptions): Promise<ScheduleActionResponse>;
+  /** Rejects with `ApiError` 409 `schedule_limit_reached` or `schedule_nothing_to_resume`. */
+  resumeSchedule(id: string, options?: CallOptions): Promise<ScheduleActionResponse>;
   /** Newest first. `unreadCount` is the total, whatever the filter. Text is plain text only. */
   listNotifications(options?: NotificationListOptions): Promise<NotificationList>;
   markNotificationRead(id: string, options?: CallOptions): Promise<MarkReadResponse>;

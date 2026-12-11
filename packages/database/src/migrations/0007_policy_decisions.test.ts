@@ -191,7 +191,7 @@ describe("upgrading from 0006 with rows already stored", () => {
     const result = migrateDatabase(old);
 
     expect(result.applied.map((entry) => entry.version)).toEqual([
-      7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+      7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
     ]);
     const rows = old
       .prepare(`SELECT ${TOOL_EXECUTION_COLUMNS} FROM tool_executions ORDER BY id`)

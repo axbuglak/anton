@@ -8,6 +8,7 @@ import {
   IntegrationRequestError,
   type IntegrationRequestErrorCode,
 } from "../integrations/integration-errors.js";
+import { TaskRequestError, type TaskRequestErrorCode } from "./task-errors.js";
 import { RequestValidationError, type ValidationField } from "./validation.js";
 
 const VALIDATION_FAILED_MESSAGE = "The request is not valid.";
@@ -166,6 +167,42 @@ export const INTEGRATION_REQUEST_ERROR_MAPPING: Record<
   },
 };
 
+export const TASK_REQUEST_ERROR_MAPPING: Record<TaskRequestErrorCode, ApiErrorMapping> = {
+  job_not_found: { status: 404, code: "job_not_found", message: "Task not found." },
+  job_not_failed: { status: 409, code: "job_not_failed", message: "The task has not failed." },
+  job_not_retryable: {
+    status: 409,
+    code: "job_not_retryable",
+    message: "The task cannot be retried from here.",
+  },
+  job_retry_limit: {
+    status: 409,
+    code: "job_retry_limit",
+    message: "The task was retried too often.",
+  },
+  job_already_final: {
+    status: 409,
+    code: "job_already_final",
+    message: "The task has already finished.",
+  },
+  job_not_cancellable: {
+    status: 409,
+    code: "job_not_cancellable",
+    message: "The task waits for an approval.",
+  },
+  schedule_not_found: { status: 404, code: "schedule_not_found", message: "Schedule not found." },
+  schedule_limit_reached: {
+    status: 409,
+    code: "schedule_limit_reached",
+    message: "Too many schedules are active.",
+  },
+  schedule_nothing_to_resume: {
+    status: 409,
+    code: "schedule_nothing_to_resume",
+    message: "The schedule has finished.",
+  },
+};
+
 const MEMORY_UNAVAILABLE_MAPPING: ApiErrorMapping = {
   status: 503,
   code: "memory_unavailable",
@@ -214,6 +251,9 @@ export function resolveApiError(error: unknown): ResolvedApiError | undefined {
   }
   if (error instanceof IntegrationRequestError) {
     return resolveFromMapping(lookup(INTEGRATION_REQUEST_ERROR_MAPPING, error.code));
+  }
+  if (error instanceof TaskRequestError) {
+    return resolveFromMapping(lookup(TASK_REQUEST_ERROR_MAPPING, error.code));
   }
   if (error instanceof MemoryIndexError) {
     // Every run-level code (vault gone, too many notes, too deep) is "try again after fixing the vault".

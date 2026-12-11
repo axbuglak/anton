@@ -6,6 +6,7 @@ import { announceSetupToken, SETUP_TOKEN_LINE_PREFIX } from "../auth/setup-token
 import { loadConfig } from "../config/load-config.js";
 import { ConfigError } from "../config/config-error.js";
 import { stallingScript } from "../application/chat-test-harness.js";
+import { taskRigFor } from "../api/task-rig.test-support.js";
 import { integrationApiFor } from "../integrations/integration-rig.test-support.js";
 
 // Unauthorized client (spec 18.2, ADR-0042), REST and SSE, with ANTON_AUTH_MODE=required.
@@ -35,6 +36,7 @@ async function required() {
     auth: { clock },
     onRoute: (route) => routes.push(route),
     integrations: integrationApiFor,
+    tasks: (database) => taskRigFor(database).deps,
   });
   return { harness, clock, routes };
 }
@@ -119,6 +121,23 @@ describe("every protected route rejects an anonymous client", () => {
       "POST /api/v1/integrations/:id/pins/approve",
       "POST /api/v1/integrations/:id/pins/reject",
       "POST /api/v1/integrations/:id/pins/revoke",
+    ]) {
+      expect(
+        routes.some((route) => `${route.method} ${route.url}` === needed),
+        `${needed} must be a registered, checked route`,
+      ).toBe(true);
+    }
+    // P7-09: the jobs dashboard (reads and the four actions) is default-deny too. There is no
+    // create or edit route for a job or a schedule, so none is listed.
+    for (const needed of [
+      "GET /api/v1/jobs",
+      "GET /api/v1/jobs/:id",
+      "POST /api/v1/jobs/:id/cancel",
+      "POST /api/v1/jobs/:id/retry",
+      "GET /api/v1/schedules",
+      "GET /api/v1/schedules/:id",
+      "POST /api/v1/schedules/:id/pause",
+      "POST /api/v1/schedules/:id/resume",
     ]) {
       expect(
         routes.some((route) => `${route.method} ${route.url}` === needed),

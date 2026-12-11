@@ -43,6 +43,10 @@ export const AUDIT_EVENT_TYPES = [
   "auth.session_revoked",
   "integration.toggled",
   "integration.pin_decided",
+  "job.cancelled",
+  "job.retried",
+  "schedule.paused",
+  "schedule.resumed",
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 
@@ -53,6 +57,8 @@ export const AUDIT_RESOURCE_TYPES = [
   "conversation",
   "session",
   "integration",
+  "job",
+  "schedule",
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];
 
@@ -63,6 +69,8 @@ const RESOURCE_ID_PREFIX: Record<AuditResourceType, string> = {
   conversation: "conv_",
   session: "ses_",
   integration: "intg_",
+  job: "job_",
+  schedule: "sch_",
 };
 
 /** Settings whose change is audited, by name. The value is never recorded. */
@@ -91,6 +99,11 @@ export function integrationResourceId(integrationId: string): string {
   });
   return `intg_${parts.join("")}`;
 }
+
+/** What a cancel did: the job stopped now, or a running job was asked to stop (P7-09). */
+export const JOB_CANCEL_OUTCOMES = ["cancelled", "cancel_requested"] as const;
+export const SCHEDULE_AUDIT_KINDS = ["once", "cron", "interval"] as const;
+export const SCHEDULE_PAUSE_REASONS = ["user", "dead_letters"] as const;
 
 /** Permissions whose tools change something outside Anton: their outcome gets its own event. */
 export const SIDE_EFFECT_PERMISSIONS = [
@@ -295,6 +308,15 @@ const METADATA_SCHEMAS: Record<AuditEventType, Readonly<Record<string, Field>>> 
     decision: required({ oneOf: INTEGRATION_PIN_DECISIONS }),
     toolListHash: required("hash"),
     toolCount: required("count"),
+  },
+  // P7-09 (ADR-0059). Ids, closed codes and kinds only: never a payload, a reminder text or an
+  // error message. The job or schedule id is the resource.
+  "job.cancelled": { outcome: required({ oneOf: JOB_CANCEL_OUTCOMES }) },
+  "job.retried": { errorCode: optional("code") },
+  "schedule.paused": { scheduleKind: required({ oneOf: SCHEDULE_AUDIT_KINDS }) },
+  "schedule.resumed": {
+    scheduleKind: required({ oneOf: SCHEDULE_AUDIT_KINDS }),
+    previousPauseReason: optional({ oneOf: SCHEDULE_PAUSE_REASONS }),
   },
 };
 

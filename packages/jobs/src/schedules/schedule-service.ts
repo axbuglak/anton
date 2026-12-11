@@ -30,6 +30,12 @@ export interface CreateScheduleInput {
   readonly createdByRunId?: string;
 }
 
+export type ScheduleChangeHook = (change: {
+  readonly schedule: Schedule;
+  /** The pause reason before the change (set for a resume). */
+  readonly previousPauseReason: Schedule["pauseReason"];
+}) => void;
+
 export interface ScheduleService {
   /**
    * Stores an ACTIVE schedule. Callers reach it only through an approved tool call or a direct
@@ -37,8 +43,12 @@ export interface ScheduleService {
    */
   create(input: CreateScheduleInput): Schedule;
   list(): readonly Schedule[];
-  pause(id: string): Schedule;
-  resume(id: string): Schedule;
+  /**
+   * `onChanged` runs in the same transaction as the change, only when something changed (an
+   * audit write that fails rolls it back). Pausing a paused schedule changes nothing.
+   */
+  pause(id: string, onChanged?: ScheduleChangeHook): Schedule;
+  resume(id: string, onChanged?: ScheduleChangeHook): Schedule;
   delete(id: string): void;
   /** A reminder job finished. Clears the consecutive dead-letter count. */
   recordSuccess(id: string): void;
@@ -123,32 +133,18 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       return created;
     },
     list: () => store.list(),
-    pause(id) {
-      const current = mustGet(id);
-      if (current.enabled) store.pause(id, "user");
-      return mustGet(id);
+    pause(id, onChanged) {
+      return store.transaction(() => {
+        const current = mustGet(id);
+        if (!current.enabled) return current;
+        store.pause(id, "user");
+        const paused = mustGet(id);
+        onChanged?.({ schedule: paused, previousPauseReason: current.pauseReason });
+        return paused;
+      });
     },
-    resume(id) {
-      const current = mustGet(id);
-      if (current.enabled) return current;
-      if (store.list().filter((s) => s.enabled).length >= maxActive) {
-        throw new ScheduleError("limit_reached", "Too many schedules exist");
-      }
-      const now = clock.now();
-      // A one-off keeps its planned time (catch-up policy decides); a repeating schedule restarts
-      // from now, so resuming never fires a burst of the slots missed while paused.
-      let next: Date | undefined;
-      if (current.kind === "once") {
-        next = current.nextRunAt === null ? undefined : new Date(current.nextRunAt);
-      } else if (current.kind === "interval") {
-        next = new Date(now.getTime() + parseIntervalMinutes(current.expression) * 60_000);
-      } else {
-        next = nextCronSlot(current.expression, current.timezone, now);
-      }
-      if (next === undefined)
-        throw new ScheduleError("nothing_to_resume", "The schedule is finished");
-      store.resume(id, next.toISOString());
-      return mustGet(id);
+    resume(id, onChanged) {
+      return store.transaction(() => resumeInTransaction(id, onChanged));
     },
     delete(id) {
       if (!store.delete(id)) throw new ScheduleError("not_found", "No such schedule");
@@ -162,4 +158,29 @@ export function createScheduleService(options: ScheduleServiceOptions): Schedule
       return store.pause(id, "dead_letters");
     },
   };
+
+  function resumeInTransaction(id: string, onChanged: ScheduleChangeHook | undefined): Schedule {
+    const current = mustGet(id);
+    if (current.enabled) return current;
+    if (store.list().filter((s) => s.enabled).length >= maxActive) {
+      throw new ScheduleError("limit_reached", "Too many schedules exist");
+    }
+    const now = clock.now();
+    // A one-off keeps its planned time (catch-up policy decides); a repeating schedule restarts
+    // from now, so resuming never fires a burst of the slots missed while paused.
+    let next: Date | undefined;
+    if (current.kind === "once") {
+      next = current.nextRunAt === null ? undefined : new Date(current.nextRunAt);
+    } else if (current.kind === "interval") {
+      next = new Date(now.getTime() + parseIntervalMinutes(current.expression) * 60_000);
+    } else {
+      next = nextCronSlot(current.expression, current.timezone, now);
+    }
+    if (next === undefined)
+      throw new ScheduleError("nothing_to_resume", "The schedule is finished");
+    store.resume(id, next.toISOString());
+    const resumed = mustGet(id);
+    onChanged?.({ schedule: resumed, previousPauseReason: current.pauseReason });
+    return resumed;
+  }
 }

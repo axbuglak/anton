@@ -36,6 +36,7 @@ import {
 } from "@anton/jobs";
 import { registerScheduleTools } from "./tools/schedule-tools.js";
 import { wireJobs, type JobsStack } from "./wire-jobs.js";
+import { wireTasks } from "./wire-tasks.js";
 import { wireNotifications, type NotificationsStack } from "./wire-notifications.js";
 import { wirePush } from "./wire-push.js";
 import { startDatabase } from "./database/start-database.js";
@@ -469,6 +470,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     });
     const jobs = jobsStack;
     push.attach(jobs);
+    wireTasks(app, { jobs, schedules: scheduleService, audit, clock });
     const watchedMemory = memoryService;
     // The watcher stops before the chat services and the database, and one failing step never
     // skips the next.

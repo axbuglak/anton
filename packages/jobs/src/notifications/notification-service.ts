@@ -216,6 +216,8 @@ export function createRawNotificationService(
         kind: "job_failed",
         title: "A background job failed",
         body: `Job ${safeNotificationLabel(type)} (${safeNotificationLabel(jobId)}) failed after ${String(Math.max(0, Math.trunc(attempts)))} attempts.`,
+        // The Tasks view (P7-09) shows the closed error code and offers Retry.
+        link: "/tasks",
       }),
     notifyApprovalNeeded: ({ approvalId, toolId }) =>
       notify({
@@ -229,6 +231,7 @@ export function createRawNotificationService(
         kind: "integration_error",
         title: "An integration has a problem",
         body: `Integration ${safeNotificationLabel(integration)} reported ${safeNotificationLabel(code)}.`,
+        link: "/integrations",
       }),
     list: (query) => store.list(query),
     unreadCount: () => store.unreadCount(),

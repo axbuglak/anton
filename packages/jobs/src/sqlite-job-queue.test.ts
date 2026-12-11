@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSqliteJobQueue } from "./index.js";
 import { JOB_STATUSES, JobError, JobIdempotencyConflictError, MAX_APPROVAL_PAUSES } from "./job.js";
 import { createTestClock, createTestIds, openTestQueue } from "./testing/test-support.js";
@@ -244,6 +244,25 @@ describe("cancel", () => {
 });
 
 describe("approval pause", () => {
+  it("refuses to cancel an awaiting_approval job unless the caller opts in; a repeated running cancel runs the hook once", () => {
+    const { queue } = setup();
+    const a = queue.enqueue({ type: "demo", payload: 1, maxAttempts: 1 }).job;
+    const claim = queue.claimNext("w1", 1000);
+    if (claim === undefined) throw new Error("no claim");
+    queue.awaitApproval(claim, "apr_X1");
+    expect(queue.cancel(a.id)).toBe("awaiting_approval");
+    expect(queue.get(a.id)?.status).toBe("awaiting_approval");
+    expect(queue.cancel(a.id, undefined, { allowAwaitingApproval: true })).toBe("cancelled");
+
+    queue.enqueue({ type: "demo", payload: 2 });
+    const running = queue.claimNext("w1", 1000);
+    if (running === undefined) throw new Error("no claim");
+    const hook = vi.fn();
+    expect(queue.cancel(running.job.id, hook)).toBe("cancel_requested");
+    expect(queue.cancel(running.job.id, hook)).toBe("cancel_requested");
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
   it("pauses without using an attempt and resumes or fails by the decision", () => {
     const { queue } = setup();
     const a = queue.enqueue({ type: "demo", payload: 1, maxAttempts: 1 }).job;
@@ -268,13 +287,13 @@ describe("approval pause", () => {
     expect(queue.resolveApproval(b.id, "apr_X2", true)).toBe(false);
   });
 
-  it("an awaiting job can be cancelled", () => {
+  it("an awaiting job can be cancelled by a caller that opts in", () => {
     const { queue } = setup();
     const { job } = queue.enqueue({ type: "demo", payload: 1 });
     const claim = queue.claimNext("w1", 1000);
     if (claim === undefined) throw new Error("no claim");
     queue.awaitApproval(claim, "apr_X1");
-    expect(queue.cancel(job.id)).toBe("cancelled");
+    expect(queue.cancel(job.id, undefined, { allowAwaitingApproval: true })).toBe("cancelled");
   });
 });
 

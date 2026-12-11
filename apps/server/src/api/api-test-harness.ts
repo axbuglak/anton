@@ -32,6 +32,7 @@ import { createAccessPolicy } from "../app/access-policy.js";
 import type { AccessPolicy } from "../app/access-policy.js";
 import { buildApp } from "../app/build-app.js";
 import type { IntegrationApiDeps } from "./integration-routes.js";
+import type { TaskApiDeps } from "./task-routes.js";
 import type { ServerTimeouts } from "../app/build-app.js";
 import { createSessionStreams } from "../auth/session-streams.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
@@ -83,6 +84,8 @@ export interface ApiHarnessOptions {
   readonly push?: boolean;
   /** Adds the integration routes (P6-04) over the harness database. */
   readonly integrations?: (database: SqliteDatabase) => IntegrationApiDeps;
+  /** Adds the jobs dashboard routes (P7-09) over the harness database. */
+  readonly tasks?: (database: SqliteDatabase) => TaskApiDeps;
   /** Registers test-only routes before the app listens. */
   readonly registerExtraRoutes?: (app: FastifyInstance) => void;
 }
@@ -522,6 +525,7 @@ export class ApiHarness {
         ...(this.options.integrations === undefined
           ? {}
           : { integrationApi: this.options.integrations(database) }),
+        ...(this.options.tasks === undefined ? {} : { taskApi: this.options.tasks(database) }),
         ...(authStore === undefined
           ? {}
           : {

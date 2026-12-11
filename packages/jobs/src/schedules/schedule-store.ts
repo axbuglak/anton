@@ -77,6 +77,8 @@ export interface ScheduleStore {
   /** Counts a dead-lettered job. Returns the new count, or undefined when the schedule is gone. */
   recordDeadLetter(id: string): number | undefined;
   resetDeadLetters(id: string): void;
+  /** Runs `fn` in one write transaction (a throw rolls everything back). Not for nesting. */
+  transaction<T>(fn: () => T): T;
 }
 
 export function createSqliteScheduleStore(
@@ -171,6 +173,7 @@ export function createSqliteScheduleStore(
         return read(id)?.consecutiveDeadLetters;
       });
     },
+    transaction: (fn) => withTransaction(db, fn as () => never),
     resetDeadLetters(id) {
       db.prepare(
         "UPDATE schedules SET consecutive_dead_letters = 0 WHERE id = ? AND consecutive_dead_letters <> 0",

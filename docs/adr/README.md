@@ -70,3 +70,4 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |
 | [0071](0071-pwa-static-files-served-by-the-backend.md)               | PWA static files served by the backend                  | Accepted | 2026-12-10 |
 | [0072](0072-desktop-shell-security-configuration.md)                 | Desktop shell security configuration                    | Accepted | 2026-12-10 |
+| [0059](0059-jobs-dashboard-api-and-ui.md)                            | Jobs dashboard API and UI                               | Accepted | 2026-12-11 |

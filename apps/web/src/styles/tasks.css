@@ -1,0 +1,62 @@
+/* Tasks view (P7-09). Text on --color-surface uses --color-text. */
+.tasks {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.tasks__section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.tasks__heading {
+  margin: 0;
+}
+
+.tasks__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.task-row[data-status="failed"],
+.task-row[data-status="paused"] {
+  border-color: var(--color-danger);
+}
+
+.task-row__main {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.task-row__meta,
+.task-row__error {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.task-row__meta {
+  color: var(--color-text-muted);
+}
+
+.task-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

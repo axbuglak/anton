@@ -123,7 +123,31 @@ export interface EnqueueResult {
 export type RetryFailedOutcome =
   "retried" | "not_found" | "not_failed" | "not_retryable" | "limit_reached";
 
-export type CancelOutcome = "cancelled" | "cancel_requested" | "already_final" | "not_found";
+/** A page request for the dashboard. Newest first by id (ULIDs are time ordered). */
+export interface JobListQuery {
+  /** Any of these statuses. Absent or empty: every status. */
+  readonly statuses?: readonly JobStatus[];
+  readonly type?: string;
+  /** Rows with a smaller id only: the page after the one whose last id this is. */
+  readonly beforeId?: string;
+  /** 1..MAX_JOB_LIST_LIMIT. */
+  readonly limit: number;
+}
+
+export interface JobPage {
+  readonly items: readonly Job[];
+  readonly hasMore: boolean;
+}
+
+export const MAX_JOB_LIST_LIMIT = 100;
+
+export type CancelOutcome =
+  | "cancelled"
+  | "cancel_requested"
+  | "already_final"
+  | "not_found"
+  /** An awaiting_approval job: refused unless the caller opts in (it must reject the approval itself). */
+  | "awaiting_approval";
 
 export type JobErrorCode = "invalid_input" | "payload_too_large" | "corrupt_row";
 

@@ -6,6 +6,8 @@ import type {
   EnqueueResult,
   CancelOutcome,
   RetryFailedOutcome,
+  JobListQuery,
+  JobPage,
 } from "./job.js";
 
 export interface RecoveryResult {
@@ -40,8 +42,10 @@ export interface JobQueue {
   /**
    * User action on a dead-lettered job: gives it one more attempt (bounded by MAX_MANUAL_RETRIES),
    * keeping the attempt history and payload. Refuses rejected approvals and non-replayed crashes.
+   * `inTransaction` runs inside the same transaction once the job was requeued: if it throws
+   * (an audit write that failed), nothing changes.
    */
-  retryFailed(jobId: string): RetryFailedOutcome;
+  retryFailed(jobId: string, inTransaction?: (job: Job) => void): RetryFailedOutcome;
   /** The job paused for a human decision: no lease, and the attempt does not count against the cap. */
   awaitApproval(claim: JobClaim, approvalId: string): boolean;
   /** An approval was decided: approved goes back to queued, rejected ends the job as failed. */
@@ -54,8 +58,18 @@ export interface JobQueue {
   pruneFinished(olderThan: Date): number;
   /** The worker saw the cancel and stopped the handler: running becomes cancelled. */
   finishCancelled(claim: JobClaim): boolean;
-  /** Cancelling an awaiting_approval job does not touch its approval: the wiring must reject it. */
-  cancel(jobId: string): CancelOutcome;
+  /**
+   * Cancelling an awaiting_approval job does not touch its approval: the wiring must reject it.
+   * `inTransaction` runs in the same transaction after a state change (fail closed, as above).
+   * A job waiting for an approval is refused (`awaiting_approval`) unless `allowAwaitingApproval`
+   * is set by a caller that also rejects the linked approval. A repeated cancel request on a
+   * running job changes nothing and does not call the hook.
+   */
+  cancel(
+    jobId: string,
+    inTransaction?: (outcome: "cancelled" | "cancel_requested", job: Job) => void,
+    options?: { readonly allowAwaitingApproval?: boolean },
+  ): CancelOutcome;
   /** True once a cancel was asked for while the job runs (the worker polls this). */
   isCancelRequested(jobId: string): boolean;
   /**
@@ -65,5 +79,7 @@ export interface JobQueue {
    */
   recoverExpired(options?: { readonly ignoreLease?: boolean }): RecoveryResult;
   get(jobId: string): Job | undefined;
+  /** Read model for the dashboard. The caller must map rows to a DTO: `payload` never leaves as is. */
+  list(query: JobListQuery): JobPage;
   listAttempts(jobId: string): readonly JobAttempt[];
 }

@@ -416,4 +416,25 @@ export const REQUIRED_CASES: readonly RequiredCase[] = [
     file: "integrations.security.test.ts",
     titleIncludes: "needs the CSRF header on every integration switch",
   },
+  // P7-09: the jobs dashboard is a security boundary (ADR-0059).
+  {
+    requirement: "NFR-007 a job payload, key or message never leaves through the dashboard",
+    file: "tasks.security.test.ts",
+    titleIncludes: "never carries a payload, an idempotency key or an error message",
+  },
+  {
+    requirement: "CSRF on every dashboard POST",
+    file: "tasks.security.test.ts",
+    titleIncludes: "needs the CSRF header on every dashboard action",
+  },
+  {
+    requirement: "Dashboard actions are audited fail closed and cannot create work",
+    file: "tasks.security.test.ts",
+    titleIncludes: "cannot create or edit a job or a schedule",
+  },
+  {
+    requirement: "Dashboard actions are rate limited per session",
+    file: "tasks.security.test.ts",
+    titleIncludes: "is limited to 30 changes a minute per session",
+  },
 ];

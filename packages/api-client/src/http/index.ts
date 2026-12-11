@@ -14,6 +14,12 @@ import {
   healthResponseSchema,
   integrationDetailSchema,
   integrationListSchema,
+  jobActionResponseSchema,
+  jobDetailDtoSchema,
+  jobListSchema,
+  scheduleActionResponseSchema,
+  scheduleDtoSchema,
+  scheduleListSchema,
   integrationPinResponseSchema,
   memoryRecordDtoSchema,
   markAllReadResponseSchema,
@@ -49,6 +55,12 @@ import {
   integrationToggleActionPath,
   integrationToolToggleActionPath,
   integrationsPath,
+  jobActionPath,
+  jobPath,
+  jobsPath,
+  scheduleActionPath,
+  schedulePath,
+  schedulesPath,
   memoryRecordActionPath,
   memoryRecordPath,
   memoryRecordsPath,
@@ -434,6 +446,79 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         path: integrationPinActionPath(id, "revoke"),
         body: { toolName },
         schema: integrationPinResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listJobs: (listOptions) =>
+      request(() => ({
+        method: "GET",
+        path: jobsPath({
+          status: listOptions?.status,
+          type: listOptions?.type,
+          limit: listOptions?.limit,
+          before: listOptions?.before,
+        }),
+        schema: jobListSchema,
+        signal: listOptions?.signal,
+      })),
+
+    getJob: (id, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: jobPath(id),
+        schema: jobDetailDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    cancelJob: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: jobActionPath(id, "cancel"),
+        body: {},
+        schema: jobActionResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    retryJob: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: jobActionPath(id, "retry"),
+        body: {},
+        schema: jobActionResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listSchedules: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: schedulesPath(),
+        schema: scheduleListSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getSchedule: (id, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: schedulePath(id),
+        schema: scheduleDtoSchema,
+        signal: callOptions?.signal,
+      })),
+
+    pauseSchedule: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: scheduleActionPath(id, "pause"),
+        body: {},
+        schema: scheduleActionResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    resumeSchedule: (id, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: scheduleActionPath(id, "resume"),
+        body: {},
+        schema: scheduleActionResponseSchema,
         signal: callOptions?.signal,
       })),
 

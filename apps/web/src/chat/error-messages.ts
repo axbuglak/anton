@@ -68,6 +68,27 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
     message: "The configuration file leaves this integration off, so it cannot be turned on here.",
     retryable: false,
   },
+  job_not_found: { message: "That task no longer exists.", retryable: false },
+  job_not_failed: {
+    message: "That task has not failed, so it cannot be retried.",
+    retryable: false,
+  },
+  job_not_retryable: {
+    message: "That task cannot be retried from here, because it may already have acted.",
+    retryable: false,
+  },
+  job_retry_limit: { message: "That task was retried too often already.", retryable: false },
+  job_already_final: { message: "That task has already finished.", retryable: false },
+  job_not_cancellable: {
+    message: "That task is waiting for your approval. Decide it on the approvals page.",
+    retryable: false,
+  },
+  schedule_not_found: { message: "That schedule no longer exists.", retryable: false },
+  schedule_limit_reached: {
+    message: "Too many schedules are active. Pause another one first.",
+    retryable: false,
+  },
+  schedule_nothing_to_resume: { message: "That schedule has finished.", retryable: false },
   memory_content_refused: {
     message: "That text looks like a password or key and cannot be stored.",
     retryable: false,

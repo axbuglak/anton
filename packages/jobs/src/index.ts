@@ -8,6 +8,7 @@ export {
   JobIdempotencyConflictError,
   MAX_APPROVAL_PAUSES,
   MAX_ATTEMPTS_LIMIT,
+  MAX_JOB_LIST_LIMIT,
   MAX_MANUAL_RETRIES,
   NOT_MANUALLY_RETRYABLE,
   MAX_PAYLOAD_CHARS,
@@ -22,6 +23,8 @@ export type {
   JobAttempt,
   JobClaim,
   JobErrorCode,
+  JobListQuery,
+  JobPage,
   JobStatus,
   RetryFailedOutcome,
 } from "./job.js";
@@ -112,6 +115,7 @@ export type { ScheduleStore } from "./schedules/schedule-store.js";
 export { createScheduleService } from "./schedules/schedule-service.js";
 export type {
   CreateScheduleInput,
+  ScheduleChangeHook,
   ScheduleRequest,
   ScheduleService,
   ScheduleServiceOptions,

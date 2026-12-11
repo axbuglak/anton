@@ -11,6 +11,7 @@ import {
   MAX_APPROVAL_PAUSES,
   MAX_ATTEMPTS_LIMIT,
   MAX_IDEMPOTENCY_KEY_CHARS,
+  MAX_JOB_LIST_LIMIT,
   MAX_MANUAL_RETRIES,
   MAX_PAYLOAD_CHARS,
   NOT_MANUALLY_RETRYABLE,
@@ -23,6 +24,8 @@ import {
   type Job,
   type JobAttempt,
   type JobClaim,
+  type JobListQuery,
+  type JobPage,
   type RetryFailedOutcome,
 } from "./job.js";
 import { MAX_RETRY_DELAY_LIMIT_MS } from "./retry-policy.js";
@@ -229,6 +232,16 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
         deps.onError?.("dead_letter_notify_failed");
       }
     }
+  };
+  /** Runs the caller's hook inside the open transaction: a throw rolls the change back. */
+  const notifyChanged = (
+    jobId: string,
+    outcome: "cancelled" | "cancel_requested",
+    hook: ((outcome: "cancelled" | "cancel_requested", job: Job) => void) | undefined,
+  ): void => {
+    if (hook === undefined) return;
+    const job = readJob(jobId);
+    if (job !== undefined) hook(outcome, job);
   };
   const settledFailed = (jobId: string, wrote: boolean): boolean => {
     if (wrote) notifyFailed([jobId]);
@@ -451,7 +464,7 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
       });
     },
 
-    retryFailed(jobId): RetryFailedOutcome {
+    retryFailed(jobId, inTransaction): RetryFailedOutcome {
       return withTransaction(db, (): RetryFailedOutcome => {
         const row = db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId);
         if (row === undefined) return "not_found";
@@ -475,7 +488,10 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
              WHERE id = ? AND status = 'failed'`,
           )
           .run(stamp, job.attempts + 1, stamp, jobId).changes;
-        return Number(changed) > 0 ? "retried" : "not_failed";
+        if (Number(changed) === 0) return "not_failed";
+        const requeued = readJob(jobId);
+        if (requeued !== undefined) inTransaction?.(requeued);
+        return "retried";
       });
     },
 
@@ -485,23 +501,38 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
       );
     },
 
-    cancel(jobId): CancelOutcome {
+    cancel(jobId, inTransaction, options): CancelOutcome {
       return withTransaction(db, (): CancelOutcome => {
         const stamp = now();
+        const cancellable =
+          options?.allowAwaitingApproval === true
+            ? "'queued', 'scheduled', 'awaiting_approval'"
+            : "'queued', 'scheduled'";
         const toCancelled = db
           .prepare(
             `UPDATE jobs SET status = 'cancelled', finished_at = ?, updated_at = ?
-             WHERE id = ? AND status IN ('queued', 'scheduled', 'awaiting_approval')`,
+             WHERE id = ? AND status IN (${cancellable})`,
           )
           .run(stamp, stamp, jobId).changes;
-        if (Number(toCancelled) > 0) return "cancelled";
+        if (Number(toCancelled) > 0) {
+          notifyChanged(jobId, "cancelled", inTransaction);
+          return "cancelled";
+        }
         const flagged = db
           .prepare(
-            "UPDATE jobs SET cancel_requested = 1, updated_at = ? WHERE id = ? AND status = 'running'",
+            "UPDATE jobs SET cancel_requested = 1, updated_at = ? WHERE id = ? AND status = 'running' AND cancel_requested = 0",
           )
           .run(stamp, jobId).changes;
-        if (Number(flagged) > 0) return "cancel_requested";
-        return readJob(jobId) === undefined ? "not_found" : "already_final";
+        if (Number(flagged) > 0) {
+          notifyChanged(jobId, "cancel_requested", inTransaction);
+          return "cancel_requested";
+        }
+        const current = readJob(jobId);
+        if (current === undefined) return "not_found";
+        // Already asked for: idempotent, no second state change and no second audit row.
+        if (current.status === "running") return "cancel_requested";
+        if (current.status === "awaiting_approval") return "awaiting_approval";
+        return "already_final";
       });
     },
 
@@ -559,6 +590,32 @@ export function createSqliteJobQueue(db: SqliteDatabase, deps: SqliteJobQueueDep
 
     get: readJob,
 
+    list(query: JobListQuery): JobPage {
+      const where: string[] = [];
+      const params: (string | number)[] = [];
+      const statuses = query.statuses ?? [];
+      if (statuses.length > 0) {
+        where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
+        params.push(...statuses);
+      }
+      if (query.type !== undefined) {
+        where.push("type = ?");
+        params.push(query.type);
+      }
+      if (query.beforeId !== undefined) {
+        where.push("id < ?");
+        params.push(query.beforeId);
+      }
+      const limit = Math.max(1, Math.min(query.limit, MAX_JOB_LIST_LIMIT));
+      const rows = db
+        .prepare(
+          `SELECT * FROM jobs ${where.length === 0 ? "" : `WHERE ${where.join(" AND ")}`}
+           ORDER BY id DESC LIMIT ?`,
+        )
+        .all(...params, limit + 1)
+        .map((row) => toJob(row));
+      return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+    },
     listAttempts(jobId) {
       return db
         .prepare("SELECT * FROM job_attempts WHERE job_id = ? ORDER BY attempt_number")

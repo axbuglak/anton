@@ -68,6 +68,19 @@ function IntegrationsLink() {
   );
 }
 
+function TasksLink() {
+  const { route } = useRoute();
+  return (
+    <Link
+      to={{ kind: "tasks" }}
+      className="button shell__link"
+      aria-current={route.kind === "tasks" ? "page" : undefined}
+    >
+      Tasks
+    </Link>
+  );
+}
+
 /** Only shown when the server requires login: there are no sessions to manage in local dev. */
 function SessionsLink() {
   const { route } = useRoute();
@@ -116,6 +129,7 @@ function Workspace() {
             <ApprovalBadge />
             <KnowledgeLink />
             <ActivityLink />
+            <TasksLink />
             <IntegrationsLink />
             <SessionsLink />
           </>

@@ -1,6 +1,8 @@
 import {
   approvalIdSchema,
   integrationIdSchema,
+  jobIdSchema,
+  scheduleIdSchema,
   integrationToolIdSchema,
   notificationIdSchema,
   pushSubscriptionIdSchema,
@@ -229,4 +231,44 @@ export function integrationPinActionPath(
   action: "approve" | "reject" | "revoke",
 ): string {
   return `${integrationPath(id)}/pins/${action}`;
+}
+
+export interface JobsPathQuery {
+  readonly status?: readonly string[] | undefined;
+  readonly type?: string | undefined;
+  readonly limit?: number | undefined;
+  readonly before?: string | undefined;
+}
+
+export function jobsPath(query: JobsPathQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.status !== undefined && query.status.length > 0) {
+    params.set("status", query.status.join(","));
+  }
+  if (query.type !== undefined) params.set("type", query.type);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.before !== undefined) params.set("before", query.before);
+  const serialized = params.toString();
+  const base = `${API_PREFIX}/jobs`;
+  return serialized === "" ? base : `${base}?${serialized}`;
+}
+
+export function jobPath(id: string): string {
+  return `${API_PREFIX}/jobs/${pathSegment(jobIdSchema, "id", id)}`;
+}
+
+export function jobActionPath(id: string, action: "cancel" | "retry"): string {
+  return `${jobPath(id)}/${action}`;
+}
+
+export function schedulesPath(): string {
+  return `${API_PREFIX}/schedules`;
+}
+
+export function schedulePath(id: string): string {
+  return `${schedulesPath()}/${pathSegment(scheduleIdSchema, "id", id)}`;
+}
+
+export function scheduleActionPath(id: string, action: "pause" | "resume"): string {
+  return `${schedulePath(id)}/${action}`;
 }
