@@ -339,11 +339,11 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             redact: createConfiguredRedactor(config),
           });
     const approvalService = approvalStack?.service;
-    if (approvalStack !== undefined) {
-      options.onApprovalRevoker?.(
-        createToolApprovalRevoker(approvalRepositories.approvals, approvalStack.service),
-      );
-    }
+    const revokeApprovalsForTool =
+      approvalStack === undefined
+        ? undefined
+        : createToolApprovalRevoker(approvalRepositories.approvals, approvalStack.service);
+    if (revokeApprovalsForTool !== undefined) options.onApprovalRevoker?.(revokeApprovalsForTool);
     options.onMcpPinStore?.(createSqliteMcpPinStore(database));
     const integrations =
       options.toolRegistry === undefined
@@ -355,6 +355,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             toolRegistry: options.toolRegistry,
             obsidianState: () => memoryService?.status().watcher,
             integrationLogger,
+            ...(revokeApprovalsForTool === undefined ? {} : { revokeApprovalsForTool }),
             // Native, Obsidian and web search as integrations (P7-06, ADR-0056): they own the
             // start and stop of what they run and report health. The tools are already registered.
             integrations: [

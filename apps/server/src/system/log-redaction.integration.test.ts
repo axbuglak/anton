@@ -14,7 +14,7 @@ import type { AppConfig } from "../config/app-config.js";
 import { loadConfig } from "../config/load-config.js";
 import { createLogger } from "../logging/create-logger.js";
 import { requestsTool } from "../security/malicious-model.test-support.js";
-import { loggerOptionsFor, startServer } from "../start-server.js";
+import { createConfiguredRedactor, loggerOptionsFor, startServer } from "../start-server.js";
 import type { RunningServer } from "../start-server.js";
 
 // Redaction over the DEPLOYED logging path (P10-03, ADR-0064): the real startServer, the real
@@ -32,6 +32,15 @@ const ENV_SECRETS = {
   IBM_GATEWAY_API_KEY: "gw-CANARY-gateway-key-5d1f9a7c3e",
   BRAVE_SEARCH_API_KEY: "BSA-CANARY-brave-key-8e2b6d4f0a",
   ANTON_REDACTION_LITERALS: "LITERAL-canary-personal-fact-3c7e1b9d",
+  HOMEASSISTANT_TOKEN: "HA-CANARY-home-assistant-token-4b8d2f6a1c",
+} as const;
+// The Telegram integration exists only with a token and both allowlists, and it would poll the
+// Bot API on boot. So it is planted in a config used for the logger options and the redactor only.
+const TELEGRAM_TOKEN_CANARY = "123456789:TGCANARY-telegram-bot-secret_9f3a7c";
+const TELEGRAM_ENV = {
+  TELEGRAM_BOT_TOKEN: TELEGRAM_TOKEN_CANARY,
+  TELEGRAM_ALLOWED_USER_IDS: "42",
+  TELEGRAM_ALLOWED_CHAT_IDS: "42",
 } as const;
 // Only secret-looking names: botToken, token, apiKey, privateKey, password, secret. Lists such as
 // allowed chat ids, a webhook path, a pin or a credential-less URL are not secrets and are not matched.
@@ -212,6 +221,7 @@ describe("log redaction over the deployed logging config", () => {
       ENV_SECRETS.IBM_GATEWAY_API_KEY,
       ENV_SECRETS.BRAVE_SEARCH_API_KEY,
       ENV_SECRETS.ANTON_REDACTION_LITERALS,
+      ENV_SECRETS.HOMEASSISTANT_TOKEN,
       vapid.privateKey,
     ]) {
       expect(secrets).toContain(planted);
@@ -240,6 +250,31 @@ describe("log redaction over the deployed logging config", () => {
     }
     for (const secret of secrets) {
       expect(lines.join("\n"), "a configured secret is not masked in logs").not.toContain(secret);
+    }
+  });
+
+  it("the logger options and the request redactor mask the Telegram and Home Assistant tokens", () => {
+    const config = loadConfig({
+      NODE_ENV: "test",
+      ANTON_DATABASE_PATH: ":memory:",
+      HOMEASSISTANT_TOKEN: ENV_SECRETS.HOMEASSISTANT_TOKEN,
+      ...TELEGRAM_ENV,
+    });
+    const tokens = [ENV_SECRETS.HOMEASSISTANT_TOKEN, TELEGRAM_TOKEN_CANARY];
+    // The walk finds them, so the checks below cannot pass vacuously.
+    for (const token of tokens) expect(configSecrets(config)).toContain(token);
+
+    const lines: string[] = [];
+    const logger = createLogger(loggerOptionsFor(config), { write: (line) => lines.push(line) });
+    for (const token of tokens)
+      logger.error({ note: `upstream said ${token} twice ${token}` }, "x");
+    const redactor = createConfiguredRedactor(config);
+    for (const token of tokens) {
+      expect(lines.join("\n"), "a token is not masked in logs").not.toContain(token);
+      expect(
+        redactor(`GET https://api.telegram.org/bot${token}/getMe failed`),
+        "a token is not masked in requests",
+      ).not.toContain(token);
     }
   });
 

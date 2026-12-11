@@ -30,6 +30,7 @@ export function wireIntegrations(parts: {
   /** Native, Obsidian and web search as integrations (P7-06). Absent: the bare registry. */
   readonly integrations?: readonly Integration[];
   readonly integrationLogger?: IntegrationLogger;
+  readonly revokeApprovalsForTool?: (toolId: string) => number;
 }): IntegrationsStack {
   const registry = createIntegrationRegistry({
     settings: createSqliteIntegrationSettingsStore(parts.database),
@@ -41,6 +42,9 @@ export function wireIntegrations(parts: {
     ...(parts.integrationLogger === undefined
       ? {}
       : { integrationLogger: parts.integrationLogger }),
+    ...(parts.revokeApprovalsForTool === undefined
+      ? {}
+      : { revokeApprovalsForTool: parts.revokeApprovalsForTool }),
   });
   registry.applyPersisted();
   return {

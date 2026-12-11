@@ -2,8 +2,10 @@ import type { SqliteDatabase } from "@anton/database";
 
 // Sessions hold only hashes of tokens, but a session that silently works on a restored machine is
 // a surprise and a stolen backup would carry live credentials. They are cleared in the copy, so
-// the owner pairs again after a restore (ADR-0061).
-const CLEARED_TABLES = ["auth_sessions", "auth_setup_token"] as const;
+// the owner pairs again after a restore (ADR-0061). Push subscriptions go too: a row has a NULL
+// `session_id` in `localhost-dev`, so the cascade from a cleared session cannot be relied on, and a
+// restored machine must not push to devices of the old one. Devices register again after a restore.
+const CLEARED_TABLES = ["auth_sessions", "auth_setup_token", "push_subscriptions"] as const;
 
 const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 

@@ -42,6 +42,13 @@ const TS = "2026-03-04T05:06:07.000Z";
 const FAKE_SECRET = "sk-test-NOT-A-REAL-KEY-123456";
 const KEY_HEX = "ab".repeat(32);
 
+const PUSH_ENDPOINT = "https://push.example.test/send/abc123456";
+function insertPushSubscription(db: DatabaseSync, id: string, sessionId: string | null): void {
+  db.prepare(
+    "INSERT INTO push_subscriptions (id, session_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(id, sessionId, `${PUSH_ENDPOINT}${id}`, "A".repeat(87), "B".repeat(22), TS);
+}
+
 function makeDatabase(conversations: number): string {
   const path = join(tempDir(), "anton.sqlite");
   const db = openDatabase({ path });
@@ -116,6 +123,24 @@ describe("backup and restore", () => {
     } finally {
       writer.kill();
     }
+  });
+
+  it("clears push subscriptions in the copy, also those without a session", () => {
+    const databasePath = makeDatabase(1);
+    const source = openDatabase({ path: databasePath });
+    // One tied to a session, one with a NULL session (localhost-dev has no sessions).
+    insertPushSubscription(source, "psb_tied", "ses_one");
+    insertPushSubscription(source, "psb_loose", null);
+    source.close();
+    const { backupDir, manifest } = createBackup(backupOptions(databasePath, tempDir()));
+    expect(manifest.rowCounts["push_subscriptions"]).toBe(0);
+    for (const file of readdirSync(backupDir)) {
+      expect(readFileSync(join(backupDir, file)).includes(PUSH_ENDPOINT)).toBe(false);
+    }
+    const result = restoreBackup({ backupDir, targetDir: join(tempDir(), "restored") });
+    const restored = openDatabase({ path: result.databasePath });
+    expect(restored.prepare("SELECT count(*) AS n FROM push_subscriptions").get()?.["n"]).toBe(0);
+    restored.close();
   });
 
   it("clears sessions in the copy and keeps only an allowlist of config", () => {
@@ -360,6 +385,20 @@ describe("restore hardening", () => {
     const result = restoreBackup({ backupDir, targetDir: join(tempDir(), "t") });
     const db = openDatabase({ path: result.databasePath });
     expect(db.prepare("SELECT count(*) AS n FROM auth_sessions").get()?.["n"]).toBe(0);
+    db.close();
+  });
+
+  it("clears push subscriptions found in a tampered backup", () => {
+    const { backupDir } = createBackup(backupOptions(makeDatabase(1), tempDir()));
+    tamperDatabase(backupDir, (db) => {
+      insertPushSubscription(db, "psb_evil", null);
+    });
+    rewriteManifest(backupDir, (m) => {
+      (m["rowCounts"] as Record<string, number>)["push_subscriptions"] = 0;
+    });
+    const result = restoreBackup({ backupDir, targetDir: join(tempDir(), "t") });
+    const db = openDatabase({ path: result.databasePath });
+    expect(db.prepare("SELECT count(*) AS n FROM push_subscriptions").get()?.["n"]).toBe(0);
     db.close();
   });
 

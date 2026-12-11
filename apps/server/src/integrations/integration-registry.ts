@@ -78,6 +78,12 @@ export interface IntegrationRegistryDeps {
   readonly integrations?: readonly Integration[];
   /** Passed to the MCP server integrations: failure class and closed code only. */
   readonly integrationLogger?: IntegrationLogger;
+  /**
+   * Revokes the open approvals of one tool and returns how many (the revoker MCP removal uses).
+   * Switching an integration off revokes the approvals of all its tools, so a pending approval
+   * cannot become usable again by switching the integration back on before it expires.
+   */
+  readonly revokeApprovalsForTool?: (toolId: string) => number;
 }
 
 export interface IntegrationChange {
@@ -477,6 +483,7 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
           restore();
           throw error;
         }
+        for (const [toolId] of before) deps.revokeApprovalsForTool?.(toolId);
         // An MCP server's tools are gone and come back with their own stored flags.
         if (serverIdOf(id) !== undefined) {
           for (const [toolId, was] of before) registry.setEnabledPreference(toolId, was);
@@ -484,7 +491,9 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
         applyToRegistry(id, choices());
       }
     } else {
+      const toolIds = enabled ? [] : toolsOf(id).map((metadata) => metadata.id);
       persist(row, actor);
+      for (const toolId of toolIds) deps.revokeApprovalsForTool?.(toolId);
       applyToRegistry(id, choices());
     }
     return { changed: true };
