@@ -3,7 +3,7 @@ type: Decision
 title: Voice mode scope
 description: "Voice is a client capability using the normal conversation backend; push-to-talk first, visual answers, TTS off."
 tags: [voice, stt, orb]
-generated: { by: claude-code/sonnet-5-5, at: "2026-11-26T23:05:45Z" }
+generated: { by: agent/cli, at: "2026-12-11T08:35:14Z" }
 status: stable
 ---
 
@@ -17,6 +17,9 @@ Languages: German, English, Russian and Ukrainian (Ukrainian is best-effort and 
 - Audio is deleted right after transcription by default.
 - The STT engine is chosen by measuring the user own speech, not marketing claims. The user still needs to provide sample recordings.
 - Reduced-motion mode is required.
+
+## Deferred by the user
+All of Phase 8 (P8-01 to P8-06) is deferred by user decision on 2026-12-10: no voice work, and no voice in the mobile PWA or the macOS shell. The rules above stay as the design if voice is resumed.
 
 # Related Concepts
 - [Bounded agent loop](../architecture/agent-loop.md): voice reuses the normal conversation and agent path

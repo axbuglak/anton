@@ -1,3 +1,7 @@
+## 2026-12-11
+* **Update** [2026-12-11T08:35:14Z]: Updated concept `decisions/voice-mode-scope.md`. — Phase 8 voice deferred by user decision
+* **Creation** [2026-12-11T08:35:01Z]: Documented concept `decisions/phases-6-to-10-integrations-and-deployment.md` (Phases 6 to 10: MCP, jobs, integrations, native clients and deployment); set stale_after 2027-03-11. — Record the outcome and the open decisions of Phases 6, 7, 9 and 10
+
 ## 2026-12-10
 * **Creation** [2026-12-10T12:27:20Z]: Documented concept `decisions/security-test-suite.md` (Security test suite (P5-07)).
 * **Creation** [2026-12-10T11:34:28Z]: Documented concept `decisions/client-auth-and-sessions.md` (Client authentication and sessions (P5-06)). — P5-06 client auth
