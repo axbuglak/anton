@@ -105,6 +105,21 @@ export const integrationToolParamsSchema = z.strictObject({
 /** No fields: the toggle is the route. */
 export const integrationToggleRequestSchema = z.strictObject({});
 
+/**
+ * The answer to enabling or disabling an integration. `health` is additive and optional (P7-06):
+ * after an enable it says how the start went (a closed code), so a failed start is not silent.
+ */
+export const integrationToggleResponseSchema = z.strictObject({
+  ok: z.literal(true),
+  health: z
+    .strictObject({
+      status: z.enum(["ok", "degraded", "error"]),
+      errorCode: z.string().regex(CODE_PATTERN).nullable(),
+    })
+    .optional(),
+});
+export type IntegrationToggleResponse = z.infer<typeof integrationToggleResponseSchema>;
+
 const pinToolEchoSchema = z.strictObject({
   name: z.string().min(1).max(MAX_TOOL_NAME_CHARS),
   definitionHash: integrationHashSchema,

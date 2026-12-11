@@ -21,6 +21,7 @@ const CODES: readonly RepositoryErrorCode[] = [
   "duplicate_tool_execution",
   "invalid_mcp_pin",
   "invalid_integration_setting",
+  "invalid_sync_cursor",
   "corrupt_row",
 ];
 

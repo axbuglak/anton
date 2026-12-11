@@ -187,6 +187,45 @@ Each integration should provide:
 - Clear disconnect/disable behavior.
 
 
+### 8.8.1 The integration contract and how to write one (P7-06, ADR-0056)
+
+The checklist above is code now: `Integration` in `packages/tool-registry/src/integration`. Telegram (P7-07) and Home Assistant (P7-08) are built on it. Obsidian, web search, MCP servers and the built-in tools already are.
+
+**What an integration is.** An `id` (the slug of `integration_settings`), a `displayName`, a Zod config schema, the permissions its tools need, its tools (registered through the registry), optional event subscriptions (P7-04 dispatcher), optional sync cursors, and a lifecycle: `start()`, `stop()`, `health()` and `healthCheck()`.
+
+**Write one with `createIntegration`.** You give it an id, a name, a config schema, the raw config, a clock and a `build(config, context)` that returns a behavior. The factory validates the config (an error names fields only, never a value or a key: a config holds tokens), serializes `start` and `stop`, makes both idempotent and never-rejecting, turns a thrown error into a closed code, binds event subscriptions to the running state and re-validates every health report. There is deliberately no base class (the Template Method the PRD allows only when two integrations repeat lifecycle code): the lifecycle lives once, in this function, and an integration has nothing to override except its behavior.
+
+```ts
+createIntegration({
+  id: "telegram",
+  displayName: "Telegram",
+  configSchema: z.strictObject({ botToken: z.string().min(20) }),
+  config: { botToken: env.TELEGRAM_BOT_TOKEN },
+  clock,
+  cursors,                       // scoped to "telegram": scopeSyncCursors(store, "telegram", now)
+  events,                        // the dispatcher's subscribe, narrowed to IntegrationEventBus
+  build: (config, { cursors }) => ({
+    permissions: ["email.send"],
+    tools: createToolSet([sendMessageTool]),
+    cursors: ["updates"],
+    subscriptions: [{ type: "notification.created", handle }],
+    start: () => poller.start(),   // opens the long poll
+    stop: () => poller.stop(),     // MUST release it
+    health: () => ({ status: poller.ok ? "ok" : "degraded", errorCode: poller.lastCode, detail: null }),
+    probe: () => api.getMe(),      // optional active check for healthCheck()
+  }),
+});
+```
+
+**Health.** `ok`, `degraded` or `error`, plus one closed `IntegrationErrorCode` (never text) and an optional detail of a state word and counters. Adding a code is a reviewed change to `INTEGRATION_ERROR_CODES`. Health feeds two places. The settings UI shows the state word, circuit and error code it always showed (DTOs unchanged). Tool discovery (P3-06) takes `isHealthy`: a tool of an integration whose health is `error` is not offered and not found by `search_tools`. `degraded` is still offered: a rate limit, a reconnect or an open circuit is transient, the call itself returns a typed result, and hiding the tool would stop the model from retrying when the source recovers. A disabled integration's tools are disabled in the registry, so they are hidden by the `enabled` rule already.
+
+**Disable and enable.** Disabling calls `stop()`: listeners, timers, connections and event subscriptions are released, the tools are disabled (an MCP server's tools are unregistered and their approvals revoked), and all data stays (settings, the index, pins, cursors, history). Enabling calls `start()` and the tools come back. A failed stop stores nothing and brings the integration back. A user's choice is read again at startup, so a disabled integration is never started.
+
+**Cursors.** `sync_cursors (integration_id, cursor_name, cursor_value, updated_at)` keeps where an integration stopped reading a source (a Telegram `update_id`, a Home Assistant event index). The value is an opaque printable-ASCII token of at most 512 characters, never content. An integration gets only its own through `scopeSyncCursors`. Cursors outlive a disabled integration.
+
+**Test it.** Every integration runs `runIntegrationContractTests(name, harness, { describe, it })`. The harness builds the integration over a FAKE of its external API and must supply invalid configs (the suite checks no value is echoed), the secrets that must never appear in health, errors or tool metadata, a handle counter (stop must release everything), and a named mocked-API test. A harness without invalid configs or a mocked-API test fails the suite, so the case cannot be skipped. The suite also checks: health shape, start and stop twice, disable and re-enable restoring the same tools, permissions declared and a side-effect tool never `low`, and that registering twice does not duplicate.
+
+
 ---
 
 

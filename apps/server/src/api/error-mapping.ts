@@ -92,6 +92,7 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   duplicate_approval: INTERNAL_ERROR_MAPPING,
   invalid_mcp_pin: INTERNAL_ERROR_MAPPING,
   invalid_integration_setting: INTERNAL_ERROR_MAPPING,
+  invalid_sync_cursor: INTERNAL_ERROR_MAPPING,
   illegal_run_transition: INTERNAL_ERROR_MAPPING,
   run_already_active: {
     status: 409,

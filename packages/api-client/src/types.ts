@@ -8,6 +8,7 @@ import type {
   IntegrationPinDecisionRequest,
   IntegrationPinResponse,
   OkResponse,
+  IntegrationToggleResponse,
   PairRequest,
   PairResponse,
   SessionList,
@@ -194,7 +195,11 @@ export interface ApiClient {
   /** Tools and, for an MCP server with a pin, the review view (names, hashes, closed codes). */
   getIntegration(id: string, options?: CallOptions): Promise<IntegrationDetail>;
   /** Rejects with `ApiError` 409 `integration_config_disabled` for a server the config leaves off. */
-  setIntegrationEnabled(id: string, enabled: boolean, options?: CallOptions): Promise<OkResponse>;
+  setIntegrationEnabled(
+    id: string,
+    enabled: boolean,
+    options?: CallOptions,
+  ): Promise<IntegrationToggleResponse>;
   setIntegrationToolEnabled(
     id: string,
     toolId: string,

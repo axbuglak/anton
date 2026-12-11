@@ -211,7 +211,10 @@ describe("IntegrationRegistry: review fixes", () => {
     const db = freshDatabase();
     const rig = await rigOn(db);
     vi.spyOn(rig.manager, "disableServer").mockRejectedValueOnce(new Error("boom"));
-    await expect(rig.stack.registry.setEnabled("mcp.fake", false, "user")).rejects.toThrow("boom");
+    await expect(rig.stack.registry.setEnabled("mcp.fake", false, "user")).rejects.toThrow(
+      // The contract never forwards an upstream message (ADR-0056): a fixed text instead of "boom".
+      "The integration could not be stopped.",
+    );
     expect(db.prepare("SELECT count(*) AS n FROM integration_settings").get()).toEqual({ n: 0 });
     expect(rig.audit.list({ type: "integration.toggled" }).items).toEqual([]);
     expect(rig.stack.registry.list().at(-1)?.enabled).toBe(true);

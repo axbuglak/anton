@@ -4,6 +4,7 @@ import {
   auditPageSchema,
   authStatusSchema,
   okResponseSchema,
+  integrationToggleResponseSchema,
   pairResponseSchema,
   sessionListSchema,
   cancelRunResponseSchema,
@@ -396,7 +397,7 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         method: "POST",
         path: integrationToggleActionPath(id, enabled ? "enable" : "disable"),
         body: {},
-        schema: okResponseSchema,
+        schema: integrationToggleResponseSchema,
         signal: callOptions?.signal,
       })),
 

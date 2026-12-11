@@ -16,17 +16,29 @@ import type {
   IntegrationReview,
   IntegrationTool,
 } from "@anton/shared";
-import type { ToolMetadata, ToolRegistry } from "@anton/tool-registry";
-import { IntegrationRequestError } from "./integration-errors.js";
+import type {
+  Integration,
+  IntegrationHealthReport,
+  IntegrationLogger,
+  ToolMetadata,
+  ToolRegistry,
+} from "@anton/tool-registry";
+import { createMcpServerIntegration } from "@anton/integration-mcp";
+import {
+  NATIVE_INTEGRATION_ID,
+  OBSIDIAN_INTEGRATION_ID,
+  SEARCH_TOOLS_ID,
+  WEB_SEARCH_INTEGRATION_ID,
+  isBuiltinNativeTool,
+} from "./builtin-integrations.js";
+import { IntegrationRequestError, IntegrationStopError } from "./integration-errors.js";
 
-const NATIVE_ID = "native";
-const OBSIDIAN_ID = "obsidian";
-const WEB_SEARCH_ID = "web_search";
+const NATIVE_ID = NATIVE_INTEGRATION_ID;
+const OBSIDIAN_ID = OBSIDIAN_INTEGRATION_ID;
+const WEB_SEARCH_ID = WEB_SEARCH_INTEGRATION_ID;
 const MCP_PREFIX = "mcp.";
 const OBSIDIAN_TOOL_PREFIX = "obsidian.";
 const WEB_SEARCH_TOOL_ID = "web.search";
-// Discovery plumbing, not an integration: the model needs it to find any other tool.
-const SEARCH_TOOLS_ID = "search_tools";
 
 const FIXED_LABELS: Readonly<Record<string, string>> = {
   [NATIVE_ID]: "Built-in tools",
@@ -52,12 +64,25 @@ export interface IntegrationRegistryDeps {
   readonly audit: AuditSink;
   readonly clock: Clock;
   readonly registry: ToolRegistry;
-  /** The vault watcher state word, when a vault is open. */
+  /** The vault watcher state word, when a vault is open. Superseded by an Obsidian integration. */
   readonly obsidianState?: () => string | undefined;
+  /**
+   * The built-in integrations the process has: native, Obsidian and web search (the last two only
+   * when configured). They own the start and stop of what they run and report health (P7-06,
+   * ADR-0056). MCP servers attach later with `attachMcp`.
+   */
+  readonly integrations?: readonly Integration[];
+  /** Passed to the MCP server integrations: failure class and closed code only. */
+  readonly integrationLogger?: IntegrationLogger;
 }
 
 export interface IntegrationChange {
   readonly changed: boolean;
+  /** After an enable: how the start went (a closed code). Absent otherwise. */
+  readonly health?: {
+    readonly status: "ok" | "degraded" | "error";
+    readonly errorCode: string | null;
+  };
 }
 
 export interface IntegrationRegistry {
@@ -79,6 +104,17 @@ export interface IntegrationRegistry {
   /** The MCP server ids the user switched off, for the manager to skip at startup. */
   disabledMcpServerIds(): ReadonlySet<string>;
   attachMcp(source: McpIntegrationSource): void;
+  /** Starts every built-in integration that is effectively enabled. Call once, after the wiring. */
+  startEnabled(): Promise<void>;
+  /** Stops every integration this registry holds, keeping all data. Safe to call twice. */
+  stopAll(): Promise<void>;
+  /**
+   * Whether the model may be offered this tool. False only for a tool of an integration whose
+   * health is `error`. `degraded` is still offered (ADR-0056): a rate limit or a reconnect is
+   * transient, the call itself fails with a typed result, and hiding the tool would stop the
+   * model from trying again. A tool nobody owns is healthy.
+   */
+  isToolHealthy(tool: ToolMetadata): boolean;
 }
 
 function kindOf(id: string): Kind {
@@ -137,6 +173,15 @@ function reviewDto(view: McpPinReviewView): IntegrationReview {
 export function createIntegrationRegistry(deps: IntegrationRegistryDeps): IntegrationRegistry {
   const { settings, registry } = deps;
   let mcp: McpIntegrationSource | undefined;
+  // The built-in integrations by id, and one MCP integration per server once MCP is attached.
+  const builtins = new Map<string, Integration>(
+    (deps.integrations ?? []).map((integration) => [integration.id, integration]),
+  );
+  const mcpIntegrations = new Map<string, Integration>();
+
+  function integrationOf(id: string): Integration | undefined {
+    return builtins.get(id) ?? mcpIntegrations.get(id);
+  }
 
   function integrationIds(): string[] {
     return [
@@ -159,10 +204,17 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
     if (metadata.source !== "native" || metadata.id === SEARCH_TOOLS_ID) return undefined;
     if (metadata.id.startsWith(OBSIDIAN_TOOL_PREFIX)) return OBSIDIAN_ID;
     if (metadata.id === WEB_SEARCH_TOOL_ID) return WEB_SEARCH_ID;
-    return NATIVE_ID;
+    return isBuiltinNativeTool(metadata.id) ? NATIVE_ID : undefined;
   }
 
   function toolsOf(id: string): ToolMetadata[] {
+    const owned = builtins.get(id);
+    if (owned !== undefined) {
+      return owned.tools
+        .ids()
+        .map((toolId) => registry.get(toolId))
+        .filter((metadata): metadata is ToolMetadata => metadata !== undefined);
+    }
     const serverId = serverIdOf(id);
     if (serverId !== undefined) {
       return (mcp?.toolIdsOf(serverId) ?? [])
@@ -221,19 +273,27 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
     }
   }
 
+  /** The contract's report as the settings DTO. The state word and counters come from the source. */
+  function toHealthDto(report: IntegrationHealthReport): IntegrationHealth | null {
+    if (report.detail === null && report.errorCode === null) return null;
+    return {
+      state: report.detail?.state ?? report.status,
+      lastErrorCode: report.errorCode,
+      circuit: report.detail?.circuit ?? null,
+      inFlightCalls: report.detail?.inFlightCalls ?? null,
+      failedAttempts: report.detail?.failedAttempts ?? null,
+    };
+  }
+
+  function reportOf(id: string): IntegrationHealthReport | undefined {
+    if (serverIdOf(id) !== undefined && mcp === undefined) return undefined;
+    return integrationOf(id)?.health();
+  }
+
   function healthOf(id: string): IntegrationHealth | null {
-    const serverId = serverIdOf(id);
-    if (serverId !== undefined) {
-      const health = mcp?.manager.health().find((entry) => entry.id === serverId);
-      if (health === undefined) return null;
-      return {
-        state: health.state,
-        lastErrorCode: health.lastErrorCode ?? null,
-        circuit: health.circuit,
-        inFlightCalls: health.inFlightCalls,
-        failedAttempts: health.failedAttempts,
-      };
-    }
+    const report = reportOf(id);
+    if (report !== undefined) return toHealthDto(report);
+    // Without an Obsidian integration (a bare registry in a test) only the watcher word is known.
     if (id === OBSIDIAN_ID) {
       const state = deps.obsidianState?.();
       if (state === undefined) return null;
@@ -262,7 +322,11 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
   ): IntegrationDto["status"] {
     if (!configEnabled(id)) return serverIdOf(id) === undefined ? "not_configured" : "disabled";
     if (!effectiveEnabled(id, all)) return "disabled";
-    if (serverIdOf(id) === undefined) return health?.state === "degraded" ? "degraded" : "ok";
+    if (serverIdOf(id) === undefined) {
+      const status = reportOf(id)?.status;
+      if (status === "error") return "error";
+      return status === "degraded" || health?.state === "degraded" ? "degraded" : "ok";
+    }
     switch (health?.state) {
       case "connected":
         if (health.circuit !== "closed") return "degraded";
@@ -349,6 +413,72 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
     }
   }
 
+  const toggleQueues = new Map<string, Promise<void>>();
+
+  async function applyEnabled(
+    id: string,
+    enabled: boolean,
+    actor: ApprovalActor,
+  ): Promise<IntegrationChange> {
+    requireKnown(id);
+    const all = choices();
+    if (!configEnabled(id)) {
+      // The file is the user's deliberate trust decision: the API never overrides it.
+      if (enabled) throw new IntegrationRequestError("config_disabled");
+      return { changed: false };
+    }
+    if ((all.integrations.get(id) ?? true) === enabled) return { changed: false };
+    const row = { integrationId: id, toolId: null, enabled, updatedAt: nowIso() };
+    const integration = integrationOf(id);
+    if (integration !== undefined) {
+      if (enabled) {
+        persist(row, actor);
+        // The flags first, so a tool registered by the start is already in the right state.
+        applyToRegistry(id, choices());
+        await integration.start();
+        const report = integration.health();
+        return { changed: true, health: { status: report.status, errorCode: report.errorCode } };
+      } else {
+        // The tools are rejected from this moment, before the stop can take any time (a call
+        // during a pending stop must not run). A failure restores the stored state below.
+        const before = toolsOf(id).map((metadata) => [metadata.id, metadata.enabled] as const);
+        for (const [toolId] of before) registry.setEnabledPreference(toolId, false);
+        // Puts every flag back (also the preference of an MCP tool the stop unregistered).
+        const restore = (): void => {
+          for (const [toolId, was] of before) registry.setEnabledPreference(toolId, was);
+          applyToRegistry(id, choices());
+        };
+        // Runtime next: stops listeners, timers and connections, and for MCP drops the tools
+        // (revoking their approvals). `stop` never throws and keeps all data. If the audited
+        // write fails the integration is started again, so a failed change changes nothing.
+        await integration.stop();
+        // `stop` never rejects: a failed stop shows as the closed code `stop_failed`. Nothing
+        // is stored and the integration is brought back, as before the contract (ADR-0047).
+        if (integration.health().errorCode === "stop_failed") {
+          await integration.start();
+          restore();
+          throw new IntegrationStopError();
+        }
+        try {
+          persist(row, actor);
+        } catch (error) {
+          await integration.start();
+          restore();
+          throw error;
+        }
+        // An MCP server's tools are gone and come back with their own stored flags.
+        if (serverIdOf(id) !== undefined) {
+          for (const [toolId, was] of before) registry.setEnabledPreference(toolId, was);
+        }
+        applyToRegistry(id, choices());
+      }
+    } else {
+      persist(row, actor);
+      applyToRegistry(id, choices());
+    }
+    return { changed: true };
+  }
+
   return {
     list() {
       const all = choices();
@@ -360,36 +490,20 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
     },
 
     async setEnabled(id, enabled, actor) {
+      // Unknown ids fail at once, before anything is queued.
       requireKnown(id);
-      const all = choices();
-      if (!configEnabled(id)) {
-        // The file is the user's deliberate trust decision: the API never overrides it.
-        if (enabled) throw new IntegrationRequestError("config_disabled");
-        return { changed: false };
-      }
-      if ((all.integrations.get(id) ?? true) === enabled) return { changed: false };
-      const row = { integrationId: id, toolId: null, enabled, updatedAt: nowIso() };
-      const serverId = serverIdOf(id);
-      if (serverId !== undefined && mcp !== undefined) {
-        if (enabled) {
-          persist(row, actor);
-          mcp.manager.enableServer(serverId);
-        } else {
-          // Runtime first: stops reconnects and drops the tools (revoking their approvals). If it
-          // throws nothing is stored; if the audited write fails the server is brought back.
-          await mcp.manager.disableServer(serverId);
-          try {
-            persist(row, actor);
-          } catch (error) {
-            mcp.manager.enableServer(serverId);
-            throw error;
-          }
-        }
-      } else {
-        persist(row, actor);
-        applyToRegistry(id, choices());
-      }
-      return { changed: true };
+      // One change at a time per integration: two concurrent toggles can neither lose an update
+      // nor interleave a stop with a start.
+      const previous = toggleQueues.get(id) ?? Promise.resolve();
+      const run = previous.then(() => applyEnabled(id, enabled, actor));
+      toggleQueues.set(
+        id,
+        run.then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return await run;
     },
 
     setToolEnabled(id, toolId, enabled, actor) {
@@ -454,6 +568,49 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
 
     attachMcp(source) {
       mcp = source;
+      mcpIntegrations.clear();
+      for (const server of source.servers) {
+        mcpIntegrations.set(
+          `${MCP_PREFIX}${server.id}`,
+          createMcpServerIntegration({
+            server,
+            manager: source.manager,
+            toolIdsOf: source.toolIdsOf,
+            clock: deps.clock,
+            ...(deps.integrationLogger === undefined ? {} : { logger: deps.integrationLogger }),
+          }),
+        );
+      }
+      // The manager is already connecting these servers, so this only records the state. Without
+      // it a later stop of a never-started integration would be a no-op and the server would
+      // keep running. A server the user or the file switched off stays stopped.
+      const all = choices();
+      for (const [id, integration] of mcpIntegrations) {
+        if (effectiveEnabled(id, all)) void integration.start();
+      }
+    },
+
+    async startEnabled() {
+      const all = choices();
+      for (const [id, integration] of [...builtins, ...mcpIntegrations]) {
+        // A switched-off or config-disabled integration stays stopped: starting it would undo
+        // the user's choice (an MCP start re-enables the server).
+        if (effectiveEnabled(id, all)) await integration.start();
+      }
+    },
+
+    async stopAll() {
+      for (const integration of [...mcpIntegrations.values(), ...builtins.values()]) {
+        await integration.stop();
+      }
+    },
+
+    isToolHealthy(tool) {
+      for (const integration of [...builtins.values(), ...mcpIntegrations.values()]) {
+        if (!integration.tools.ids().includes(tool.id)) continue;
+        return integration.health().status !== "error";
+      }
+      return true;
     },
   };
 }

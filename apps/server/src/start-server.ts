@@ -9,11 +9,17 @@ import {
   createSqliteMcpPinStore,
   createSqliteMemoryRepository,
 } from "@anton/database";
-import type { ApprovalRepository, McpPinStore, MemoryRepository, Permission } from "@anton/domain";
+import type {
+  ApprovalRepository,
+  McpPinStore,
+  MemoryRepository,
+  NoteIndexStore,
+  Permission,
+} from "@anton/domain";
 import { createKeywordRetriever, createMemoryRecordService } from "@anton/memory";
 import type { ModelProvider } from "@anton/model-providers";
 import type { ApprovalService, PolicyEngine } from "@anton/policy";
-import type { ToolRegistry } from "@anton/tool-registry";
+import type { IntegrationLogger, ToolRegistry } from "@anton/tool-registry";
 import { checkContextWindowFit, createChatServices } from "./application/index.js";
 import type { ChatServices, RetrievalSettings, SystemPrompt } from "./application/index.js";
 import { createAccessPolicy } from "./app/access-policy.js";
@@ -51,7 +57,11 @@ import { registerMemoryTools } from "./tools/memory-tools.js";
 import { registerVaultToolsAndGrants } from "./tools/obsidian-tools.js";
 import { wireIntegrations } from "./wire-integrations.js";
 import type { IntegrationsStack } from "./wire-integrations.js";
-import { wireWebSearch } from "./wire-web-search.js";
+import { wireWebSearchIntegration } from "./wire-web-search.js";
+import {
+  createNativeIntegration,
+  createObsidianIntegration,
+} from "./integrations/builtin-integrations.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
 import { createPinoLogger } from "./logging/create-logger.js";
@@ -201,8 +211,20 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     });
     // Read-only and low risk. Until per-run grants (P5) the server grants exactly this, and only
     // when the vault tools exist.
+    const integrationLogger: IntegrationLogger = {
+      warn: (fields, message) => {
+        logger.warn(fields, message);
+      },
+    };
     const vaultGrants = registerVaultToolsAndGrants(options.toolRegistry, memoryService);
-    const webGrants = wireWebSearch(options.toolRegistry, config, logger);
+    const webSearch = wireWebSearchIntegration(
+      options.toolRegistry,
+      config,
+      logger,
+      createSystemClock(),
+      integrationLogger,
+    );
+    const webGrants = webSearch.granted;
     // Memory records live in SQLite, so they need no vault (ADR-0034).
     const clock = createSystemClock();
     const ids = createIdGenerator();
@@ -273,6 +295,26 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             audit,
             toolRegistry: options.toolRegistry,
             obsidianState: () => memoryService?.status().watcher,
+            integrationLogger,
+            // Native, Obsidian and web search as integrations (P7-06, ADR-0056): they own the
+            // start and stop of what they run and report health. The tools are already registered.
+            integrations: [
+              createNativeIntegration({
+                clock,
+                registry: options.toolRegistry,
+              }),
+              ...(memoryService === undefined
+                ? []
+                : [
+                    createObsidianIntegration({
+                      clock,
+                      memory: memoryService,
+                      watch: config.obsidian.watch,
+                      logger: integrationLogger,
+                    }),
+                  ]),
+              ...(webSearch.integration === undefined ? [] : [webSearch.integration]),
+            ],
           });
     if (integrations !== undefined) options.onIntegrations?.(integrations);
     const retrieval = createRetrievalSettings(config, {
@@ -298,6 +340,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       policy,
       ...(approvalStack === undefined ? {} : { approvals: approvalStack.wiring }),
       ...(retrieval === undefined ? {} : { retrieval }),
+      ...(integrations === undefined
+        ? {}
+        : { isToolHealthy: (tool) => integrations.registry.isToolHealthy(tool) }),
       // The run bounds apply with or without tools, so they are never conditional.
       agentLimits: toAgentLimits(config.agent),
       ...(options.toolRegistry === undefined
@@ -450,7 +495,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
 
     await app.listen({ host: config.server.host, port: config.server.port });
     // Catch-up scan and watcher. Never rejects, and a failure only degrades the status.
-    await memoryService?.start();
+    // Through the integrations when they exist: a vault the user switched off stays stopped.
+    if (integrations === undefined) await memoryService?.start();
+    else await integrations.registry.startEnabled();
     return server;
   } catch (error) {
     // Start-up failed after the database opened: release everything, each step on its own.
@@ -543,18 +590,33 @@ function createRetrievalSettings(
   if (config.retrieval.enabled === false) return undefined;
   return {
     retriever: createKeywordRetriever({
-      notes: memoryService?.noteIndex,
+      notes: gatedNoteIndex(memoryService),
       memories: memoryRepository,
       isPathReadable: createReadableCheck(config),
     }),
     isEnabledByDefault: () =>
-      config.retrieval.enabled ?? (memoryService !== undefined || memoryRepository.hasConfirmed()),
+      config.retrieval.enabled ??
+      (memoryService?.isActive() === true || memoryRepository.hasConfirmed()),
     budgetShare: config.retrieval.budgetSharePercent / PERCENT,
     maxItems: config.retrieval.maxItems,
   };
 }
 
 const PERCENT = 100;
+
+/**
+ * The note index for retrieval, empty while the Obsidian integration is off (P7-06, ADR-0056).
+ * Confirmed memories are not the vault and are not affected.
+ */
+export function gatedNoteIndex(
+  memory: Pick<MemoryService, "noteIndex" | "isActive"> | undefined,
+): Pick<NoteIndexStore, "searchPassages"> | undefined {
+  if (memory === undefined) return undefined;
+  return {
+    searchPassages: (...args) =>
+      memory.isActive() ? memory.noteIndex.searchPassages(...args) : [],
+  };
+}
 
 /** The vault policy again at query time (folded like the vault does). A path that cannot be parsed is not readable. */
 function createReadableCheck(config: AppConfig): (path: string) => boolean {

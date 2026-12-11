@@ -22,7 +22,7 @@ import type {
   Permission,
 } from "@anton/domain";
 import type { ModelProvider } from "@anton/model-providers";
-import type { ToolRegistry } from "@anton/tool-registry";
+import type { ToolMetadata, ToolRegistry } from "@anton/tool-registry";
 import { createSystemClock } from "../clock/system-clock.js";
 import { createInMemoryEventBus } from "../events/in-memory-event-bus.js";
 import type { InMemoryEventBus } from "../events/in-memory-event-bus.js";
@@ -76,6 +76,11 @@ export interface ChatServicesDeps {
   readonly onApprovalRequired?: ChatServiceDeps["onApprovalRequired"];
   /** Cap on tool schemas per model request, `search_tools` included (P3-06). */
   readonly maxOfferedTools?: number;
+  /**
+   * Integration health for tool discovery (P7-06): false hides a tool from the model. Absent means
+   * every tool is healthy.
+   */
+  readonly isToolHealthy?: (tool: ToolMetadata) => boolean;
   /** Bounds of one agent run. They apply with or without tools: the caller owns the config. */
   readonly agentLimits?: AgentLimits;
   /** Cap on one tool result sent to the model. Defaults to the pipeline's own default. */
@@ -237,6 +242,7 @@ function createSelector(
     registry: deps.toolCatalog,
     maxOffered: deps.maxOfferedTools ?? DEFAULT_MAX_OFFERED_TOOLS,
     grantedPermissions,
+    ...(deps.isToolHealthy === undefined ? {} : { isHealthy: deps.isToolHealthy }),
   });
 }
 

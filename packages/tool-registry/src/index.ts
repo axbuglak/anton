@@ -41,3 +41,4 @@ export { scoreTool, tokenize } from "./search-ranking.js";
 export { createToolRegistry } from "./tool-registry.js";
 export { toolContractChecks } from "./tool-contract-checks.js";
 export type { ToolContractCheck, ToolContractSpec } from "./tool-contract-checks.js";
+export * from "./integration/index.js";

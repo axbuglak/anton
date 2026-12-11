@@ -6,7 +6,7 @@ import {
 } from "@anton/agent-runtime";
 import type { ToolDiscoveryConfig, ToolSelector } from "@anton/agent-runtime";
 import type { Permission } from "@anton/domain";
-import type { ToolRegistry } from "@anton/tool-registry";
+import type { ToolMetadata, ToolRegistry } from "@anton/tool-registry";
 
 export const TOOL_DISCOVERY_CAP_MESSAGE =
   "The essential tools and search_tools do not fit in the offered tool cap.";
@@ -20,6 +20,8 @@ export interface ToolDiscoverySetup {
   /** Always offered when permitted. Empty until a tool is marked essential. */
   readonly essentialToolIds?: readonly string[];
   readonly grantedPermissions: ReadonlySet<Permission>;
+  /** Integration health (P7-06): a tool for which this is false is not offered or found. */
+  readonly isHealthy?: (tool: ToolMetadata) => boolean;
 }
 
 /**
@@ -44,6 +46,7 @@ export function createToolDiscovery(setup: ToolDiscoverySetup): ToolSelector {
     maxOffered: setup.maxOffered,
     essentialToolIds,
     searchToolId: SEARCH_TOOLS_ID,
+    ...(setup.isHealthy === undefined ? {} : { isHealthy: setup.isHealthy }),
   };
   if (setup.registry.get(SEARCH_TOOLS_ID) !== undefined) {
     throw new Error(TOOL_DISCOVERY_DUPLICATE_MESSAGE);

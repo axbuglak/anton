@@ -343,3 +343,30 @@ describe("run-level failure", () => {
     await app.close();
   });
 });
+
+describe("a switched-off Obsidian integration (P7-06, ADR-0056)", () => {
+  it("answers 409 integration_disabled on search, status and reindex, and works again after start", async () => {
+    const root = makeVault(VAULT);
+    const { app, service } = await serve(root);
+    if (service === undefined) throw new Error("no vault");
+    await app.inject({ method: "POST", url: "/api/v1/memory/reindex" });
+    await service.start();
+    await service.pause();
+
+    for (const [method, url] of [
+      ["GET", "/api/v1/memory/search?q=Tomatoes"],
+      ["GET", "/api/v1/memory/status"],
+      ["POST", "/api/v1/memory/reindex"],
+    ] as const) {
+      const response = await app.inject({ method, url });
+      expect(response.statusCode).toBe(409);
+      expect(response.json<ErrorBody>().error.code).toBe("integration_disabled");
+    }
+    await expect(service.reindex()).rejects.toMatchObject({ code: "vault_unavailable" });
+
+    await service.start();
+    const again = await app.inject({ method: "GET", url: "/api/v1/memory/search?q=Tomatoes" });
+    expect(again.statusCode).toBe(200);
+    await service.close();
+  });
+});

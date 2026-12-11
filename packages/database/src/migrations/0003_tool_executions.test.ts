@@ -81,6 +81,7 @@ describe("migration 0003 tool_executions", () => {
       { version: 16, name: "mcp_pins" },
       { version: 17, name: "push_subscriptions" },
       { version: 18, name: "integration_settings" },
+      { version: 19, name: "sync_cursors" },
     ]);
     const names = schemaSnapshot(db).map((entry) => (entry as { name: string }).name);
     expect(names).toEqual(

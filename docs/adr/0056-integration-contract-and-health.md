@@ -1,0 +1,45 @@
+# ADR-0056: Integration contract, health and sync cursors
+
+Status: Accepted. Date: 2026-12-11.
+
+## Context
+
+Spec 8.8 lists what each integration provides, and P6-04 (ADR-0047) added an aggregate that groups native tools, Obsidian, web search and MCP servers for the settings screen. The grouping was by tool-id prefix and the start and stop of what each one runs (the vault watcher, an MCP connection) was wired by hand in three places. Telegram (P7-07) and Home Assistant (P7-08) are next: both are long-running with an external API, a secret token, health, event subscriptions and a cursor. They need one contract, and the existing integrations need to sit on it without a behavior change.
+
+## Decision
+
+- **Place.** `packages/tool-registry/src/integration` for the contract, the lifecycle factory and the contract checks. Domain imports nothing and carries only the pure cursor types; the lint rules let `integrations/*` and `apps/server` import `tool-registry`, and an integration's tools are registered through its registry, so the contract sits next to it. No new package and no new dependency (Zod is already a dependency of the package).
+- **Contract.** `Integration`: `id`, `displayName`, `permissions`, `tools` (`register(registry)`, `ids()`), `subscriptions`, `cursors`, `state`, `start()`, `stop()`, `health()` (synchronous, from memory) and `healthCheck()` (may probe). `start` and `stop` are serialized, idempotent and never reject. A failure is a closed code in health (`start_failed`, `stop_failed`, or the error's own code when it is on the list), never a message.
+- **Factory, not a base class.** `createIntegration({ id, displayName, configSchema, config, clock, cursors?, events?, build })` holds the only lifecycle code. The PRD allows a Template Method only when two integrations repeat lifecycle code; here the repetition is one function, so a function it is. An integration has nothing to override but its behavior (`start`, `stop`, `health`, `probe`).
+- **Config.** A Zod schema per integration. A rejected config throws `IntegrationConfigError` with a fixed message and field names only: a value, a record key or a Zod message never gets in (a config holds tokens, and Zod quotes inputs). Free-form keys collapse to `*`.
+- **Health.** Closed status `ok | degraded | error`, a closed `IntegrationErrorCode` list, an optional detail of a lowercase state word, a circuit word and counters. The wrapper re-validates whatever a behavior reports, so a bug in an integration cannot put text on the wire. A failing `probe` degrades an otherwise healthy integration until a probe succeeds.
+- **Health and discovery.** Discovery (P3-06) already had an `isHealthy` hook. The server now passes the registry's `isToolHealthy`: a tool of an integration whose health is `error` is not offered and not found by `search_tools`. `degraded` is still offered. A rate limit, a reconnect or an open circuit is transient, the call returns a typed result, and hiding the tool would keep the model from trying again after recovery; the user sees the degraded state in the settings screen. A tool no integration owns is healthy. Disabled integrations are hidden by the `enabled` rule, not by health.
+- **Disable and enable.** Disable = `stop()`: listeners, timers, connections and subscriptions are released and the tools are disabled (MCP tools are unregistered and their approvals revoked, as before), and ALL data stays: settings, the note index, pins, cursors. Enable = persist, apply the flags, `start()`. A failed stop stores nothing and restarts the integration; a failed audit write does the same. `startEnabled()` at boot starts only what the stored choices and the config allow, so a switched-off vault never opens a watcher.
+- **Retrofit, no behavior change.** `createNativeIntegration`, `createObsidianIntegration`, `createWebSearchIntegration` (apps/server, because they wrap server-owned services) and `createMcpServerIntegration` (`integrations/mcp`, over the manager's `enableServer` and `disableServer`) are registered with the P6-04 registry. Tool ids, risk, permissions and descriptions are unchanged; a golden snapshot of every registered tool (`__golden__/registered-tools.json`) was written before the move and still passes. The registry's API and DTOs are unchanged, so the web UI needed no change. `MemoryService` gets `pause()`: the watcher stops and the index stays, unlike the final `close()`. The web search integration wraps its provider so health follows real calls: `auth_failed` is `error`, a rate limit, outage or timeout is `degraded`, a good call clears it.
+- **Sync cursors.** Migration `0019_sync_cursors.sql`: `(integration_id, cursor_name, cursor_value, updated_at)`, primary key on the first two, with CHECKs repeating the domain rules. The value is an opaque printable-ASCII token of at most 512 characters, never content. SQLite and in-memory stores share one contract test; `scopeSyncCursors` hands an integration only its own. There is no foreign key: a cursor outlives a disabled integration.
+- **Contract test suite.** `runIntegrationContractTests(name, harness, { describe, it })` is a set of plain cases (no test-runner import). The harness is required to give invalid configs with a canary value (it must not be echoed), the secrets that must not appear anywhere, a handle counter (a stop that leaks fails) and a named mocked-API test, so none of them can be skipped. Negative tests prove the suite fails a leaking, secret-printing or under-declared integration. Obsidian, web search, MCP and native all pass it, each over a fake of its external side (a generated vault, a fake search provider, a fake MCP connection).
+
+## Review fixes (same day)
+
+- **Disabled Obsidian is not readable.** `MemoryService.isActive()` is false from `pause()` until the next `start()`. While off, `search()` returns nothing, `reindex()` throws `vault_unavailable`, `GET /api/v1/memory/search`, `GET /status` and `POST /reindex` answer 409 `integration_disabled`, and the note part of retrieval (`gatedNoteIndex`) is empty and does not count towards "retrieval on by default". Confirmed memories are not the vault and keep working. `pause()` aborts an in-flight reindex through the scan abort signal. The note tools are already refused by the registry flag.
+- **A failed `pause()` keeps the watcher.** The reference and the started state stay until `close()` succeeds. A restart closes the leftover first, so two watchers are never open.
+- **Bounded operations.** Each queued start, stop and probe has a timeout (default 10 s, injectable). A hang becomes `start_timeout`, `stop_timeout` or `probe_timeout` and the queue moves on, so `stopAll` at shutdown cannot hang. The hung work itself is abandoned, not cancelled.
+- **Web search 401/403.** The failure is forgotten on `start()` and expires after `AUTH_FAILURE_DECAY_MS` (5 min, injected clock), then the tool is offered again and the next call re-evaluates. A remote 401 can therefore hide the tool for up to the decay window. This is accepted: it fails closed and heals by itself.
+- **One toggle at a time per integration.** `setEnabled` calls are serialized. A disable first turns the tools off in the registry, so a call during a slow `stop()` is rejected, and a failed stop or audit write restores the flags.
+- **Logging.** `createIntegration` takes an optional logger and logs the error class, the operation and the closed code only, never a message (failed start, stop, probe, unsubscribe, and a stop failure during a failed start). The app logger is wired.
+- **Enable result.** `POST .../enable|disable` returns an additive optional `health` (`status`, `errorCode`) after an enable, so a `start_failed` is visible. The UI may ignore it.
+- The unused `wireWebSearch` wrapper is removed.
+
+## Alternatives
+
+- A `BaseIntegration` class with `onStart`/`onStop` hooks: rejected, there is one lifecycle and nothing to override.
+- The contract in `packages/domain`: rejected, domain imports nothing and the contract needs Zod and the tool registry.
+- Hiding `degraded` tools: rejected, see above. Offering `error` tools: rejected, an auth failure will not fix itself and the model would burn tool rounds.
+- A health probe on a timer: rejected for now, probing runs on `healthCheck()` only; a poller belongs to the integration that needs one.
+
+## Consequences
+
+- P7-07 and P7-08 implement `build()` and run the same suite; an event subscription goes through `events`, a cursor through `cursors`.
+- A new error code is a reviewed change to one list.
+- `ToolRegistry` is unchanged. The IntegrationRegistry still keeps the user's flags and audit; it no longer knows how any integration starts or stops.
+- Known limits: the `kind` and id pattern in `packages/shared` are still the closed list of four, so a new integration needs an additive change there when its settings DTO ships (P7-07). The vault watcher is `persistent: false` and not visible in the process's active resources, so the Obsidian leak check counts the change source's opens and closes through a test seam (`wrapChangeSource`), not real handles.

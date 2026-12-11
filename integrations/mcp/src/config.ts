@@ -167,6 +167,9 @@ const httpSchema = z
 
 const serverSchema = z.discriminatedUnion("transport", [stdioSchema, httpSchema]);
 
+/** One server entry as a schema, for callers that hold a single server (P7-06). */
+export const mcpServerConfigSchema = serverSchema;
+
 export const mcpConfigFileSchema = z
   .object({ servers: z.array(serverSchema).max(MAX_SERVERS) })
   .strict()

@@ -59,7 +59,17 @@ export interface MemoryService {
   status(): MemoryStatus;
   /** Starts the catch-up scan and, when enabled, the watcher. Never rejects. Call once, after the server is wired. */
   start(): Promise<void>;
-  /** Stops the watcher and waits for work in flight. Safe to call twice. */
+  /**
+   * False while the Obsidian integration is switched off (`pause()`): the note index is then not
+   * searched, retrieved from or rebuilt, and the routes answer a closed error (P7-06, ADR-0056).
+   */
+  isActive(): boolean;
+  /**
+   * Stops the watcher and waits for the startup scan, but keeps the index and every note: a later
+   * `start()` resumes (a disabled Obsidian integration, P7-06). Safe to call twice.
+   */
+  pause(): Promise<void>;
+  /** Stops the watcher and waits for work in flight. Final: it cannot start again. Safe twice. */
   close(): Promise<void>;
 }
 
@@ -114,11 +124,16 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
   let running = false;
   let started = false;
   let closed = false;
-  const stopScans = new AbortController();
+  // One per start, so a pause stops the scans of that run and a restart gets a fresh signal.
+  let stopScans = new AbortController();
   let lastRun: LastRunStatus | null = null;
   let recentErrors: RecentError[] = [];
   let watcher: VaultWatcher | undefined;
   let startupScan: Promise<void> | undefined;
+  // True from `pause()` until the next `start()`. Gates every read of the note index.
+  let paused = false;
+  // A watcher whose close() failed: kept, so a restart closes it again instead of opening a second.
+  let unclosedWatcher: VaultWatcher | undefined;
 
   const nowIso = (): string => deps.clock.now().toISOString();
 
@@ -141,18 +156,26 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
 
   return {
     async reindex(options) {
+      if (paused) throw new VaultError("vault_unavailable");
       if (running) {
         return { outcome: "already_running" };
       }
       running = true;
       try {
-        return { outcome: "completed", summary: await run("manual", options) };
+        // A pause aborts the run in flight through the same signal the scans use.
+        const signal =
+          options?.signal === undefined
+            ? stopScans.signal
+            : AbortSignal.any([options.signal, stopScans.signal]);
+        return { outcome: "completed", summary: await run("manual", { ...options, signal }) };
       } finally {
         running = false;
       }
     },
 
-    search: (query, limit) => deps.search.search(query, limit),
+    search: (query, limit) => (paused ? [] : deps.search.search(query, limit)),
+
+    isActive: () => !paused,
 
     notes: deps.notes,
 
@@ -169,11 +192,23 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
 
     async start() {
       // After close() a start would open handles nobody closes.
-      if (started || closed) return;
+      if (closed) return;
+      paused = false;
+      if (unclosedWatcher !== undefined) {
+        // The last pause could not close its watcher: close it now, then start fresh. If this
+        // throws too, nothing new is opened and the integration reports the failure.
+        await unclosedWatcher.close();
+        unclosedWatcher = undefined;
+        started = false;
+        watcher = undefined;
+      }
+      if (started) return;
       started = true;
+      stopScans = new AbortController();
+      const runSignal = stopScans.signal;
       const scan = async (reason: ScanReason, signal?: AbortSignal): Promise<void> => {
         // Already recorded by `run`; the watcher only needs to know it failed.
-        await run(reason, { signal: signal ?? stopScans.signal }).then(
+        await run(reason, { signal: signal ?? runSignal }).then(
           () => undefined,
           () => undefined,
         );
@@ -189,6 +224,25 @@ export function assembleMemoryService(deps: MemoryServiceDeps): MemoryService {
         onError: recordError,
       });
       await watcher.start();
+    },
+
+    async pause() {
+      paused = true;
+      if (!started || closed) return;
+      stopScans.abort();
+      const stopping = watcher;
+      try {
+        await stopping?.close();
+      } catch (error) {
+        // The handle may still be live: keep the reference and stay `started`, so a restart
+        // closes it again first and never opens a second watcher.
+        unclosedWatcher = stopping;
+        throw error;
+      }
+      watcher = undefined;
+      started = false;
+      await startupScan;
+      startupScan = undefined;
     },
 
     async close() {

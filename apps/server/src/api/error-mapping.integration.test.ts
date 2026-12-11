@@ -47,6 +47,8 @@ const REPOSITORY_EXPECTATIONS: Record<RepositoryErrorCode, readonly [number, Api
   duplicate_approval: [500, "internal_error"],
   invalid_mcp_pin: [500, "internal_error"],
   invalid_integration_setting: [500, "internal_error"],
+
+  invalid_sync_cursor: [500, "internal_error"],
   corrupt_row: [500, "internal_error"],
 };
 

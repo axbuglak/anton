@@ -2,8 +2,9 @@ import { createToolRegistry } from "@anton/tool-registry";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config/load-config.js";
 import { WEB_SEARCH_TOOL_ID } from "./tools/web-search.js";
-import { wireWebSearch } from "./wire-web-search.js";
+import { wireWebSearchIntegration } from "./wire-web-search.js";
 
+const CLOCK = { now: () => new Date("2026-12-11T10:00:00.000Z") };
 const logger = { info: () => undefined };
 const KEY = "BSA-test-key-0123456789";
 
@@ -11,23 +12,28 @@ function toolIds(registry: ReturnType<typeof createToolRegistry>): string[] {
   return registry.list().map((tool) => tool.id);
 }
 
-describe("wireWebSearch", () => {
+describe("wireWebSearchIntegration", () => {
   it("registers nothing and grants nothing without a key", () => {
     const registry = createToolRegistry();
-    const granted = wireWebSearch(registry, loadConfig({}), logger);
+    const granted = wireWebSearchIntegration(registry, loadConfig({}), logger, CLOCK).granted;
     expect(granted.size).toBe(0);
     expect(toolIds(registry)).not.toContain(WEB_SEARCH_TOOL_ID);
   });
 
   it("treats a blank key as not configured", () => {
     const registry = createToolRegistry();
-    wireWebSearch(registry, loadConfig({ BRAVE_SEARCH_API_KEY: "   " }), logger);
+    wireWebSearchIntegration(registry, loadConfig({ BRAVE_SEARCH_API_KEY: "   " }), logger, CLOCK);
     expect(toolIds(registry)).toHaveLength(0);
   });
 
   it("registers web.search and grants browser.read with a key", () => {
     const registry = createToolRegistry();
-    const granted = wireWebSearch(registry, loadConfig({ BRAVE_SEARCH_API_KEY: KEY }), logger);
+    const granted = wireWebSearchIntegration(
+      registry,
+      loadConfig({ BRAVE_SEARCH_API_KEY: KEY }),
+      logger,
+      CLOCK,
+    ).granted;
     expect([...granted]).toEqual(["browser.read"]);
     expect(toolIds(registry)).toContain(WEB_SEARCH_TOOL_ID);
   });

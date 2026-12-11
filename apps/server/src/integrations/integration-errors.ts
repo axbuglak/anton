@@ -10,3 +10,14 @@ export class IntegrationRequestError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * An integration could not be stopped. Not a request error: the user did nothing wrong, so it is
+ * an opaque 500 with no detail, and nothing was changed (the integration is started again).
+ */
+export class IntegrationStopError extends Error {
+  constructor() {
+    super("The integration could not be stopped.");
+    Object.defineProperty(this, "name", { value: new.target.name, enumerable: false });
+  }
+}

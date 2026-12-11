@@ -108,3 +108,70 @@ describe("memory service status", () => {
     await first;
   });
 });
+
+describe("pause and restart (P7-06, ADR-0056)", () => {
+  function fakeWatcher(closeFails: { times: number }) {
+    const state = { starts: 0, closes: 0, open: 0 };
+    const create = (): VaultWatcher => ({
+      start: () => {
+        state.starts += 1;
+        state.open += 1;
+        return Promise.resolve();
+      },
+      close: () => {
+        state.closes += 1;
+        if (closeFails.times > 0) {
+          closeFails.times -= 1;
+          return Promise.reject(new Error("close failed"));
+        }
+        state.open = Math.max(0, state.open - 1);
+        return Promise.resolve();
+      },
+      state: () => "running",
+      idle: () => Promise.resolve(),
+    });
+    return { state, create };
+  }
+
+  it("a failed close keeps the watcher, and a restart closes it before opening a new one", async () => {
+    const failing = { times: 1 };
+    const { state, create } = fakeWatcher(failing);
+    const service = assembleMemoryService({ ...base, indexer: indexer(), createWatcher: create });
+    await service.start();
+    await expect(service.pause()).rejects.toThrow("close failed");
+    expect(service.isActive()).toBe(false);
+    expect(state.open).toBe(1);
+    await service.start();
+    // The leaked handle was closed first: never two open at once.
+    expect(state.open).toBe(1);
+    expect(state.starts).toBe(2);
+    await service.close();
+  });
+
+  it("pause aborts a reindex in flight and blocks a new one until start", async () => {
+    let aborted = false;
+    const service = assembleMemoryService({
+      ...base,
+      indexer: indexer({
+        rebuildAll: (options) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener("abort", () => {
+              aborted = true;
+              reject(new Error("aborted"));
+            });
+          }),
+      }),
+    });
+    await service.start();
+    const running = service.reindex();
+    const settled = running.then(
+      () => "ok",
+      () => "rejected",
+    );
+    await service.pause();
+    expect(await settled).toBe("rejected");
+    expect(aborted).toBe(true);
+    await expect(service.reindex()).rejects.toMatchObject({ code: "vault_unavailable" });
+    expect(service.search("x")).toEqual([]);
+  });
+});

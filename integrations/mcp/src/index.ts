@@ -8,6 +8,7 @@ export {
   MAX_SERVERS,
   loadMcpConfigFile,
   mcpConfigFileSchema,
+  mcpServerConfigSchema,
   parseMcpConfig,
   resolveEnv,
 } from "./config.js";
@@ -33,6 +34,8 @@ export type {
   McpServerHealth,
   McpServerState,
 } from "./manager.js";
+export { createMcpServerIntegration, mcpServerRefSchema } from "./mcp-integration.js";
+export type { McpServerIntegrationOptions } from "./mcp-integration.js";
 export { createCircuitBreaker } from "./circuit-breaker.js";
 export type {
   CircuitBreaker,

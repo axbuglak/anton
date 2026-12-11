@@ -41,6 +41,7 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
   },
   shutting_down: { message: "Anton is restarting. Try again in a moment.", retryable: true },
   model_unavailable: { message: "The model service is not available right now.", retryable: true },
+  integration_disabled: { message: "That integration is switched off.", retryable: false },
   memory_disabled: { message: "Notes search is not set up.", retryable: false },
   memory_unavailable: { message: "Notes search is not available right now.", retryable: true },
   memory_record_not_found: { message: "That memory no longer exists.", retryable: false },

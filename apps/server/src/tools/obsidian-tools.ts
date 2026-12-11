@@ -1,9 +1,24 @@
 import type { Permission } from "@anton/domain";
-import type { ToolRegistry } from "@anton/tool-registry";
+import type { DefinedTool, ToolRegistry } from "@anton/tool-registry";
 import type { MemoryService } from "../memory/index.js";
 import { createObsidianCreateTool } from "./obsidian-create.js";
 import { createObsidianReadTool } from "./obsidian-read.js";
 import { createObsidianSearchTool } from "./obsidian-search.js";
+
+/**
+ * The vault tool definitions: search and read always, create only with both write switches on
+ * (ADR-0033). Registered is not runnable: `files.write` is never part of the grant below, and
+ * the default policy denies medium risk, so the model is not offered a tool whose permission the
+ * run does not hold. One list for the registration below and for the Obsidian integration (P7-06).
+ */
+export function obsidianToolDefinitions(
+  memory: Pick<MemoryService, "search" | "notes" | "createNote">,
+): readonly DefinedTool[] {
+  const tools = [createObsidianSearchTool(memory), createObsidianReadTool(memory.notes)];
+  const { createNote } = memory;
+  if (createNote !== undefined) tools.push(createObsidianCreateTool({ createNote }));
+  return tools;
+}
 
 /**
  * Registers the vault tools. Call it only when a vault is configured and opened: without one the
@@ -15,16 +30,7 @@ export function registerObsidianTools(
   memory: Pick<MemoryService, "search" | "notes" | "createNote">,
 ): void {
   // Throws duplicate_tool_id when called twice on one registry: call it once per registry.
-  registry.register(createObsidianSearchTool(memory));
-  registry.register(createObsidianReadTool(memory.notes));
-  // Only with both write switches on (ADR-0033). Registered is not runnable: `files.write` is
-  // never part of the grant below, and the default policy denies medium risk. Both must change
-  // (P5-01) before this tool can run, and the model is not offered a tool whose permission the
-  // run does not hold.
-  const { createNote } = memory;
-  if (createNote !== undefined) {
-    registry.register(createObsidianCreateTool({ createNote }));
-  }
+  for (const tool of obsidianToolDefinitions(memory)) registry.register(tool);
 }
 
 const MEMORY_READ: Permission = "memory.read";

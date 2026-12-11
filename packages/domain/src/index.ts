@@ -316,3 +316,12 @@ export {
 } from "./integration-settings.js";
 export type { IntegrationSetting, IntegrationSettingsStore } from "./integration-settings.js";
 export { createInMemoryIntegrationSettingsStore } from "./testing/in-memory-integration-settings-store.js";
+export {
+  MAX_SYNC_CURSOR_VALUE_CHARS,
+  assertValidSyncCursor,
+  assertValidSyncCursorKey,
+  compareSyncCursors,
+  scopeSyncCursors,
+} from "./sync-cursor.js";
+export type { ScopedSyncCursors, SyncCursor, SyncCursorStore } from "./sync-cursor.js";
+export { createInMemorySyncCursorStore } from "./testing/in-memory-sync-cursor-store.js";

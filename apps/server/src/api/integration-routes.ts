@@ -9,6 +9,7 @@ import type {
   IntegrationDetail,
   IntegrationList,
   IntegrationPinResponse,
+  IntegrationToggleResponse,
   OkResponse,
 } from "@anton/shared";
 import type { Clock } from "@anton/domain";
@@ -87,8 +88,11 @@ export function registerIntegrationRoutes(app: FastifyInstance, deps: Integratio
     app.post(`${INTEGRATION_PATH}/${action}`, async (request, reply) => {
       const { id } = parseParams(integrationParamsSchema, request.params);
       parseBody(integrationToggleRequestSchema, request.body ?? {});
-      await integrations.setEnabled(id, action === "enable", actorOf(request).actor);
-      const body: OkResponse = { ok: true };
+      const change = await integrations.setEnabled(id, action === "enable", actorOf(request).actor);
+      const body: IntegrationToggleResponse = {
+        ok: true,
+        ...(change.health === undefined ? {} : { health: change.health }),
+      };
       return reply.status(HTTP_OK).send(body);
     });
 

@@ -87,6 +87,7 @@ export type DirectErrorCode =
   | "sse_capacity"
   | "model_unavailable"
   | "memory_disabled"
+  | "integration_disabled"
   | "push_disabled"
   | "push_endpoint_refused"
   | "push_limit_reached"

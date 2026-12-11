@@ -3,7 +3,7 @@ import type { SqliteDatabase } from "@anton/database";
 import { integrationResourceId } from "@anton/domain";
 import type { AuditSink, Clock } from "@anton/domain";
 import type { McpPinDecisionRecord } from "@anton/integration-mcp";
-import type { ToolRegistry } from "@anton/tool-registry";
+import type { Integration, IntegrationLogger, ToolRegistry } from "@anton/tool-registry";
 import { createIntegrationRegistry } from "./integrations/integration-registry.js";
 import type { IntegrationRegistry } from "./integrations/integration-registry.js";
 
@@ -27,6 +27,9 @@ export function wireIntegrations(parts: {
   readonly audit: AuditSink;
   readonly toolRegistry: ToolRegistry;
   readonly obsidianState?: () => string | undefined;
+  /** Native, Obsidian and web search as integrations (P7-06). Absent: the bare registry. */
+  readonly integrations?: readonly Integration[];
+  readonly integrationLogger?: IntegrationLogger;
 }): IntegrationsStack {
   const registry = createIntegrationRegistry({
     settings: createSqliteIntegrationSettingsStore(parts.database),
@@ -34,6 +37,10 @@ export function wireIntegrations(parts: {
     clock: parts.clock,
     registry: parts.toolRegistry,
     ...(parts.obsidianState === undefined ? {} : { obsidianState: parts.obsidianState }),
+    ...(parts.integrations === undefined ? {} : { integrations: parts.integrations }),
+    ...(parts.integrationLogger === undefined
+      ? {}
+      : { integrationLogger: parts.integrationLogger }),
   });
   registry.applyPersisted();
   return {

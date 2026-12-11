@@ -14,3 +14,5 @@ docs/[0-9][0-9]_*.md
 CLAUDE.md
 AGENTS.md
 .cache
+# Byte-exact tool metadata golden (P7-06): a reformat would fail the snapshot.
+apps/server/src/integrations/__golden__

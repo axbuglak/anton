@@ -23,6 +23,8 @@ export interface MemoryServiceDeps {
   readonly logger: Logger;
   /** Timing overrides for tests. */
   readonly watchTimings?: WatchTimings;
+  /** Wraps the change source, so a test can count opens and closes (P7-06). Never set in production. */
+  readonly wrapChangeSource?: (source: VaultChangeSource) => VaultChangeSource;
 }
 
 type WatchTimings = Partial<
@@ -96,10 +98,11 @@ export async function createMemoryService(
       "startup purge of removed notes skipped",
     );
   }
-  const source: VaultChangeSource = createFsChangeSource({
+  const realSource: VaultChangeSource = createFsChangeSource({
     rootPath: vaultPath,
     excludedFolders,
   });
+  const source = deps.wrapChangeSource?.(realSource) ?? realSource;
   return assembleMemoryService({
     indexer,
     search: createSearchService(store),

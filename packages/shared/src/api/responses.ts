@@ -211,6 +211,7 @@ export const API_ERROR_CODES = [
   "approval_not_reviewable",
   "integration_stale_review",
   "integration_config_disabled",
+  "integration_disabled",
   "invalid_cursor",
   "invalid_page_limit",
   "invalid_title",
