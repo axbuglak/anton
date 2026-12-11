@@ -20,8 +20,8 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 |---|---|
 | P1-07 gate | A live run with a dedicated low-budget gateway key, following [live-checks.md](../live-checks.md). Phase 2 does not wait for it (it runs on the fake provider) |
 | P4-01 | Only the vault path. Folder policy is decided: read all except excluded folders, write only to `Anton/` |
-| P4-10 | A Brave Search API key. Provider is decided: Brave (not Google) |
-| P8-03 | Sample recordings. Languages are decided: German, English, Russian, Ukrainian |
+| P4-10 | Only the Brave Search API key to try it live. The code is done and mocked |
+| P8-03 | DEFERRED with all of Phase 8 (no voice). Sample recordings only if voice is ever resumed |
 
 ## Phase 0 — Foundation
 | ID | Title | Size |
@@ -78,8 +78,8 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 | [P4-07](phase-4-memory/P4-07-memory-records-and-provenance.md) | Memory records, provenance, review queue (done, temp SQLite and fake provider verified only; memory.remember is opt-in and unable to run until P5-01) | M |
 | [P4-08](phase-4-memory/P4-08-retrieval-into-context.md) | Retrieval into agent context (done, fake provider, generated vault and synthetic eval verified only; real-gateway check and UI toggle pending) | M |
 | [P4-09](phase-4-memory/P4-09-memory-browser-ui.md) | Memory/knowledge browser UI (done, jsdom verified only; manual browser check, retrieval toggle control and chips after reload pending) | S |
-| [P4-10](phase-4-memory/P4-10-web-search-tool.md) | Web search tool (untrusted output) (not done: needs the Brave API key and the provider choice) | M |
-| [P4-11](phase-4-memory/P4-11-semantic-search-embeddings.md) | Semantic search (measure first) (not done: a decision after measuring keyword search on the real vault) | L |
+| [P4-10](phase-4-memory/P4-10-web-search-tool.md) | Web search tool (untrusted output) (done, mocked HTTP and the fake provider only; the real Brave API and your key are pending, see live checks) | M |
+| [P4-11](phase-4-memory/P4-11-semantic-search-embeddings.md) | Semantic search (measure first) (DEFERRED by decision: needs a measurement of keyword search on the real vault first) | L |
 
 ## Phase 5 — Policy and approvals
 | ID | Title | Size |
@@ -95,51 +95,51 @@ Size: **S** ≈ half a day, **M** ≈ 1–2 days, **L** ≈ 3+ days (consider sp
 ## Phase 6 — MCP
 | ID | Title | Size |
 |---|---|---|
-| [P6-01](phase-6-mcp/P6-01-mcp-client-and-config.md) | MCP client and server config | M |
-| [P6-02](phase-6-mcp/P6-02-mcp-tools-in-registry.md) | MCP tools in the registry | M |
-| [P6-03](phase-6-mcp/P6-03-mcp-trust-and-failure-isolation.md) | MCP trust and failure isolation | M |
-| [P6-04](phase-6-mcp/P6-04-integration-management-api-ui.md) | Integration management API and UI | M |
+| [P6-01](phase-6-mcp/P6-01-mcp-client-and-config.md) | MCP client and server config (done, fake connection and a local fixture server only; no real third-party or HTTP server run) | M |
+| [P6-02](phase-6-mcp/P6-02-mcp-tools-in-registry.md) | MCP tools in the registry (done, fixture server and fake provider only; approvals are revoked whenever a tool is removed or re-registered) | M |
+| [P6-03](phase-6-mcp/P6-03-mcp-trust-and-failure-isolation.md) | MCP trust and failure isolation (done, fixture server only; pins, review hashes, circuit breaker, malicious-server tests) | M |
+| [P6-04](phase-6-mcp/P6-04-integration-management-api-ui.md) | Integration management API and UI (done, fixture, temp SQLite and jsdom only; real browser walkthrough pending) | M |
 
 ## Phase 7 — Jobs and integrations
 | ID | Title | Size |
 |---|---|---|
-| [P7-01](phase-7-jobs/P7-01-durable-job-queue.md) | Durable job queue | M |
-| [P7-02](phase-7-jobs/P7-02-scheduling-and-recurring-jobs.md) | Scheduling and recurring jobs | M |
-| [P7-03](phase-7-jobs/P7-03-retry-backoff-idempotency.md) | Retry, backoff, idempotency | M |
-| [P7-04](phase-7-jobs/P7-04-event-dispatcher.md) | Event dispatcher | S |
-| [P7-05](phase-7-jobs/P7-05-notification-abstraction.md) | Notification abstraction | S |
-| [P7-06](phase-7-jobs/P7-06-integration-contract-and-health.md) | Integration contract and health | S |
-| [P7-07](phase-7-jobs/P7-07-telegram-integration.md) | Telegram integration | L |
-| [P7-08](phase-7-jobs/P7-08-home-assistant-integration.md) | Home Assistant integration | L |
-| [P7-09](phase-7-jobs/P7-09-jobs-dashboard-ui.md) | Jobs dashboard UI | S |
+| [P7-01](phase-7-jobs/P7-01-durable-job-queue.md) | Durable job queue (done, temp SQLite and fakes only; the kill-the-server check is pending) | M |
+| [P7-02](phase-7-jobs/P7-02-scheduling-and-recurring-jobs.md) | Scheduling and recurring jobs (done, fake clock and temp SQLite only; real restart check pending) | M |
+| [P7-03](phase-7-jobs/P7-03-retry-backoff-idempotency.md) | Retry, backoff, idempotency (done, injected clock and temp SQLite only) | M |
+| [P7-04](phase-7-jobs/P7-04-event-dispatcher.md) | Event dispatcher (done, unit and temp SQLite only) | S |
+| [P7-05](phase-7-jobs/P7-05-notification-abstraction.md) | Notification abstraction (done, fake provider, temp SQLite and jsdom only; browser and phone check pending) | S |
+| [P7-06](phase-7-jobs/P7-06-integration-contract-and-health.md) | Integration contract and health (done, fakes and generated vaults only; the real toggle walkthrough is pending) | S |
+| [P7-07](phase-7-jobs/P7-07-telegram-integration.md) | Telegram integration (done, mocked Bot API only; a BotFather token, your numeric user id and a phone are pending) | L |
+| [P7-08](phase-7-jobs/P7-08-home-assistant-integration.md) | Home Assistant integration (done, mocked Home Assistant only; the real server, token, entity list and the unverified protocol details are pending) | L |
+| [P7-09](phase-7-jobs/P7-09-jobs-dashboard-ui.md) | Jobs dashboard UI (done, temp SQLite and jsdom only; the Phase 7 manual checklist in live-checks is pending) | S |
 | [P7-10](phase-7-jobs/P7-10-future-integrations-backlog.md) | Gmail / Goodnotes / marketplaces backlog | — |
 
 ## Phase 8 — Voice mode
 | ID | Title | Size |
 |---|---|---|
-| [P8-01](phase-8-voice/P8-01-voice-state-machine.md) | Voice state machine | S |
-| [P8-02](phase-8-voice/P8-02-push-to-talk-audio-capture.md) | Push-to-talk audio capture | M |
-| [P8-03](phase-8-voice/P8-03-stt-provider-and-evaluation.md) | STT provider interface and evaluation | M |
-| [P8-04](phase-8-voice/P8-04-transcription-endpoint.md) | Transcription endpoint | S |
-| [P8-05](phase-8-voice/P8-05-animated-orb-component.md) | Animated orb component | M |
-| [P8-06](phase-8-voice/P8-06-voice-mode-screen.md) | Voice mode screen | M |
+| [P8-01](phase-8-voice/P8-01-voice-state-machine.md) | Voice state machine (DEFERRED by user decision: no voice work) | S |
+| [P8-02](phase-8-voice/P8-02-push-to-talk-audio-capture.md) | Push-to-talk audio capture (DEFERRED by user decision: no voice work) | M |
+| [P8-03](phase-8-voice/P8-03-stt-provider-and-evaluation.md) | STT provider interface and evaluation (DEFERRED by user decision: no voice work) | M |
+| [P8-04](phase-8-voice/P8-04-transcription-endpoint.md) | Transcription endpoint (DEFERRED by user decision: no voice work) | S |
+| [P8-05](phase-8-voice/P8-05-animated-orb-component.md) | Animated orb component (DEFERRED by user decision: no voice work) | M |
+| [P8-06](phase-8-voice/P8-06-voice-mode-screen.md) | Voice mode screen (DEFERRED by user decision: no voice work) | M |
 
 ## Phase 9 — Native clients
 | ID | Title | Size |
 |---|---|---|
-| [P9-01](phase-9-native-clients/P9-01-mobile-evaluation-adr.md) | Mobile evaluation ADR | S |
-| [P9-02](phase-9-native-clients/P9-02-mobile-client-mvp.md) | Mobile client MVP | L |
-| [P9-03](phase-9-native-clients/P9-03-push-notifications.md) | Push notifications | M |
-| [P9-04](phase-9-native-clients/P9-04-macos-desktop-shell.md) | macOS desktop shell | M |
+| [P9-01](phase-9-native-clients/P9-01-mobile-evaluation-adr.md) | Mobile evaluation ADR (done: an installable PWA plus a thin Tauri shell, ADR-0070) | S |
+| [P9-02](phase-9-native-clients/P9-02-mobile-client-mvp.md) | Mobile client MVP (done as an installable PWA from apps/web per ADR-0070; jsdom and unit verified only, every iOS device check is pending) | L |
+| [P9-03](phase-9-native-clients/P9-03-push-notifications.md) | Push notifications (done, fake push service, temp SQLite and jsdom only; real VAPID keys and a phone are pending) | M |
+| [P9-04](phase-9-native-clients/P9-04-macos-desktop-shell.md) | macOS desktop shell (done as a Tauri 2 scaffold; the Rust was never compiled and nothing ran on a Mac, so the build and every device check are pending; no voice) | M |
 
 ## Phase 10 — Linux deployment
 | ID | Title | Size |
 |---|---|---|
-| [P10-01](phase-10-deployment/P10-01-docker-image-and-compose.md) | Docker image and Compose | M |
-| [P10-02](phase-10-deployment/P10-02-backup-and-restore.md) | Backup and restore | M |
-| [P10-03](phase-10-deployment/P10-03-health-recovery-and-observability.md) | Health, recovery, observability | M |
-| [P10-04](phase-10-deployment/P10-04-private-remote-access.md) | Private remote access | M |
-| [P10-05](phase-10-deployment/P10-05-hardware-benchmarking.md) | Hardware benchmarking | M |
+| [P10-01](phase-10-deployment/P10-01-docker-image-and-compose.md) | Docker image and Compose (done; built and started under podman on an arm64 VM only, Docker, amd64 and a browser round trip are pending) | M |
+| [P10-02](phase-10-deployment/P10-02-backup-and-restore.md) | Backup and restore (done, temp SQLite and a second temp directory only; the real second-machine restore drill is pending) | M |
+| [P10-03](phase-10-deployment/P10-03-health-recovery-and-observability.md) | Health, recovery, observability (done, fake provider and a temp-directory drill only; the target-host drill and the docker kill check are pending) | M |
+| [P10-04](phase-10-deployment/P10-04-private-remote-access.md) | Private remote access (done as docs, a verification script and tests; ADR-0062 stays Proposed until you confirm Tailscale; the tailnet and phone checks are pending) | M |
+| [P10-05](phase-10-deployment/P10-05-hardware-benchmarking.md) | Hardware benchmarking (done as a script and a decision matrix; no real baseline or candidate run exists, so there is no hardware recommendation yet) | M |
 
 ## Dependency overview
 

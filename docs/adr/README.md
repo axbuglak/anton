@@ -50,7 +50,6 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0042](0042-client-auth-and-sessions.md)                             | Client authentication and sessions                      | Accepted | 2026-12-10 |
 | [0043](0043-security-test-suite.md)                                  | Security test suite and its required-cases manifest     | Accepted | 2026-12-10 |
 | [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |
-| [0044](0044-mcp-client-and-server-config.md)                         | MCP client, SDK choice and server configuration         | Accepted | 2026-12-10 |
 | [0045](0045-mcp-tools-in-the-registry.md)                            | MCP tools in the registry                               | Accepted | 2026-12-10 |
 | [0046](0046-mcp-trust-and-failure-isolation.md)                      | MCP trust, pinning and failure isolation                | Accepted | 2026-12-10 |
 | [0047](0047-integration-management-api-and-ui.md)                    | Integration management API and UI                       | Accepted | 2026-12-11 |
