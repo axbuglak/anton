@@ -44,6 +44,9 @@
       "path": "integrations/web-search"
     },
     {
+      "path": "integrations/telegram"
+    },
+    {
       "path": "apps/server"
     },
     {

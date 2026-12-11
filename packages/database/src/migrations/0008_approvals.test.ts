@@ -198,6 +198,8 @@ describe("migration 0008 approvals", () => {
       "decided_at",
       "decided_by",
       "consumed_at",
+      // Added by 0021 (P7-07): the closed channel the user decided on, audit only.
+      "decided_channel",
     ]);
   });
 });
@@ -238,7 +240,7 @@ describe("upgrading from 0007 with rows already stored", () => {
     const result = migrateDatabase(old);
 
     expect(result.applied.map((entry) => entry.version)).toEqual([
-      8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+      8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
     ]);
     expect(old.prepare("SELECT id, status FROM tool_executions").all()).toEqual([
       { id: "exec_1", status: "running" },

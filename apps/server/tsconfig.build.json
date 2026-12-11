@@ -20,6 +20,7 @@
     { "path": "../../integrations/mcp/tsconfig.build.json" },
     { "path": "../../integrations/obsidian/tsconfig.build.json" },
     { "path": "../../integrations/web-search/tsconfig.build.json" },
+    { "path": "../../integrations/telegram/tsconfig.build.json" },
     { "path": "../../packages/domain/tsconfig.build.json" }
   ]
 }

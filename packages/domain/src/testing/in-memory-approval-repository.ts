@@ -1,9 +1,11 @@
 import {
+  APPROVAL_CHANNELS,
   APPROVAL_DECISION_STATUS,
   isApprovalStatus,
   isOpenApprovalStatus,
   type Approval,
   type ApprovalActor,
+  type ApprovalChannel,
   type ApprovalDecision,
   type ApprovalStatus,
 } from "../approval.js";
@@ -97,6 +99,7 @@ export function createInMemoryApprovalRepository(
       expiresAt: input.expiresAt,
       decidedAt: null,
       decidedBy: null,
+      decidedChannel: null,
       consumedAt: null,
     };
     approvals.set(approval.id, approval);
@@ -124,8 +127,12 @@ export function createInMemoryApprovalRepository(
     id: string,
     decision: ApprovalDecision,
     actor: ApprovalActor,
+    channel?: ApprovalChannel,
   ): ApprovalChangeResult {
     assertValidDecision(decision, actor);
+    if (channel !== undefined && !APPROVAL_CHANNELS.includes(channel)) {
+      throw new RepositoryError("invalid_approval", id);
+    }
     const now = nowIso();
     return change(
       id,
@@ -135,6 +142,7 @@ export function createInMemoryApprovalRepository(
         status: APPROVAL_DECISION_STATUS[decision],
         decidedAt: now,
         decidedBy: actor,
+        decidedChannel: channel ?? null,
       }),
       (current) => !isOverdue(current, now) && lookups.runAwaitsApproval(current.runId),
     );

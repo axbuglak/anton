@@ -200,9 +200,16 @@ export type {
   NewMemory,
 } from "./memory-repository.js";
 export { createInMemoryMemoryRepository } from "./testing/in-memory-memory-repository.js";
-export type { Approval, ApprovalActor, ApprovalDecision, ApprovalStatus } from "./approval.js";
+export type {
+  Approval,
+  ApprovalActor,
+  ApprovalChannel,
+  ApprovalDecision,
+  ApprovalStatus,
+} from "./approval.js";
 export {
   APPROVAL_ACTORS,
+  APPROVAL_CHANNELS,
   APPROVAL_DECISIONS,
   APPROVAL_DECISION_STATUS,
   APPROVAL_STATUSES,
@@ -264,6 +271,8 @@ export {
   AUDIT_RESOURCE_TYPES,
   AUDIT_SETTING_NAMES,
   INTEGRATION_PIN_DECISIONS,
+  SENDER_REJECTION_REASONS,
+  SENDER_REJECTION_SOURCES,
   integrationResourceId,
   AuditError,
   DEFAULT_AUDIT_LIST_LIMIT,

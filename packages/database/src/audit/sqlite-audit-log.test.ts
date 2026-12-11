@@ -377,10 +377,10 @@ describe("audit_events table (sqlite)", () => {
   });
 
   it("the SQL CHECK lists equal the domain lists", () => {
-    const sql = readFileSync(
-      join(DEFAULT_MIGRATIONS_DIR, "0020_audit_job_events.sql"),
-      "utf8",
-    ).replace(/--.*$/gm, "");
+    const sql = readFileSync(join(DEFAULT_MIGRATIONS_DIR, "0021_telegram.sql"), "utf8").replace(
+      /--.*$/gm,
+      "",
+    );
     const listAfter = (column: string): string[] => {
       const start = sql.indexOf(`${column} IN (`);
       const end = sql.indexOf(")", start);

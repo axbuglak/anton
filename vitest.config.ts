@@ -6,6 +6,11 @@ import { configDefaults, defineConfig } from "vitest/config";
 // An integration is imported as @anton/integration-<name> and lives in integrations/<name>, so its
 // alias comes first: the packages pattern below would also match it.
 export const workspaceSourceAliases = [
+  // `@anton/integration-<name>/testing`: test doubles that the production entry does not export.
+  {
+    find: /^@anton\/integration-([^/]+)\/testing$/,
+    replacement: fileURLToPath(new URL("./integrations/$1/src/testing/index.ts", import.meta.url)),
+  },
   {
     find: /^@anton\/integration-([^/]+)$/,
     replacement: fileURLToPath(new URL("./integrations/$1/src/index.ts", import.meta.url)),

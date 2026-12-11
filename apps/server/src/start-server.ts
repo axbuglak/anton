@@ -29,9 +29,11 @@ import { buildApp } from "./app/build-app.js";
 import type { AgentConfig, AppConfig } from "./config/app-config.js";
 import { createShutdownCloser } from "./database/create-shutdown-closer.js";
 import {
+  createEffectGuard,
   createScheduleService,
   createSqliteScheduleStore,
   PUSH_JOB_TYPE,
+  type EventDefinition,
   type ReminderNotifier,
 } from "@anton/jobs";
 import { registerScheduleTools } from "./tools/schedule-tools.js";
@@ -45,6 +47,9 @@ import { wireSystemStatus, type SystemStack } from "./wire-system-status.js";
 import { createProviderMetrics, type ProviderMetrics } from "./system/provider-metrics.js";
 import { wireNotifications, type NotificationsStack } from "./wire-notifications.js";
 import { wirePush } from "./wire-push.js";
+import { TELEGRAM_DELIVER_JOB_TYPE } from "@anton/integration-telegram";
+import { TELEGRAM_EVENT_DEFINITIONS, wireTelegram } from "./wire-telegram.js";
+import type { TelegramStack } from "./wire-telegram.js";
 import { startDatabase } from "./database/start-database.js";
 import { createSystemClock } from "./clock/system-clock.js";
 import { createVaultPolicy, parseRelativePath } from "@anton/integration-obsidian";
@@ -132,6 +137,7 @@ export function loggerOptionsFor(config: AppConfig): LoggerOptions {
     ...(config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey]),
     ...config.context.redactionLiterals,
     ...(config.homeAssistant.token === undefined ? [] : [config.homeAssistant.token]),
+    ...(config.telegram === undefined ? [] : [config.telegram.botToken]),
   ];
   return { level: config.logging.level, secretValues };
 }
@@ -157,6 +163,8 @@ export function createConfiguredRedactor(config: AppConfig): Redactor {
     config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey];
   const pushKey = config.push.vapid === undefined ? [] : [config.push.vapid.privateKey];
   const homeKey = config.homeAssistant.token === undefined ? [] : [config.homeAssistant.token];
+  // The Telegram token sits in every Bot API URL: it is masked wherever it could surface.
+  const telegramKey = config.telegram === undefined ? [] : [config.telegram.botToken];
   return createRedactor({
     literals: [
       ...config.context.redactionLiterals,
@@ -164,6 +172,7 @@ export function createConfiguredRedactor(config: AppConfig): Redactor {
       ...searchKey,
       ...pushKey,
       ...homeKey,
+      ...telegramKey,
     ],
   });
 }
@@ -223,6 +232,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   let jobsStack: JobsStack | undefined;
   let notifications: NotificationsStack | undefined;
   let systemStack: SystemStack | undefined;
+  let telegram: TelegramStack | undefined;
   try {
     // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
     // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
@@ -256,13 +266,27 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     const audit = createAudit({ database, clock, ids, logger });
     // Notifications (P7-05, ADR-0054) before the chat services, which tell them of approvals.
     const push = wirePush({ database, clock, ids, logger, config: config.push });
+    // Telegram (P7-07, ADR-0057): exists only with a token and both allowlists.
+    const telegramStack = wireTelegram({
+      database,
+      clock,
+      logger,
+      audit,
+      config: config.telegram,
+      redact: createConfiguredRedactor(config),
+      integrationLogger,
+    });
+    telegram = telegramStack;
     notifications = wireNotifications({
       database,
       clock,
       ids,
       logger,
       config: config.notifications,
-      extraChannels: push.channel === undefined ? [] : [push.channel],
+      extraChannels: [
+        ...(push.channel === undefined ? [] : [push.channel]),
+        ...(telegramStack.channel === undefined ? [] : [telegramStack.channel]),
+      ],
     });
     const notificationStack = notifications;
     // After the notification service (rules notify through it) and before the grants are read.
@@ -350,6 +374,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
                   ]),
               ...(webSearch.integration === undefined ? [] : [webSearch.integration]),
               ...(homeAssistant.integration === undefined ? [] : [homeAssistant.integration]),
+              ...(telegramStack.integration === undefined ? [] : [telegramStack.integration]),
             ],
           });
     if (integrations !== undefined) options.onIntegrations?.(integrations);
@@ -369,6 +394,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       audit,
       onApprovalRequired: (info) => {
         notificationStack.service.notifyApprovalNeeded(info);
+        // Ids only. A throw is contained inside (the chat service also contains it).
+        telegramStack.onApprovalRequired(info.approvalId);
       },
       contextBudgetTokens: config.context.budgetTokens,
       redactor: createConfiguredRedactor(config),
@@ -516,11 +543,24 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         notifier: createReminderNotifier(notificationStack.service),
       },
       onDeadLetter: createDeadLetterNotifier(notificationStack.service),
-      eventDefinitions: HOME_ASSISTANT_EVENT_DEFINITIONS,
+      // Every integration that reacts to external events declares its types here.
+      eventDefinitions: EXTERNAL_EVENT_DEFINITIONS,
     });
     const jobs = jobsStack;
     push.attach(jobs);
     wireTasks(app, { jobs, schedules: scheduleService, audit, clock });
+    telegramStack.attach({
+      chat: services.chat,
+      repositories: services.repositories,
+      bus: services.bus,
+      approvals: approvalApi?.queries,
+      approvalUseCases,
+      queue: jobs.queue,
+      handlers: jobs.handlers,
+      events: jobs.events,
+      guard: createEffectGuard(database, { clock }),
+      toolName: (toolId) => options.toolRegistry?.get(toolId)?.name,
+    });
     const watchedMemory = memoryService;
     const watchedDisk = systemStack.diskWatch;
     // The watcher stops before the chat services and the database, and one failing step never
@@ -538,6 +578,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             () => {
               watchedDisk.stop();
             },
+            // The bot goes quiet first: no new update starts work while the queue drains.
+            () => telegramStack.integration?.stop(),
             () => jobs.stop(),
             () => {
               notificationStack.stop();
@@ -563,6 +605,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       },
       () => auditJob?.stop(),
       () => systemStack?.diskWatch.stop(),
+      () => telegram?.integration?.stop(),
       () => jobsStack?.stop(),
       () => notifications?.stop(),
       () => memoryService?.close(),
@@ -576,6 +619,16 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
 }
 
 /**
+ * Every integration that reacts to external events declares its types here, and the dispatcher
+ * refuses an event type that is not in this list. One list, so a merge that drops one set is a
+ * failing test and not a silently dead integration.
+ */
+export const EXTERNAL_EVENT_DEFINITIONS: readonly EventDefinition[] = [
+  ...HOME_ASSISTANT_EVENT_DEFINITIONS,
+  ...TELEGRAM_EVENT_DEFINITIONS,
+];
+
+/**
  * Dead-lettered jobs raise a job_failed notification, except a failed push: that notification
  * would be pushed too, and a failing push service would loop. The failure is still in the log.
  */
@@ -583,7 +636,8 @@ export function createDeadLetterNotifier(
   service: Pick<NotificationsStack["service"], "notifyJobFailed">,
 ): (notice: { jobId: string; type: string; attempts: number }) => void {
   return (notice) => {
-    if (notice.type === PUSH_JOB_TYPE) return;
+    // A failing delivery channel must not notify through itself (a blocked bot would loop).
+    if (notice.type === PUSH_JOB_TYPE || notice.type === TELEGRAM_DELIVER_JOB_TYPE) return;
     service.notifyJobFailed({ jobId: notice.jobId, type: notice.type, attempts: notice.attempts });
   };
 }

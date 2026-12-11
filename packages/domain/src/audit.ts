@@ -18,6 +18,7 @@ import {
 } from "./tool-execution.js";
 import { RUN_ERROR_CODE_VALUES } from "./run-validation.js";
 import { SESSION_KINDS } from "./auth.js";
+import { APPROVAL_CHANNELS } from "./approval.js";
 
 /** Who caused the event. Only values that exist today: a person, the application, the model. */
 export const AUDIT_ACTORS = ["user", "system", "model"] as const;
@@ -47,6 +48,7 @@ export const AUDIT_EVENT_TYPES = [
   "job.retried",
   "schedule.paused",
   "schedule.resumed",
+  "integration.sender_rejected",
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 
@@ -79,6 +81,18 @@ export const AUDIT_SETTING_NAMES = ["conversation.retrieval_enabled"] as const;
 /** What a user decided about the tools of an MCP server (P6-04). */
 export const INTEGRATION_PIN_DECISIONS = ["approved", "rejected", "revoked"] as const;
 export type IntegrationPinDecision = (typeof INTEGRATION_PIN_DECISIONS)[number];
+
+/**
+ * A message or a button press from someone outside the owner allowlist (P7-07, ADR-0057). Closed
+ * lists: the reason says which check failed, never who the sender is (a hash only) or what was said.
+ */
+export const SENDER_REJECTION_SOURCES = ["message", "callback"] as const;
+export const SENDER_REJECTION_REASONS = [
+  "user_not_allowed",
+  "chat_not_allowed",
+  "chat_not_private",
+  "sender_unknown",
+] as const;
 
 const FNV_PRIME = 0x01000193;
 const FNV_SEEDS = [0x811c9dc5, 0x9747b28c] as const;
@@ -277,8 +291,17 @@ const METADATA_SCHEMAS: Record<AuditEventType, Readonly<Record<string, Field>>> 
     summaryLength: required("count"),
     expiresAt: required("iso"),
   },
-  "approval.decided": { ...TOOL_AND_HASH, status: required({ oneOf: ["approved", "rejected"] }) },
-  "approval.consumed": { ...TOOL_AND_HASH, executionId: required("id") },
+  // `channel` (P7-07): where the user decided. Optional, so rows written before it still validate.
+  "approval.decided": {
+    ...TOOL_AND_HASH,
+    status: required({ oneOf: ["approved", "rejected"] }),
+    channel: optional({ oneOf: APPROVAL_CHANNELS }),
+  },
+  "approval.consumed": {
+    ...TOOL_AND_HASH,
+    executionId: required("id"),
+    channel: optional({ oneOf: APPROVAL_CHANNELS }),
+  },
   "approval.expired": { ...TOOL_AND_HASH },
   "approval.revoked": { ...TOOL_AND_HASH },
   "side_effect.outcome": {
@@ -317,6 +340,14 @@ const METADATA_SCHEMAS: Record<AuditEventType, Readonly<Record<string, Field>>> 
   "schedule.resumed": {
     scheduleKind: required({ oneOf: SCHEDULE_AUDIT_KINDS }),
     previousPauseReason: optional({ oneOf: SCHEDULE_PAUSE_REASONS }),
+  },
+  // P7-07 (ADR-0057). The sender is a keyed hash (HMAC) of the numeric id, never the id, a name or
+  // any text of the message. The writer collapses repeats from one sender into one row per window.
+  "integration.sender_rejected": {
+    integrationId: required("slug"),
+    source: required({ oneOf: SENDER_REJECTION_SOURCES }),
+    reason: required({ oneOf: SENDER_REJECTION_REASONS }),
+    senderHash: optional("hash"),
   },
 };
 

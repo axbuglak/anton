@@ -1,6 +1,7 @@
 import { isTerminalRunStatus } from "@anton/domain";
 import type {
   ApprovalActor,
+  ApprovalChannel,
   ApprovalDecision,
   ApprovalRepository,
   EventBus,
@@ -45,6 +46,8 @@ export interface ApprovalUseCases {
     approvalId: string,
     decision: ApprovalDecision,
     actor: ApprovalActor,
+    /** Where the user decided: audited, never used for any permission decision. */
+    channel?: ApprovalChannel,
   ): DecideApprovalResult;
   /** Expires overdue approvals and resumes the runs that were waiting on them ("expired"). */
   sweepExpiredApprovals(): number;
@@ -93,10 +96,11 @@ export function createApprovalUseCases(deps: ApprovalUseCaseDeps): ApprovalUseCa
     approvalId: string,
     decision: ApprovalDecision,
     actor: ApprovalActor,
+    channel?: ApprovalChannel,
   ): DecideApprovalResult {
     let result: ReturnType<ApprovalService["decide"]>;
     try {
-      result = deps.service.decide(approvalId, decision, actor);
+      result = deps.service.decide(approvalId, decision, actor, channel);
     } catch (error) {
       deps.logger.error({ approvalId, ...describeError(error) }, "approval decision failed");
       return { outcome: "unreadable" };

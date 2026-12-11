@@ -11,6 +11,13 @@ import type { SummaryDeclaration } from "@anton/policy";
  * from model prose (ADR-0038). A note body or a memory text is shown as a size only: the exact
  * text is what P5-04 shows from the paused call itself.
  */
+/** Whether a tool's approval summary shows everything that matters. Unknown tool: false. */
+export function isSummaryFullyShown(toolId: string): boolean {
+  return (
+    APPROVAL_SUMMARIES.find((declaration) => declaration.toolId === toolId)?.fullyShown === true
+  );
+}
+
 export const APPROVAL_SUMMARIES: readonly SummaryDeclaration[] = [
   {
     toolId: "obsidian.create",
@@ -53,9 +60,12 @@ export const APPROVAL_SUMMARIES: readonly SummaryDeclaration[] = [
       },
     ],
   },
+  // The one argument is an id, shown in full: these are the only tools a client without the exact
+  // arguments may approve (ADR-0057). Every other declaration above shows a size or key names only.
   ...["schedule.cancel", "schedule.pause", "schedule.resume"].map((toolId) => ({
     toolId,
     fields: [{ kind: "short_text" as const, argument: "scheduleId", label: "Schedule" }],
+    fullyShown: true as const,
   })),
 ];
 

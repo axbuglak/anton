@@ -23,6 +23,7 @@
     "@anton/integration-home-assistant": "workspace:*",
     "@anton/integration-mcp": "workspace:*",
     "@anton/integration-obsidian": "workspace:*",
+    "@anton/integration-telegram": "workspace:*",
     "@anton/integration-web-search": "workspace:*",
     "@anton/jobs": "workspace:*",
     "@anton/memory": "workspace:*",

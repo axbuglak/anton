@@ -1,4 +1,10 @@
-import type { Approval, ApprovalActor, ApprovalDecision, ApprovalStatus } from "./approval.js";
+import type {
+  Approval,
+  ApprovalActor,
+  ApprovalChannel,
+  ApprovalDecision,
+  ApprovalStatus,
+} from "./approval.js";
 import type { ToolExecution } from "./tool-execution.js";
 import type { NewToolExecution } from "./tool-execution-repository.js";
 import type { Permission } from "./tool-policy.js";
@@ -93,7 +99,13 @@ export interface ApprovalRepository {
    * pending approval that is overdue (or whose run ended) `actualStatus` is still `pending`, and
    * the caller must NOT read that as "can still be decided".
    */
-  decide(id: string, decision: ApprovalDecision, actor: ApprovalActor): ApprovalChangeResult;
+  decide(
+    id: string,
+    decision: ApprovalDecision,
+    actor: ApprovalActor,
+    /** Where the user decided, kept for the audit trail. Absent: unknown (an old caller). */
+    channel?: ApprovalChannel,
+  ): ApprovalChangeResult;
   /** Compare-and-swap from `pending` or `approved` to `revoked`. Throws `approval_not_found`. */
   revoke(id: string): ApprovalChangeResult;
   /**

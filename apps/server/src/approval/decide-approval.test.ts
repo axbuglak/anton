@@ -33,6 +33,7 @@ function approval(status: Approval["status"] = "approved"): Approval {
     expiresAt: "2026-12-09T10:10:00.000Z",
     decidedAt: null,
     decidedBy: null,
+    decidedChannel: null,
     consumedAt: null,
   };
 }

@@ -1,0 +1,23 @@
+{
+  "name": "@anton/integration-telegram",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./src/testing/index.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "dependencies": {
+    "@anton/domain": "workspace:*",
+    "@anton/tool-registry": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

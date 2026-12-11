@@ -158,8 +158,8 @@ Search, read and controlled note creation.
 ### Web search — early
 Provide a search adapter with source URLs and snippets. External page content must be marked untrusted.
 
-### Telegram — later
-Use a bot for live communication. Import history through user-exported data initially. Do not assume the bot can access historical private messages.
+### Telegram (P7-07, ADR-0057)
+A bot for live communication with the owner only, over long polling and the same chat and approval use cases as the web client. Configure `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_IDS` and `TELEGRAM_ALLOWED_CHAT_IDS`; without all three the integration does not exist. Everyone else is dropped silently and audited by a hash. Import history through user-exported data initially. Do not assume the bot can access historical private messages. Mocked-API verified only: see `docs/live-checks.md`.
 
 ### Home Assistant — later
 Prefer the supported WebSocket API for event subscriptions and state changes. Restrict the assistant to selected entities and actions. Home Assistant's own authorization and local policy must remain in force.

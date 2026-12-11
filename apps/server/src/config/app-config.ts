@@ -197,6 +197,15 @@ export interface AppConfig {
   readonly disk: DiskConfig;
   /** Web Push (P9-03, ADR-0055). Off unless all three VAPID values are set. */
   readonly push: PushConfig;
+  /** Telegram (P7-07, ADR-0057). Undefined unless the token and BOTH allowlists are set. */
+  readonly telegram: TelegramEnvConfig | undefined;
+}
+
+export interface TelegramEnvConfig {
+  /** A secret: never logged, never in an error. Masked in every log line and request. */
+  readonly botToken: string;
+  readonly allowedUserIds: readonly number[];
+  readonly allowedChatIds: readonly number[];
 }
 
 export interface PushConfig {

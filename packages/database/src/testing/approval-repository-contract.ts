@@ -170,6 +170,7 @@ export function runApprovalRepositoryContract(
           expiresAt: input.expiresAt,
           decidedAt: null,
           decidedBy: null,
+          decidedChannel: null,
           consumedAt: null,
         });
         expect(fixture.repos.approvals.get(input.id)).toEqual(created);
@@ -338,6 +339,35 @@ export function runApprovalRepositoryContract(
     });
 
     describe("decide", () => {
+      it("a second decision with another channel changes nothing and keeps the first channel", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const created = fixture.repos.approvals.create(newApproval(fixture, run));
+        updated(fixture.repos.approvals.decide(created.id, "approve", "user", "web"));
+
+        const second = fixture.repos.approvals.decide(created.id, "reject", "user", "telegram");
+
+        expect(second).toMatchObject({ outcome: "stale", actualStatus: "approved" });
+        expect(fixture.repos.approvals.get(created.id)).toMatchObject({
+          status: "approved",
+          decidedChannel: "web",
+        });
+      });
+
+      it("records the channel the user decided on, and refuses one outside the closed list", () => {
+        const fixture = setup();
+        const run = createRun(fixture);
+        const created = fixture.repos.approvals.create(newApproval(fixture, run));
+        expect(() =>
+          fixture.repos.approvals.decide(created.id, "approve", "user", "sms" as never),
+        ).toThrow();
+        const result = updated(
+          fixture.repos.approvals.decide(created.id, "approve", "user", "telegram"),
+        );
+        expect(result).toMatchObject({ decidedBy: "user", decidedChannel: "telegram" });
+        expect(fixture.repos.approvals.get(created.id)?.decidedChannel).toBe("telegram");
+      });
+
       it("approves a pending approval and records when and by whom", () => {
         const fixture = setup();
         const run = createRun(fixture);
@@ -345,6 +375,7 @@ export function runApprovalRepositoryContract(
         fixture.clock.tick(5000);
 
         const result = updated(fixture.repos.approvals.decide(created.id, "approve", "user"));
+        expect(result.decidedChannel).toBeNull();
 
         expect(result).toMatchObject({
           status: "approved",

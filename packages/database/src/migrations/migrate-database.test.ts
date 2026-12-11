@@ -98,6 +98,7 @@ describe.each([
       { version: 18, name: "integration_settings" },
       { version: 19, name: "sync_cursors" },
       { version: 20, name: "audit_job_events" },
+      { version: 21, name: "telegram" },
     ]);
     expect(result.backupPath).toBeUndefined();
     const row = db.prepare("SELECT * FROM schema_migrations").get();

@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "emitDeclarationOnly": false
+  },
+  "exclude": ["src/**/*.test.ts", "src/testing"],
+  "references": [
+    {
+      "path": "../../packages/domain/tsconfig.build.json"
+    },
+    {
+      "path": "../../packages/tool-registry/tsconfig.build.json"
+    }
+  ]
+}

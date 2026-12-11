@@ -40,12 +40,14 @@ const HOME_ASSISTANT_ID = "home_assistant";
 const MCP_PREFIX = "mcp.";
 const OBSIDIAN_TOOL_PREFIX = "obsidian.";
 const WEB_SEARCH_TOOL_ID = "web.search";
+const TELEGRAM_ID = "telegram";
 
 const FIXED_LABELS: Readonly<Record<string, string>> = {
   [NATIVE_ID]: "Built-in tools",
   [OBSIDIAN_ID]: "Obsidian",
   [WEB_SEARCH_ID]: "Web search (Brave)",
   [HOME_ASSISTANT_ID]: "Home Assistant",
+  [TELEGRAM_ID]: "Telegram",
 };
 
 type Kind = IntegrationDto["kind"];
@@ -124,6 +126,7 @@ function kindOf(id: string): Kind {
   if (id === OBSIDIAN_ID) return "obsidian";
   if (id === WEB_SEARCH_ID) return "web_search";
   if (id === HOME_ASSISTANT_ID) return "home_assistant";
+  if (id === TELEGRAM_ID) return "telegram";
   return "mcp";
 }
 
@@ -193,6 +196,8 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
       WEB_SEARCH_ID,
       // Only when it is configured, like the others that exist only with their environment.
       ...(builtins.has(HOME_ASSISTANT_ID) ? [HOME_ASSISTANT_ID] : []),
+      // Only when configured (a token and both allowlists): it has no tools to prove it exists.
+      ...(builtins.has(TELEGRAM_ID) ? [TELEGRAM_ID] : []),
       ...(mcp?.servers.map((server) => `${MCP_PREFIX}${server.id}`) ?? []),
     ];
   }
@@ -234,6 +239,7 @@ export function createIntegrationRegistry(deps: IntegrationRegistryDeps): Integr
     if (serverId !== undefined)
       return mcp?.servers.find((s) => s.id === serverId)?.enabled === true;
     if (id === NATIVE_ID) return true;
+    if (id === TELEGRAM_ID) return builtins.has(TELEGRAM_ID);
     // Obsidian and web search exist only when the environment configured them.
     return toolsOf(id).length > 0;
   }

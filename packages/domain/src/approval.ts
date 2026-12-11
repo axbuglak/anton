@@ -33,6 +33,10 @@ export const APPROVAL_DECISION_STATUS: Record<ApprovalDecision, "approved" | "re
  * by a request body. One value today (a single-user assistant); a client or device identity
  * would be added here and in the migration's CHECK.
  */
+/** Where the user decided (P7-07, ADR-0057). Audited only: the actor stays the fixed `user`. */
+export const APPROVAL_CHANNELS = ["web", "telegram"] as const;
+export type ApprovalChannel = (typeof APPROVAL_CHANNELS)[number];
+
 export const APPROVAL_ACTORS = ["user"] as const;
 
 export type ApprovalActor = (typeof APPROVAL_ACTORS)[number];
@@ -122,5 +126,7 @@ export interface Approval {
   /** Set by the decision. A revoked or expired approval keeps it when it had been decided. */
   readonly decidedAt: string | null;
   readonly decidedBy: ApprovalActor | null;
+  /** Where it was decided (audit only). Null for a row decided before P7-07 or by a caller that did not say. */
+  readonly decidedChannel: ApprovalChannel | null;
   readonly consumedAt: string | null;
 }

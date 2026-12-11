@@ -1,4 +1,5 @@
 import {
+  APPROVAL_CHANNELS,
   APPROVAL_DECISION_STATUS,
   RepositoryError,
   assertApprovalId,
@@ -10,6 +11,7 @@ import {
   isApprovalStatus,
   type Approval,
   type ApprovalActor,
+  type ApprovalChannel,
   type ApprovalChangeResult,
   type ApprovalConsumeRefusal,
   type ApprovalConsumeResult,
@@ -94,7 +96,7 @@ export function createSqliteApprovalRepository(
   // RETURNING gives the row exactly as this statement left it, so the result cannot be a later
   // state written by someone else between the UPDATE and a separate read.
   const decideIfPending = db.prepare(
-    `UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?
+    `UPDATE approvals SET status = ?, decided_at = ?, decided_by = ?, decided_channel = ?
      WHERE id = ? AND status = 'pending' AND expires_at > ?
        AND EXISTS (SELECT 1 FROM runs WHERE runs.id = approvals.run_id
                    AND runs.status = '${DECIDE_RUN_STATUS}')
@@ -207,19 +209,21 @@ export function createSqliteApprovalRepository(
     id: string,
     decision: ApprovalDecision,
     actor: ApprovalActor,
+    channel?: ApprovalChannel,
   ): ApprovalChangeResult {
     assertApprovalId(id);
     assertValidDecision(decision, actor);
+    if (channel !== undefined && !APPROVAL_CHANNELS.includes(channel)) {
+      throw new RepositoryError("invalid_approval", id);
+    }
     const now = nowIso();
     const status = APPROVAL_DECISION_STATUS[decision];
     return withinTransaction(db, () =>
       auditChange(
-        result(id, decideIfPending.get(status, now, actor, id, now)),
+        result(id, decideIfPending.get(status, now, actor, channel ?? null, id, now)),
         "approval.decided",
         actor,
-        {
-          status,
-        },
+        { status, ...(channel === undefined ? {} : { channel }) },
       ),
     );
   }
@@ -271,7 +275,10 @@ export function createSqliteApprovalRepository(
         throw new RepositoryError("invalid_approval", current.id);
       }
       const consumed = readApproval(current.id);
-      audit(consumed, "approval.consumed", "system", { executionId: execution.id });
+      audit(consumed, "approval.consumed", "system", {
+        executionId: execution.id,
+        ...(consumed.decidedChannel === null ? {} : { channel: consumed.decidedChannel }),
+      });
       return { outcome: "consumed", approval: consumed, execution };
     });
   }

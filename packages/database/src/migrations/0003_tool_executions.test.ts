@@ -83,6 +83,7 @@ describe("migration 0003 tool_executions", () => {
       { version: 18, name: "integration_settings" },
       { version: 19, name: "sync_cursors" },
       { version: 20, name: "audit_job_events" },
+      { version: 21, name: "telegram" },
     ]);
     const names = schemaSnapshot(db).map((entry) => (entry as { name: string }).name);
     expect(names).toEqual(

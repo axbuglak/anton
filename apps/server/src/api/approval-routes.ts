@@ -68,7 +68,7 @@ export function registerApprovalRoutes(app: FastifyInstance, deps: ApprovalApiDe
     if (requireReviewable && approval.status === "pending" && !deps.queries.isReviewable(id)) {
       throw new ApprovalRequestError("not_reviewable");
     }
-    const result = deps.useCases.decideApproval(id, decision, actor);
+    const result = deps.useCases.decideApproval(id, decision, actor, "web");
     switch (result.outcome) {
       case "decided":
         return { outcome: "decided", status: result.status, resumed: result.resumed };

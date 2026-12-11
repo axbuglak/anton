@@ -1,5 +1,6 @@
 import {
   APPROVAL_ACTORS,
+  APPROVAL_CHANNELS,
   APPROVAL_STATUSES,
   CorruptRowError,
   MAX_APPROVAL_SUMMARY_CHARS,
@@ -21,10 +22,11 @@ const toolIdSchema = z
 const hashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const statusSchema = z.enum(APPROVAL_STATUSES);
 const actorSchema = z.enum(APPROVAL_ACTORS);
+const channelSchema = z.enum(APPROVAL_CHANNELS);
 
 export const APPROVAL_COLUMNS =
   "id, run_id, tool_execution_id, tool_id, tool_permissions, arguments_hash, summary, status, " +
-  "created_at, expires_at, decided_at, decided_by, consumed_at";
+  "created_at, expires_at, decided_at, decided_by, decided_channel, consumed_at";
 
 export function serializePermissions(permissions: readonly Permission[]): string {
   return permissions.join(",");
@@ -61,6 +63,7 @@ export function mapApprovalRow(row: SqlRow): Approval {
     expiresAt: readColumn(row, "expires_at", isoUtcTimestampSchema),
     decidedAt: readColumn(row, "decided_at", isoUtcTimestampSchema.nullable()),
     decidedBy: readColumn(row, "decided_by", actorSchema.nullable()),
+    decidedChannel: readColumn(row, "decided_channel", channelSchema.nullable()),
     consumedAt: readColumn(row, "consumed_at", isoUtcTimestampSchema.nullable()),
   };
   assertCoherent(row, approval);

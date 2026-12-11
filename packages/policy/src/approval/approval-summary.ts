@@ -42,6 +42,13 @@ export type SummaryField =
 export interface SummaryDeclaration {
   readonly toolId: string;
   readonly fields: readonly SummaryField[];
+  /**
+   * True only when EVERY argument value that matters is displayed (a closed value or a short
+   * text shown in full), so deciding on the summary alone is an informed decision. Absent means
+   * false. A client that cannot show the exact arguments (Telegram, ADR-0057) offers Approve only
+   * for such a tool; a size, a key list or a cut text does not qualify.
+   */
+  readonly fullyShown?: true;
 }
 
 export interface SummaryToolFacts {

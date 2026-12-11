@@ -1037,3 +1037,54 @@ describe("loadConfig notifications (ADR-0054)", () => {
     });
   });
 });
+
+describe("loadConfig telegram (ADR-0057)", () => {
+  const TOKEN = "123456789:AAExampleTokenValueForTestsOnly_0123456789";
+
+  it("is off by default and when any of the three values is missing or blank", () => {
+    expect(loadConfig({}).telegram).toBeUndefined();
+    expect(loadConfig({ TELEGRAM_BOT_TOKEN: TOKEN }).telegram).toBeUndefined();
+    expect(
+      loadConfig({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_ALLOWED_USER_IDS: "4242" }).telegram,
+    ).toBeUndefined();
+    expect(
+      loadConfig({
+        TELEGRAM_BOT_TOKEN: "",
+        TELEGRAM_ALLOWED_USER_IDS: "4242",
+        TELEGRAM_ALLOWED_CHAT_IDS: "4242",
+      }).telegram,
+    ).toBeUndefined();
+  });
+
+  it("is on with a token and both numeric allowlists", () => {
+    const config = loadConfig({
+      TELEGRAM_BOT_TOKEN: TOKEN,
+      TELEGRAM_ALLOWED_USER_IDS: "4242, 99",
+      TELEGRAM_ALLOWED_CHAT_IDS: "4242",
+    });
+    expect(config.telegram).toEqual({
+      botToken: TOKEN,
+      allowedUserIds: [4242, 99],
+      allowedChatIds: [4242],
+    });
+  });
+
+  it("refuses a malformed token or a non-numeric or negative id without echoing the value", () => {
+    for (const env of [
+      { TELEGRAM_BOT_TOKEN: "secret-not-a-token-shape" },
+      { TELEGRAM_ALLOWED_USER_IDS: "alice" },
+      { TELEGRAM_ALLOWED_USER_IDS: "-100123" },
+      { TELEGRAM_ALLOWED_CHAT_IDS: "12abc" },
+      { TELEGRAM_ALLOWED_CHAT_IDS: "0" },
+    ]) {
+      let message = "";
+      try {
+        loadConfig(env);
+      } catch (error) {
+        message = error instanceof Error ? error.message : "";
+      }
+      expect(message, JSON.stringify(env)).toContain("TELEGRAM_");
+      for (const value of Object.values(env)) expect(message).not.toContain(value);
+    }
+  });
+});

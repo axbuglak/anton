@@ -483,4 +483,129 @@ export const REQUIRED_CASES: readonly RequiredCase[] = [
     file: "home-assistant.security.test.ts",
     titleIncludes: "never reference the service call",
   },
+  // P7-07: the Telegram bot is a second client of the same use cases (ADR-0057). The package-level
+  // cases live in integrations/telegram (the `package` flag is a path relative to this directory),
+  // the real-stack cases in telegram.security.test.ts.
+  {
+    requirement:
+      "Telegram: a message from a non-owner is dropped silently and audited without content",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a message from a non-owner is dropped silently",
+  },
+  {
+    requirement: "Telegram: a callback from a non-owner is ignored and audited",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a callback from a non-owner is ignored and audited",
+  },
+  {
+    requirement: "Telegram: group, supergroup and channel chats are refused",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a group, supergroup or channel is refused even when its id is on the list",
+  },
+  {
+    requirement: "Telegram: a replayed update never creates a second run",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a replayed update never creates a second run",
+  },
+  {
+    requirement: "Telegram: the offset is persisted across a restart",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes:
+      "the offset is persisted, advances past the handled update and survives a restart",
+  },
+  {
+    requirement: "Telegram: an out-of-order update id is handled once",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "an out-of-order id is handled once",
+  },
+  {
+    requirement: "Telegram: inbound text is untrusted data through the one send path",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "becomes a normal user message in one remembered conversation",
+  },
+  {
+    requirement: "Telegram: only a fixed set of commands, none changes policy or approvals",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "only /start, /help and /new are commands",
+  },
+  {
+    requirement: "Telegram: outbound answer is plain text, redacted and split",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "sends the final answer without parse_mode, redacted and split at 4096",
+  },
+  {
+    requirement: "Telegram: a failed send does not lose the answer",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a failed send is retried and the answer is not lost",
+  },
+  {
+    requirement: "Telegram: 429 retry_after is honoured",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "honours a 429 retry_after",
+  },
+  {
+    requirement: "Telegram: a forged or changed button is refused",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a button with a forged MAC or another approval's MAC is refused",
+  },
+  {
+    requirement: "Telegram: a changed approval refuses an old button",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a changed approval (its stored hash differs now) refuses an old button",
+  },
+  {
+    requirement: "Telegram: expired, decided or unknown approvals are refused",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "an expired, overdue, already decided or unknown approval is refused",
+  },
+  {
+    requirement: "Telegram: the token is in no log, health, error, job or audit",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "the token never appears in logs, health, errors, jobs or audit",
+  },
+  {
+    requirement: "Telegram: disable stops polling and the bot goes quiet",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "disable stops polling, drops queued outbound work and the bot goes quiet",
+  },
+  {
+    requirement: "Telegram: an approval is decided through the real approval service",
+    file: "telegram.security.test.ts",
+    titleIncludes: "approved from Telegram through the real approval service",
+  },
+  {
+    requirement: "Telegram: a non-owner's press decides nothing on the real stack",
+    file: "telegram.security.test.ts",
+    titleIncludes: "a non-owner's press of the same button decides nothing",
+  },
+  {
+    requirement: "Telegram: an expired approval button is refused on the real stack",
+    file: "telegram.security.test.ts",
+    titleIncludes: "a button for an expired approval is refused",
+  },
+  {
+    requirement: "Telegram: a stranger leaves one audit row without the id",
+    file: "telegram.security.test.ts",
+    titleIncludes: "a stranger gets nothing, starts no run and leaves one audit row without the id",
+  },
+  {
+    requirement: "Telegram: Approve only where the summary shows every value (default no)",
+    file: "telegram.security.test.ts",
+    titleIncludes: "only tools whose summary shows every value qualify for Approve in Telegram",
+  },
+  {
+    requirement: "Telegram: a decision is audited with its channel",
+    file: "telegram.security.test.ts",
+    titleIncludes: "is audited with channel telegram",
+  },
+  {
+    requirement: "Telegram: dead letters of the bot do not loop through notifications",
+    file: "telegram.security.test.ts",
+    titleIncludes: "does not loop through dead-letter notifications",
+  },
+  {
+    requirement: "Telegram: a failed handler does not lose an accepted update",
+    file: "../../../../integrations/telegram/src/telegram.security.test.ts",
+    titleIncludes: "a handler that failed does not lose the update",
+  },
 ];

@@ -21,6 +21,7 @@
     { "path": "../../integrations/mcp" },
     { "path": "../../integrations/obsidian" },
     { "path": "../../integrations/web-search" },
+    { "path": "../../integrations/telegram" },
     { "path": "../../packages/domain" }
   ]
 }

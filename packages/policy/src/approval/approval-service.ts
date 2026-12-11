@@ -6,6 +6,7 @@ import {
   RepositoryError,
   type Approval,
   type ApprovalActor,
+  type ApprovalChannel,
   type ApprovalChangeResult,
   type ApprovalConsumeRefusal,
   type ApprovalDecision,
@@ -130,7 +131,12 @@ export interface ApprovalService {
    * `actor` is supplied by the server from the session. The model-facing path has no way to
    * reach this method. A decision on an approval that is not pending, or has expired, is `stale`.
    */
-  decide(id: string, decision: ApprovalDecision, actor: ApprovalActor): ApprovalDecisionResult;
+  decide(
+    id: string,
+    decision: ApprovalDecision,
+    actor: ApprovalActor,
+    channel?: ApprovalChannel,
+  ): ApprovalDecisionResult;
   /**
    * Read-only check, except that an overdue approval is marked `expired`. A refusal is a value.
    * It throws only for a fault that is not a data problem (for example a closed database): an
@@ -258,8 +264,9 @@ export function createApprovalService(deps: ApprovalServiceDeps): ApprovalServic
     id: string,
     decision: ApprovalDecision,
     actor: ApprovalActor,
+    channel?: ApprovalChannel,
   ): ApprovalDecisionResult {
-    return notFoundAsValue(() => deps.approvals.decide(id, decision, actor));
+    return notFoundAsValue(() => deps.approvals.decide(id, decision, actor, channel));
   }
 
   function verifyForExecution(id: string, toolId: string, input: JsonValue): ApprovalVerification {

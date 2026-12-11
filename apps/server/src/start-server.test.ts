@@ -21,7 +21,12 @@ import { loadConfig } from "./config/load-config.js";
 import { modelIdOf } from "./providers/create-model-provider.js";
 import { createLogger } from "./logging/create-logger.js";
 import type { Logger } from "./logging/logger.js";
-import { createConfiguredRedactor, loggerOptionsFor, startServer } from "./start-server.js";
+import {
+  EXTERNAL_EVENT_DEFINITIONS,
+  createConfiguredRedactor,
+  loggerOptionsFor,
+  startServer,
+} from "./start-server.js";
 import type { RunningServer } from "./start-server.js";
 import { parseWireEvents } from "./sse/sse-test-client.test-support.js";
 
@@ -613,5 +618,46 @@ describe("startServer policy file", () => {
       .map((tool) => tool.id);
 
     expect(ids.filter((id) => /polic|permission|approv/i.test(id))).toEqual([]);
+  });
+});
+
+describe("startServer with Home Assistant and Telegram together", () => {
+  // Both point at loopback ports nothing listens on, so no real service is contacted. Both register
+  // their external event types with ONE dispatcher: a merge that kept only one set would still
+  // compile and would silently drop the other integration's events.
+  const BOTH = {
+    HOMEASSISTANT_URL: "ws://127.0.0.1:9",
+    HOMEASSISTANT_TOKEN: "ha-test-token-0123456789abcdef",
+    HOMEASSISTANT_ALLOWED_ENTITIES: "sensor.temp",
+    TELEGRAM_BOT_TOKEN: "123456789:AAExampleTokenValueForTestsOnly_0123456789",
+    TELEGRAM_ALLOWED_USER_IDS: "4242",
+    TELEGRAM_ALLOWED_CHAT_IDS: "4242",
+  };
+
+  it("declares the external event types of BOTH integrations to the one dispatcher", () => {
+    const types = EXTERNAL_EVENT_DEFINITIONS.map((definition) => definition.type);
+
+    expect(types).toContain("homeassistant.state_changed");
+    expect(types).toContain("telegram.update");
+    expect(new Set(types).size).toBe(types.length);
+  });
+
+  it("starts, lists both integrations and closes cleanly", async () => {
+    // main.ts always passes the tool registry: without it there is no integrations stack at all.
+    const { baseUrl, server } = await start({
+      withModel: true,
+      env: BOTH,
+      toolRegistry: createNativeToolRegistry("production"),
+    });
+
+    const response = await fetch(`${baseUrl}/api/v1/integrations`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: { id: string; kind: string }[] };
+    const kinds = body.items.map((item) => item.kind);
+    expect(kinds).toContain("home_assistant");
+    expect(kinds).toContain("telegram");
+
+    await expect(server.close()).resolves.toBeUndefined();
+    servers.pop();
   });
 });

@@ -13,6 +13,7 @@ import {
   isValidAllowlistEntry,
   parseQuietHours,
 } from "@anton/jobs";
+import { TELEGRAM_TOKEN_PATTERN } from "@anton/integration-telegram";
 import { VaultError, parseExcludedFolder, parseWritableFolder } from "@anton/integration-obsidian";
 import { API_KEY_PROBLEM, findBaseUrlProblem, isValidApiKey } from "@anton/model-providers";
 import { z } from "zod";
@@ -44,6 +45,7 @@ import {
   type GatewayConfig,
   type MemoryConfig,
   type RetrievalConfig,
+  type TelegramEnvConfig,
   type ObsidianConfig,
 } from "./app-config.js";
 import { ConfigError } from "./config-error.js";
@@ -208,6 +210,26 @@ const switchValue = z
   .transform((value) => value.trim().toLowerCase())
   .pipe(z.enum(["true", "1", "false", "0"], { error: "must be true or false" }))
   .transform((value) => value === "true" || value === "1");
+
+// Numeric Telegram ids only, comma separated: a user id or a private chat id is a positive integer
+// (a group id is negative and is refused by the integration anyway). Fixed message, no value.
+const MAX_TELEGRAM_IDS = 15;
+const telegramIdList = z
+  .string()
+  .transform((value) =>
+    value
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== ""),
+  )
+  .refine(
+    (entries) =>
+      entries.length <= MAX_TELEGRAM_IDS && entries.every((entry) => /^[1-9]\d{0,14}$/.test(entry)),
+    {
+      error: `must list at most ${String(MAX_TELEGRAM_IDS)} positive numeric ids, comma separated`,
+    },
+  )
+  .transform((entries) => [...new Set(entries.map(Number))]);
 
 // Each entry goes through the same parser as every runtime path, so what is accepted here cannot
 // later fail or mean something else. The messages are fixed: folder names can be private.
@@ -460,6 +482,18 @@ const envObjectSchema = z.object({
       { error: "must be comma-separated entity ids such as sensor.living_room_temperature" },
     )
     .optional(),
+  // Telegram (P7-07, ADR-0057). The integration exists only when all three are set. A blank value
+  // means "not set". The messages never echo a value.
+  TELEGRAM_BOT_TOKEN: z
+    .string()
+    .trim()
+    .transform((value) => (value === "" ? undefined : value))
+    .refine((value) => value === undefined || TELEGRAM_TOKEN_PATTERN.test(value), {
+      error: "must look like <bot id>:<secret> as BotFather gives it",
+    })
+    .optional(),
+  TELEGRAM_ALLOWED_USER_IDS: telegramIdList.optional(),
+  TELEGRAM_ALLOWED_CHAT_IDS: telegramIdList.optional(),
   // Unset means the default list. `general` and `location` may be listed too.
   MEMORY_DENIED_CATEGORIES: deniedMemoryTopics.optional(),
   // Unset: on when a vault is configured or a confirmed memory exists (ADR-0035).
@@ -605,6 +639,19 @@ function buildObsidianConfig(values: EnvValues): ObsidianConfig {
   };
 }
 
+/** Present only with the token AND both non-empty allowlists: a half-set integration stays off. */
+function buildTelegramConfig(values: EnvValues): TelegramEnvConfig | undefined {
+  const token = values.TELEGRAM_BOT_TOKEN;
+  const users = values.TELEGRAM_ALLOWED_USER_IDS ?? [];
+  const chats = values.TELEGRAM_ALLOWED_CHAT_IDS ?? [];
+  if (token === undefined || users.length === 0 || chats.length === 0) return undefined;
+  return Object.freeze({
+    botToken: token,
+    allowedUserIds: Object.freeze(users),
+    allowedChatIds: Object.freeze(chats),
+  });
+}
+
 function buildMemoryConfig(values: EnvValues): MemoryConfig {
   return {
     rememberEnabled: values.MEMORY_REMEMBER_ENABLED,
@@ -703,6 +750,7 @@ export function loadConfig(env: EnvSource): AppConfig {
       rateLimitMax: values.ANTON_NOTIFY_RATE_LIMIT_MAX,
       retentionDays: values.ANTON_NOTIFY_RETENTION_DAYS,
     }),
+    telegram: buildTelegramConfig(values),
     push: Object.freeze({
       vapid:
         values.ANTON_PUSH_VAPID_PUBLIC_KEY === undefined ||

@@ -10,6 +10,7 @@ export const INTEGRATION_KINDS = [
   "obsidian",
   "web_search",
   "home_assistant",
+  "telegram",
   "mcp",
 ] as const;
 export const INTEGRATION_STATUSES = [
@@ -22,7 +23,7 @@ export const INTEGRATION_STATUSES = [
 ] as const;
 
 const INTEGRATION_ID_PATTERN =
-  /^(native|obsidian|web_search|home_assistant|mcp\.[a-z][a-z0-9_-]{0,31})$/;
+  /^(native|obsidian|web_search|home_assistant|telegram|mcp\.[a-z][a-z0-9_-]{0,31})$/;
 const TOOL_ID_PATTERN = /^[a-z][a-z0-9_.]{0,63}$/;
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const CODE_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
