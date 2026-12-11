@@ -65,6 +65,12 @@ export interface McpPinStore {
 
 export interface McpPinSaveGuard {
   readonly expectedToolListHash: string;
+  /**
+   * Runs inside the same write transaction, after the write. If it throws, the save is rolled back
+   * and the error is rethrown. A review decision uses it to put its audit row in the same
+   * transaction as the status change (ADR-0041, ADR-0047).
+   */
+  readonly inTransaction?: () => void;
 }
 
 const SERVER_ID = /^[a-z][a-z0-9_-]{0,31}$/;

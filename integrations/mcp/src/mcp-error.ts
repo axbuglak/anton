@@ -10,6 +10,7 @@ export type McpErrorCode =
   | "server_busy"
   | "stale_review"
   | "unknown_tool"
+  | "server_config_disabled"
   | "circuit_open"
   | "protocol_error";
 

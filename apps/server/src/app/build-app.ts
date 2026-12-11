@@ -1,6 +1,7 @@
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { ChatApiDeps } from "../api/chat-api-deps.js";
 import { registerApprovalRoutes, type ApprovalApiDeps } from "../api/approval-routes.js";
+import { registerIntegrationRoutes, type IntegrationApiDeps } from "../api/integration-routes.js";
 import { registerConversationRoutes } from "../api/conversation-routes.js";
 import { registerHealthRoute } from "../api/health-route.js";
 import { registerAuditRoutes } from "../api/audit-routes.js";
@@ -83,6 +84,8 @@ export interface AppDependencies {
   readonly notificationApi?: NotificationApiDeps;
   /** The Web Push device routes (P9-03, ADR-0055). Absent in tests that do not need them. */
   readonly pushApi?: PushApiDeps;
+  /** The integration routes (P6-04, ADR-0047). Absent in tests that do not need them. */
+  readonly integrationApi?: IntegrationApiDeps;
   /** The built web UI directory (P10-01). Absent in development and tests: no UI is served. */
   readonly webRoot?: string;
   /** Only tests pass this, to shorten the defaults. */
@@ -169,6 +172,10 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
   }
   if (dependencies.approvalApi !== undefined) {
     registerApprovalRoutes(app, dependencies.approvalApi);
+  }
+
+  if (dependencies.integrationApi !== undefined) {
+    registerIntegrationRoutes(app, dependencies.integrationApi);
   }
 
   if (dependencies.notificationApi !== undefined) {

@@ -49,6 +49,8 @@ import { createIdGenerator } from "./ids/create-id-generator.js";
 import { createSecretGuard } from "./memory/secret-guard.js";
 import { registerMemoryTools } from "./tools/memory-tools.js";
 import { registerVaultToolsAndGrants } from "./tools/obsidian-tools.js";
+import { wireIntegrations } from "./wire-integrations.js";
+import type { IntegrationsStack } from "./wire-integrations.js";
 import { wireWebSearch } from "./wire-web-search.js";
 import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
@@ -93,6 +95,8 @@ export interface StartServerOptions {
    * same way `onApprovalRevoker` hands the revoker. Called once, during start.
    */
   readonly onMcpPinStore?: (store: McpPinStore) => void;
+  /** Hands the composition root the integration registry (P6-04, ADR-0047). Called once, during start. */
+  readonly onIntegrations?: (stack: IntegrationsStack) => void;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -260,6 +264,17 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       );
     }
     options.onMcpPinStore?.(createSqliteMcpPinStore(database));
+    const integrations =
+      options.toolRegistry === undefined
+        ? undefined
+        : wireIntegrations({
+            database,
+            clock,
+            audit,
+            toolRegistry: options.toolRegistry,
+            obsidianState: () => memoryService?.status().watcher,
+          });
+    if (integrations !== undefined) options.onIntegrations?.(integrations);
     const retrieval = createRetrievalSettings(config, {
       memoryService,
       memoryRepository,
@@ -363,6 +378,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       },
       pushApi: push.api,
       ...(approvalApi === undefined ? {} : { approvalApi }),
+      ...(integrations === undefined
+        ? {}
+        : { integrationApi: { integrations: integrations.registry } }),
       chatApi: {
         chat: services.chat,
         repositories: services.repositories,

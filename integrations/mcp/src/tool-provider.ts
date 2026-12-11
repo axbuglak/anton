@@ -19,6 +19,8 @@ export interface McpToolProvider {
   sync(serverId: string): McpToolSyncReport;
   /** IDs of the MCP tools this provider holds in the registry. */
   registeredIds(): readonly string[];
+  /** The IDs this provider holds for one server (exact: no guessing from the folded id). */
+  registeredIdsFor(serverId: string): readonly string[];
 }
 
 export interface McpToolProviderOptions {
@@ -208,7 +210,15 @@ export function createMcpToolProvider(options: McpToolProviderOptions): McpToolP
     return { registered, removed, changed, rejected };
   }
 
-  return { sync, registeredIds: () => [...held.keys()].sort() };
+  return {
+    sync,
+    registeredIds: () => [...held.keys()].sort(),
+    registeredIdsFor: (serverId) =>
+      [...held]
+        .filter(([, entry]) => entry.serverId === serverId)
+        .map(([id]) => id)
+        .sort(),
+  };
 }
 
 function errorClassOf(error: unknown): string {

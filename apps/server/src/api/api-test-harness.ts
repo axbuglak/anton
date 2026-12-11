@@ -31,6 +31,7 @@ import {
 import { createAccessPolicy } from "../app/access-policy.js";
 import type { AccessPolicy } from "../app/access-policy.js";
 import { buildApp } from "../app/build-app.js";
+import type { IntegrationApiDeps } from "./integration-routes.js";
 import type { ServerTimeouts } from "../app/build-app.js";
 import { createSessionStreams } from "../auth/session-streams.js";
 import { createIdGenerator } from "../ids/create-id-generator.js";
@@ -80,6 +81,8 @@ export interface ApiHarnessOptions {
   readonly onRoute?: (route: { readonly method: string; readonly url: string }) => void;
   /** Adds the Web Push device routes (P9-03) with a generated VAPID pair. */
   readonly push?: boolean;
+  /** Adds the integration routes (P6-04) over the harness database. */
+  readonly integrations?: (database: SqliteDatabase) => IntegrationApiDeps;
   /** Registers test-only routes before the app listens. */
   readonly registerExtraRoutes?: (app: FastifyInstance) => void;
 }
@@ -516,6 +519,9 @@ export class ApiHarness {
         },
         ...(this.options.webRoot === undefined ? {} : { webRoot: this.options.webRoot }),
         ...(this.options.onRoute === undefined ? {} : { onRoute: this.options.onRoute }),
+        ...(this.options.integrations === undefined
+          ? {}
+          : { integrationApi: this.options.integrations(database) }),
         ...(authStore === undefined
           ? {}
           : {

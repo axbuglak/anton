@@ -21,6 +21,7 @@ export type RepositoryErrorCode =
   | "invalid_approval"
   | "duplicate_approval"
   | "invalid_mcp_pin"
+  | "invalid_integration_setting"
   | "corrupt_row";
 
 // Errors get logged, and titles, message content and cursors are personal data.
@@ -48,6 +49,7 @@ const FIXED_MESSAGES: Record<RepositoryErrorCode, string> = {
   invalid_approval: "The approval record is not valid.",
   duplicate_approval: "An open approval already covers this call.",
   invalid_mcp_pin: "The MCP server pin is not valid.",
+  invalid_integration_setting: "The integration setting is not valid.",
   corrupt_row: "A stored row failed validation.",
 };
 

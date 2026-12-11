@@ -1,0 +1,78 @@
+/* Integration settings (P6-04). Text on --color-surface uses --color-text. */
+.integrations__list {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.integration-card {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.integration-card[data-status="needs_review"],
+.integration-card[data-status="error"] {
+  border-color: var(--color-danger);
+}
+
+.integration-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.integration-card__title,
+.integration-card__meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.integration-card__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.integration-card__tools,
+.review__list,
+.review-row__codes {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.integration-tool,
+.review-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.review {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px dashed var(--color-danger);
+  border-radius: var(--radius);
+}
+
+.review-row[data-flagged="true"] {
+  color: var(--color-danger);
+}
+
+.integration-tool__switch {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 2.75rem;
+}

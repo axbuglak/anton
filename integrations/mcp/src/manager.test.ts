@@ -170,6 +170,45 @@ describe("McpClientManager", () => {
     expect(manager.health()[0]?.state).toBe("disabled");
   });
 
+  it("a server switched off earlier is never connected, and enableServer starts it", async () => {
+    const connects: number[] = [];
+    const manager = createMcpClientManager({
+      servers: configs,
+      createConnection: () => {
+        connects.push(1);
+        return {
+          connect: () => Promise.resolve(),
+          listTools: () =>
+            Promise.resolve([{ name: "t", description: "d", inputSchema: { type: "object" } }]),
+          callTool: () => Promise.resolve({ text: "ok", isError: false, truncated: false }),
+          close: () => Promise.resolve(),
+          onClose: () => undefined,
+        };
+      },
+      disabledServerIds: new Set(["on"]),
+    });
+    await manager.start();
+    expect(connects).toEqual([]);
+    expect(manager.health().find((h) => h.id === "on")?.state).toBe("disabled");
+    manager.enableServer("on");
+    await waitFor(() => manager.health().find((h) => h.id === "on")?.state === "connected");
+    expect(manager.tools("on").map((t) => t.name)).toEqual(["t"]);
+    await manager.disableServer("on");
+    expect(manager.health().find((h) => h.id === "on")?.state).toBe("disabled");
+    await manager.stop();
+  });
+
+  it("enableServer refuses a server the config file left off", async () => {
+    const { manager } = harness();
+    expect(() => {
+      manager.enableServer("off");
+    }).toThrow(expect.objectContaining({ code: "server_config_disabled" }));
+    expect(() => {
+      manager.enableServer("nope");
+    }).toThrow(expect.objectContaining({ code: "server_unknown" }));
+    await manager.stop();
+  });
+
   it("unsubscribes a listener, and stop() clears the rest", async () => {
     const { manager } = harness();
     const seen: string[] = [];

@@ -3,6 +3,10 @@ import type {
   ApprovalDetail,
   AuditPageDto,
   AuthStatus,
+  IntegrationDetail,
+  IntegrationList,
+  IntegrationPinDecisionRequest,
+  IntegrationPinResponse,
   OkResponse,
   PairRequest,
   PairResponse,
@@ -185,6 +189,35 @@ export interface ApiClient {
   /** Rejects with `ApiError` (409 `approval_stale`, `approval_expired`, `approval_hash_mismatch`, `approval_not_reviewable`). */
   approve(id: string, options: ApproveOptions): Promise<DecideApprovalResponse>;
   reject(id: string, options?: CallOptions): Promise<DecideApprovalResponse>;
+  /** Every integration with status and health. No tool descriptions: the server never sends them. */
+  listIntegrations(options?: CallOptions): Promise<IntegrationList>;
+  /** Tools and, for an MCP server with a pin, the review view (names, hashes, closed codes). */
+  getIntegration(id: string, options?: CallOptions): Promise<IntegrationDetail>;
+  /** Rejects with `ApiError` 409 `integration_config_disabled` for a server the config leaves off. */
+  setIntegrationEnabled(id: string, enabled: boolean, options?: CallOptions): Promise<OkResponse>;
+  setIntegrationToolEnabled(
+    id: string,
+    toolId: string,
+    enabled: boolean,
+    options?: CallOptions,
+  ): Promise<OkResponse>;
+  /** Rejects with `ApiError` 409 `integration_stale_review` when the echoed hashes are out of date. */
+  approveIntegrationPins(
+    id: string,
+    decision: IntegrationPinDecisionRequest,
+    options?: CallOptions,
+  ): Promise<IntegrationPinResponse>;
+  rejectIntegrationPins(
+    id: string,
+    decision: IntegrationPinDecisionRequest,
+    options?: CallOptions,
+  ): Promise<IntegrationPinResponse>;
+  /** Withdraws trust from one tool. Needs no hash. */
+  revokeIntegrationPin(
+    id: string,
+    toolName: string,
+    options?: CallOptions,
+  ): Promise<IntegrationPinResponse>;
   /** Newest first. `unreadCount` is the total, whatever the filter. Text is plain text only. */
   listNotifications(options?: NotificationListOptions): Promise<NotificationList>;
   markNotificationRead(id: string, options?: CallOptions): Promise<MarkReadResponse>;

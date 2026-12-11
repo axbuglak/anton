@@ -4,6 +4,10 @@ import { MemoryRecordError, type MemoryRecordErrorCode } from "@anton/domain";
 import { MemoryIndexError } from "@anton/memory";
 import { SendMessageError, type SendMessageErrorCode } from "../application/index.js";
 import { ApprovalRequestError, type ApprovalRequestErrorCode } from "./approval-errors.js";
+import {
+  IntegrationRequestError,
+  type IntegrationRequestErrorCode,
+} from "../integrations/integration-errors.js";
 import { RequestValidationError, type ValidationField } from "./validation.js";
 
 const VALIDATION_FAILED_MESSAGE = "The request is not valid.";
@@ -87,6 +91,7 @@ export const REPOSITORY_ERROR_MAPPING: Record<RepositoryErrorCode, ApiErrorMappi
   invalid_approval: INTERNAL_ERROR_MAPPING,
   duplicate_approval: INTERNAL_ERROR_MAPPING,
   invalid_mcp_pin: INTERNAL_ERROR_MAPPING,
+  invalid_integration_setting: INTERNAL_ERROR_MAPPING,
   illegal_run_transition: INTERNAL_ERROR_MAPPING,
   run_already_active: {
     status: 409,
@@ -143,6 +148,23 @@ export const APPROVAL_REQUEST_ERROR_MAPPING: Record<ApprovalRequestErrorCode, Ap
   },
 };
 
+export const INTEGRATION_REQUEST_ERROR_MAPPING: Record<
+  IntegrationRequestErrorCode,
+  ApiErrorMapping
+> = {
+  not_found: { status: 404, code: "not_found", message: "Integration not found." },
+  stale_review: {
+    status: 409,
+    code: "integration_stale_review",
+    message: "The tool list changed since it was reviewed.",
+  },
+  config_disabled: {
+    status: 409,
+    code: "integration_config_disabled",
+    message: "The configuration file leaves this integration off.",
+  },
+};
+
 const MEMORY_UNAVAILABLE_MAPPING: ApiErrorMapping = {
   status: 503,
   code: "memory_unavailable",
@@ -188,6 +210,9 @@ export function resolveApiError(error: unknown): ResolvedApiError | undefined {
   }
   if (error instanceof ApprovalRequestError) {
     return resolveFromMapping(lookup(APPROVAL_REQUEST_ERROR_MAPPING, error.code));
+  }
+  if (error instanceof IntegrationRequestError) {
+    return resolveFromMapping(lookup(INTEGRATION_REQUEST_ERROR_MAPPING, error.code));
   }
   if (error instanceof MemoryIndexError) {
     // Every run-level code (vault gone, too many notes, too deep) is "try again after fixing the vault".

@@ -95,6 +95,7 @@ describe.each([
       { version: 15, name: "notifications" },
       { version: 16, name: "mcp_pins" },
       { version: 17, name: "push_subscriptions" },
+      { version: 18, name: "integration_settings" },
     ]);
     expect(result.backupPath).toBeUndefined();
     const row = db.prepare("SELECT * FROM schema_migrations").get();

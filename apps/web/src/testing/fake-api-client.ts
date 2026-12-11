@@ -53,6 +53,13 @@ export function createFakeApiClient(
     getApproval: unexpected("getApproval"),
     approve: unexpected("approve"),
     reject: unexpected("reject"),
+    listIntegrations: unexpected("listIntegrations"),
+    getIntegration: unexpected("getIntegration"),
+    setIntegrationEnabled: unexpected("setIntegrationEnabled"),
+    setIntegrationToolEnabled: unexpected("setIntegrationToolEnabled"),
+    approveIntegrationPins: unexpected("approveIntegrationPins"),
+    rejectIntegrationPins: unexpected("rejectIntegrationPins"),
+    revokeIntegrationPin: unexpected("revokeIntegrationPin"),
     // The shell lists notifications and opens their stream on every page: by default none.
     listNotifications: () => Promise.resolve({ items: [], unreadCount: 0, hasMore: false }),
     markNotificationRead: unexpected("markNotificationRead"),

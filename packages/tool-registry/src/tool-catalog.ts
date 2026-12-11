@@ -79,6 +79,13 @@ export interface ToolRegistry extends ToolCatalog {
    */
   setEnabled(id: string, enabled: boolean): void;
   /**
+   * Records the owner's choice for a tool id that may not be registered yet (an MCP tool that is
+   * not connected, or waits for review): the flag is applied the moment a tool with that id is
+   * registered, and survives unregister and register. A registered tool changes at once, like
+   * `setEnabled`. Throws ToolRegistryError `invalid_tool_definition` for a non-boolean.
+   */
+  setEnabledPreference(id: string, enabled: boolean): void;
+  /**
    * Removes a tool for good (a dynamic provider such as MCP whose server dropped it or changed
    * its schema). Returns false when no such tool exists. A call already resolved keeps its own
    * copy of the implementation; the next `resolve` finds nothing. Native tools are never removed.

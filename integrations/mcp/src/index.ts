@@ -43,6 +43,7 @@ export type {
 export { createMcpPinService } from "./pin-service.js";
 export type {
   McpPinDecision,
+  McpPinDecisionRecord,
   McpPinReviewView,
   McpPinService,
   McpPinServiceOptions,

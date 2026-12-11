@@ -15,6 +15,7 @@ import "./styles/conversations.css";
 import "./styles/toast.css";
 import "./styles/memory.css";
 import "./styles/approvals.css";
+import "./styles/integrations.css";
 import "./styles/notifications.css";
 import "./styles/mobile.css";
 

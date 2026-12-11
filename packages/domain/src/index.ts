@@ -253,6 +253,7 @@ export type {
   AuditPage,
   AuditQuery,
   AuditResourceType,
+  IntegrationPinDecision,
   AuditRetention,
   AuditSink,
   NewAuditEvent,
@@ -262,6 +263,8 @@ export {
   AUDIT_EVENT_TYPES,
   AUDIT_RESOURCE_TYPES,
   AUDIT_SETTING_NAMES,
+  INTEGRATION_PIN_DECISIONS,
+  integrationResourceId,
   AuditError,
   DEFAULT_AUDIT_LIST_LIMIT,
   MAX_AUDIT_LIST_LIMIT,
@@ -307,3 +310,9 @@ export type {
   McpToolPin,
 } from "./mcp-pin.js";
 export { createInMemoryMcpPinStore } from "./testing/in-memory-mcp-pin-store.js";
+export {
+  assertValidIntegrationSetting,
+  compareIntegrationSettings,
+} from "./integration-settings.js";
+export type { IntegrationSetting, IntegrationSettingsStore } from "./integration-settings.js";
+export { createInMemoryIntegrationSettingsStore } from "./testing/in-memory-integration-settings-store.js";

@@ -1,5 +1,7 @@
 import {
   approvalIdSchema,
+  integrationIdSchema,
+  integrationToolIdSchema,
   notificationIdSchema,
   pushSubscriptionIdSchema,
   conversationIdSchema,
@@ -199,4 +201,32 @@ export function pushSubscriptionsPath(): string {
 
 export function pushSubscriptionPath(id: string): string {
   return `${pushSubscriptionsPath()}/${pathSegment(pushSubscriptionIdSchema, "id", id)}`;
+}
+
+export function integrationsPath(): string {
+  return `${API_PREFIX}/integrations`;
+}
+
+export function integrationPath(id: string): string {
+  return `${integrationsPath()}/${pathSegment(integrationIdSchema, "id", id)}`;
+}
+
+export function integrationToggleActionPath(id: string, action: "enable" | "disable"): string {
+  return `${integrationPath(id)}/${action}`;
+}
+
+export function integrationToolToggleActionPath(
+  id: string,
+  toolId: string,
+  action: "enable" | "disable",
+): string {
+  const tool = pathSegment(integrationToolIdSchema, "toolId", toolId);
+  return `${integrationPath(id)}/tools/${tool}/${action}`;
+}
+
+export function integrationPinActionPath(
+  id: string,
+  action: "approve" | "reject" | "revoke",
+): string {
+  return `${integrationPath(id)}/pins/${action}`;
 }

@@ -385,4 +385,35 @@ export const REQUIRED_CASES: readonly RequiredCase[] = [
     file: "mcp-trust.security.test.ts",
     titleIncludes: "killing the server mid-call",
   },
+  // P6-04: integration switches are a security boundary (ADR-0047).
+  {
+    requirement: "NFR-007 disabling a tool hides it and blocks the next call of a run in progress",
+    file: "integrations.security.test.ts",
+    titleIncludes: "disabled between two calls of one run",
+  },
+  {
+    requirement: "NFR-007 a disabled integration is not offered and never runs",
+    file: "integrations.security.test.ts",
+    titleIncludes: "not offered to the model and never runs",
+  },
+  {
+    requirement: "MCP review: a stale hash decision is refused",
+    file: "integrations.security.test.ts",
+    titleIncludes: "stale toolListHash or a definition hash",
+  },
+  {
+    requirement: "MCP review: no description text in any response",
+    file: "integrations.security.test.ts",
+    titleIncludes: "carries a tool description or server text",
+  },
+  {
+    requirement: "MCP config file is the baseline: the API cannot enable a config-disabled server",
+    file: "integrations.security.test.ts",
+    titleIncludes: "the config disabled cannot be enabled through the API",
+  },
+  {
+    requirement: "CSRF on every integration POST",
+    file: "integrations.security.test.ts",
+    titleIncludes: "needs the CSRF header on every integration switch",
+  },
 ];

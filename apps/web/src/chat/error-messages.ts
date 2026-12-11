@@ -59,6 +59,14 @@ const API_ERROR_TEXTS: Record<ApiErrorCode, ErrorText> = {
     message: "The request changed since you looked at it. Reload and review it again.",
     retryable: false,
   },
+  integration_stale_review: {
+    message: "The tool list changed since you looked at it. Reload and review it again.",
+    retryable: false,
+  },
+  integration_config_disabled: {
+    message: "The configuration file leaves this integration off, so it cannot be turned on here.",
+    retryable: false,
+  },
   memory_content_refused: {
     message: "That text looks like a password or key and cannot be stored.",
     retryable: false,

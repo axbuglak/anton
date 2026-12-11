@@ -1,4 +1,4 @@
-import type { McpPinStore, McpServerPin } from "@anton/domain";
+import type { IntegrationPinDecision, McpPinStore, McpServerPin } from "@anton/domain";
 import type { McpServerConfig } from "./config.js";
 import type { McpToolDescriptor } from "./connection.js";
 import { McpError } from "./mcp-error.js";
@@ -61,8 +61,22 @@ export interface McpPinService {
   onDecision(listener: (serverId: string) => void): () => void;
 }
 
+/** What a decision records. Ids, a hash and a count: never a tool's text. */
+export interface McpPinDecisionRecord {
+  readonly serverId: string;
+  readonly decision: IntegrationPinDecision;
+  /** The tool-list hash the user reviewed. */
+  readonly toolListHash: string;
+  readonly toolCount: number;
+}
+
 export interface McpPinServiceOptions {
   readonly store: McpPinStore;
+  /**
+   * Called INSIDE the transaction that stores a decision, after the write. If it throws, the
+   * decision is rolled back (fail closed): the audit row of ADR-0047 lives here.
+   */
+  readonly recordDecision?: (record: McpPinDecisionRecord) => void;
   readonly servers: readonly McpServerConfig[];
   readonly clock: { now(): Date };
   readonly logger?: McpLogger;
@@ -119,13 +133,23 @@ export function createMcpPinService(options: McpPinServiceOptions): McpPinServic
     pin: McpServerPin,
     tools: McpServerPin["tools"],
     n: number,
-    decision: string,
+    decision: IntegrationPinDecision,
   ): number {
     if (n === 0) return 0;
     // Compare-and-swap on the tool-list hash: a discovery that landed in between wins.
     const outcome = store.save(
       { ...pin, tools, updatedAt: nowIso() },
-      { expectedToolListHash: pin.toolListHash },
+      {
+        expectedToolListHash: pin.toolListHash,
+        inTransaction: () => {
+          options.recordDecision?.({
+            serverId,
+            decision,
+            toolListHash: pin.toolListHash,
+            toolCount: n,
+          });
+        },
+      },
     );
     if (outcome === "stale") throw new McpError("stale_review", "The review is out of date");
     logger?.info({ serverId, decision, tools: n }, "mcp pin decision");

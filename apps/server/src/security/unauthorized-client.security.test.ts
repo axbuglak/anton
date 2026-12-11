@@ -6,6 +6,7 @@ import { announceSetupToken, SETUP_TOKEN_LINE_PREFIX } from "../auth/setup-token
 import { loadConfig } from "../config/load-config.js";
 import { ConfigError } from "../config/config-error.js";
 import { stallingScript } from "../application/chat-test-harness.js";
+import { integrationApiFor } from "../integrations/integration-rig.test-support.js";
 
 // Unauthorized client (spec 18.2, ADR-0042), REST and SSE, with ANTON_AUTH_MODE=required.
 // Boundary: default deny, one fixed 401 body whatever the cause, CSRF on cookie writes, and a
@@ -30,7 +31,11 @@ const start = useApiHarness();
 async function required() {
   const clock = manualClock();
   const routes: { method: string; url: string }[] = [];
-  const harness = await start({ auth: { clock }, onRoute: (route) => routes.push(route) });
+  const harness = await start({
+    auth: { clock },
+    onRoute: (route) => routes.push(route),
+    integrations: integrationApiFor,
+  });
   return { harness, clock, routes };
 }
 
@@ -97,6 +102,23 @@ describe("every protected route rejects an anonymous client", () => {
       "GET /api/v1/notifications/stream",
       "POST /api/v1/notifications/read-all",
       "POST /api/v1/notifications/:id/read",
+    ]) {
+      expect(
+        routes.some((route) => `${route.method} ${route.url}` === needed),
+        `${needed} must be a registered, checked route`,
+      ).toBe(true);
+    }
+    // P6-04: every integration route (reads, switches and pin decisions) is default-deny too.
+    for (const needed of [
+      "GET /api/v1/integrations",
+      "GET /api/v1/integrations/:id",
+      "POST /api/v1/integrations/:id/enable",
+      "POST /api/v1/integrations/:id/disable",
+      "POST /api/v1/integrations/:id/tools/:toolId/enable",
+      "POST /api/v1/integrations/:id/tools/:toolId/disable",
+      "POST /api/v1/integrations/:id/pins/approve",
+      "POST /api/v1/integrations/:id/pins/reject",
+      "POST /api/v1/integrations/:id/pins/revoke",
     ]) {
       expect(
         routes.some((route) => `${route.method} ${route.url}` === needed),

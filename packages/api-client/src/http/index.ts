@@ -11,6 +11,9 @@ import {
   conversationDtoSchema,
   deleteMemoryRecordResponseSchema,
   healthResponseSchema,
+  integrationDetailSchema,
+  integrationListSchema,
+  integrationPinResponseSchema,
   memoryRecordDtoSchema,
   markAllReadResponseSchema,
   markReadResponseSchema,
@@ -40,6 +43,11 @@ import {
   conversationPath,
   conversationsPath,
   healthPath,
+  integrationPath,
+  integrationPinActionPath,
+  integrationToggleActionPath,
+  integrationToolToggleActionPath,
+  integrationsPath,
   memoryRecordActionPath,
   memoryRecordPath,
   memoryRecordsPath,
@@ -364,6 +372,67 @@ export function createApiClient(options: ClientOptions = {}): ApiClient {
         path: approvalActionPath(id, "reject"),
         body: {},
         schema: decideApprovalResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    listIntegrations: (callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: integrationsPath(),
+        schema: integrationListSchema,
+        signal: callOptions?.signal,
+      })),
+
+    getIntegration: (id, callOptions) =>
+      request(() => ({
+        method: "GET",
+        path: integrationPath(id),
+        schema: integrationDetailSchema,
+        signal: callOptions?.signal,
+      })),
+
+    setIntegrationEnabled: (id, enabled, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: integrationToggleActionPath(id, enabled ? "enable" : "disable"),
+        body: {},
+        schema: okResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    setIntegrationToolEnabled: (id, toolId, enabled, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: integrationToolToggleActionPath(id, toolId, enabled ? "enable" : "disable"),
+        body: {},
+        schema: okResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    approveIntegrationPins: (id, decision, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: integrationPinActionPath(id, "approve"),
+        body: decision,
+        schema: integrationPinResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    rejectIntegrationPins: (id, decision, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: integrationPinActionPath(id, "reject"),
+        body: decision,
+        schema: integrationPinResponseSchema,
+        signal: callOptions?.signal,
+      })),
+
+    revokeIntegrationPin: (id, toolName, callOptions) =>
+      request(() => ({
+        method: "POST",
+        path: integrationPinActionPath(id, "revoke"),
+        body: { toolName },
+        schema: integrationPinResponseSchema,
         signal: callOptions?.signal,
       })),
 

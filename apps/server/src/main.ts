@@ -14,6 +14,7 @@ import { loggerOptionsFor, startServer } from "./start-server.js";
 import { defaultWebRoot } from "./app/serve-web.js";
 import { createNativeToolRegistry } from "./tools/native-tools.js";
 import { wireMcp } from "./wire-mcp.js";
+import type { IntegrationsStack } from "./wire-integrations.js";
 
 const EXIT_CODE_INVALID_CONFIG = 1;
 const EXIT_CODE_STARTUP_FAILURE = 1;
@@ -44,6 +45,7 @@ async function main(): Promise<void> {
 
   let revokeApprovalsForTool: ((toolId: string) => number) | undefined;
   let mcpPinStore: McpPinStore | undefined;
+  let integrations: IntegrationsStack | undefined;
   const toolRegistry = createNativeToolRegistry(config.environment);
   const server = await startServer({
     config,
@@ -59,6 +61,9 @@ async function main(): Promise<void> {
     onMcpPinStore: (store) => {
       mcpPinStore = store;
     },
+    onIntegrations: (stack) => {
+      integrations = stack;
+    },
   });
   // After the server: MCP tools join the same registry the chat services already read (ADR-0045).
   const mcp = await wireMcp(
@@ -71,8 +76,25 @@ async function main(): Promise<void> {
           revokeApprovals: revokeApprovalsForTool,
           pinStore: mcpPinStore,
           clock: createSystemClock(),
+          ...(integrations === undefined
+            ? {}
+            : {
+                recordDecision: integrations.recordPinDecision,
+                disabledServerIds: integrations.registry.disabledMcpServerIds(),
+              }),
         },
   );
+  const attachedProvider = mcp.provider;
+  if (integrations !== undefined && attachedProvider !== undefined && mcp.pins !== undefined) {
+    integrations.registry.attachMcp({
+      servers: mcp.servers,
+      manager: mcp.manager,
+      pins: mcp.pins,
+      toolIdsOf: (serverId) => attachedProvider.registeredIdsFor(serverId),
+    });
+    // MCP tools register as the servers connect and pick up the stored choices by id.
+    integrations.registry.applyPersisted();
+  }
   installShutdownHandlers({
     server: {
       close: async () => {

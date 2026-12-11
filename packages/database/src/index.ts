@@ -25,3 +25,4 @@ export {
 } from "./auth/sqlite-auth-store.js";
 export type { SqliteAuthStoreDeps } from "./auth/sqlite-auth-store.js";
 export { createSqliteMcpPinStore } from "./mcp/index.js";
+export { createSqliteIntegrationSettingsStore } from "./integration/index.js";

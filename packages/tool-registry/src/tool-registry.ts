@@ -139,6 +139,13 @@ export function createToolRegistry(): ToolRegistry {
     flagged.set(id, enabled);
   }
 
+  function setEnabledPreference(id: string, enabled: boolean): void {
+    if (typeof enabled !== "boolean") throw new ToolRegistryError("invalid_tool_definition");
+    const entry = tools.get(id);
+    if (entry !== undefined) entry.enabled = enabled;
+    flagged.set(id, enabled);
+  }
+
   function unregister(id: string): boolean {
     const entry = tools.get(id);
     if (entry === undefined) return false;
@@ -200,5 +207,15 @@ export function createToolRegistry(): ToolRegistry {
     return Object.freeze(visible.map(toModelFacingTool));
   }
 
-  return { register, setEnabled, unregister, get, resolve, list, search, listForModel };
+  return {
+    register,
+    setEnabled,
+    setEnabledPreference,
+    unregister,
+    get,
+    resolve,
+    list,
+    search,
+    listForModel,
+  };
 }

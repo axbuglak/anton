@@ -31,7 +31,15 @@ export function createInMemoryMcpPinStore(): McpPinStore {
       ) {
         return "stale";
       }
+      const previous = pins.get(pin.serverId);
       pins.set(pin.serverId, copyOf(pin));
+      try {
+        guard?.inTransaction?.();
+      } catch (error) {
+        if (previous === undefined) pins.delete(pin.serverId);
+        else pins.set(pin.serverId, previous);
+        throw error;
+      }
       return "saved";
     },
     remove(serverId) {

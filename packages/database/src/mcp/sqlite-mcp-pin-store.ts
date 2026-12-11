@@ -104,6 +104,7 @@ export function createSqliteMcpPinStore(db: SqliteDatabase): McpPinStore {
               tool.suspiciousCodes.join(","),
             );
           }
+          guard?.inTransaction?.();
           return "saved";
         });
       } catch (error) {

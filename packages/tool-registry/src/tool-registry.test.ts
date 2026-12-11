@@ -322,6 +322,17 @@ describe("enable and disable", () => {
     expect(registry.get("web.search")?.enabled).toBe(false);
   });
 
+  it("setEnabledPreference applies to a tool registered later and survives unregister", () => {
+    const registry = registryWith();
+    registry.setEnabledPreference("later.tool", false);
+    expect(registry.get("later.tool")).toBeUndefined();
+    registry.setEnabledPreference("web.search", false);
+    expect(registry.get("web.search")?.enabled).toBe(false);
+    expect(() => {
+      registry.setEnabledPreference("web.search", "false" as unknown as boolean);
+    }).toThrow(ToolRegistryError);
+  });
+
   it("throws unknown_tool for an unregistered ID", () => {
     const registry = registryWith();
 

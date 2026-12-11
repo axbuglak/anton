@@ -20,6 +20,7 @@ const CODES: readonly RepositoryErrorCode[] = [
   "invalid_tool_execution",
   "duplicate_tool_execution",
   "invalid_mcp_pin",
+  "invalid_integration_setting",
   "corrupt_row",
 ];
 

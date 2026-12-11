@@ -38,6 +38,11 @@ export interface McpManagerOptions {
   readonly stabilityWindowMs?: number;
   /** Injectable for tests. */
   readonly now?: () => number;
+  /**
+   * Servers the user switched off earlier (P6-04, ADR-0047): they start as disabled and are never
+   * connected, so no process is spawned for them. Only a config-enabled server can be re-enabled.
+   */
+  readonly disabledServerIds?: ReadonlySet<string>;
 }
 
 export interface McpClientManager {
@@ -58,10 +63,17 @@ export interface McpClientManager {
     args: Readonly<Record<string, unknown>>,
   ): Promise<McpCallResult>;
   /**
-   * Turns a server off for the rest of the process: the connection closes, no reconnect is tried
-   * and `tools()` is empty at once. The config file stays the only way to turn it back on (restart).
+   * Turns a server off: the connection closes, no reconnect is tried and `tools()` is empty at
+   * once. `enableServer` (the user's own choice, P6-04) can turn it back on.
    */
   disableServer(serverId: string): Promise<void>;
+  /**
+   * Undoes `disableServer` for a server the CONFIG enables, and starts connecting (not awaited:
+   * the result shows in `health()`). Throws `McpError("server_config_disabled")` for a server the
+   * config file left off: the file is the user's deliberate trust decision, the API cannot
+   * override it. No effect after `stop()`.
+   */
+  enableServer(serverId: string): void;
   stop(): Promise<void>;
 }
 
@@ -116,16 +128,17 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
   const isStopped = (): boolean => stopped;
 
   for (const config of options.servers) {
+    const switchedOff = config.enabled && options.disabledServerIds?.has(config.id) === true;
     entries.set(config.id, {
       config,
-      state: config.enabled ? "stopped" : "disabled",
+      state: config.enabled && !switchedOff ? "stopped" : "disabled",
       connection: undefined,
       tools: [],
       lastErrorCode: undefined,
       failedAttempts: 0,
       retryTimer: undefined,
       connectedAt: undefined,
-      disabledAtRuntime: false,
+      disabledAtRuntime: switchedOff,
       breaker: createCircuitBreaker({
         failureThreshold: config.breakerFailureThreshold,
         openMs: config.breakerOpenMs,
@@ -244,7 +257,7 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       stopped = false;
       await Promise.all(
         [...entries.values()]
-          .filter((entry) => entry.config.enabled)
+          .filter((entry) => entry.config.enabled && !entry.disabledAtRuntime)
           .map((entry) => attempt(entry)),
       );
     },
@@ -324,6 +337,19 @@ export function createMcpClientManager(options: McpManagerOptions): McpClientMan
       entry.retryTimer = undefined;
       entry.state = "disabled";
       await discard(entry);
+    },
+
+    enableServer(serverId) {
+      const entry = entryOf(serverId);
+      if (!entry.config.enabled) {
+        throw new McpError("server_config_disabled", "The config file leaves this server off");
+      }
+      if (isStopped() || !entry.disabledAtRuntime) return;
+      entry.disabledAtRuntime = false;
+      entry.state = "stopped";
+      entry.failedAttempts = 0;
+      entry.lastErrorCode = undefined;
+      void attempt(entry);
     },
 
     async stop() {

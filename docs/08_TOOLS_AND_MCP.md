@@ -189,3 +189,7 @@ Each integration should provide:
 
 ---
 
+
+## Managing integrations (P6-04, ADR-0047)
+
+`/integrations` in the web UI (and `GET/POST /api/v1/integrations...`) lists native tools, Obsidian, web search and MCP servers with status, health and last error code. The user can turn an integration or a single tool off and on; the switch takes effect at the next tool call, also in a run that is already going, and survives a restart. The config file stays the baseline: the API cannot turn on an MCP server the file left off. MCP pin decisions (approve, reject, withdraw) are made here, bound to the hashes shown, and every change is audited by ids and hashes only. Descriptions from servers are never returned.

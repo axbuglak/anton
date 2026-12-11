@@ -13,6 +13,13 @@ describe("parseRoute", () => {
     expect(parseRoute("/anton/memory", "/anton/")).toEqual({ kind: "memory" });
   });
 
+  it("maps /integrations to the settings page and back", () => {
+    expect(parseRoute("/integrations", "/")).toEqual({ kind: "integrations" });
+    expect(parseRoute("/integrations/", "/")).toEqual({ kind: "integrations" });
+    expect(parseRoute("/integrations/x", "/")).toEqual(NOT_FOUND);
+    expect(routePath({ kind: "integrations" }, "/anton/")).toBe("/anton/integrations");
+  });
+
   it.each(["/memory/x", "/Memory", "/memory%2F", "//memory", "/memoryx"])(
     "maps %j to not_found",
     (pathname) => {

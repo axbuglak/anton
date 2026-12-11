@@ -209,6 +209,8 @@ export const API_ERROR_CODES = [
   "approval_expired",
   "approval_hash_mismatch",
   "approval_not_reviewable",
+  "integration_stale_review",
+  "integration_config_disabled",
   "invalid_cursor",
   "invalid_page_limit",
   "invalid_title",

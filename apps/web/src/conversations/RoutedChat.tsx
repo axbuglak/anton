@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { IntegrationsPage } from "../integrations/IntegrationsPage.js";
 import { SessionsPage } from "../auth/SessionsPage.js";
 import { AuditPage } from "../audit/AuditPage.js";
 import { ApprovalsPage } from "../approvals/ApprovalsPage.js";
@@ -31,6 +32,7 @@ export function RoutedChat({ onConversationActivity }: RoutedChatProps): ReactEl
   if (route.kind === "approvals") return <ApprovalsPage />;
   if (route.kind === "audit") return <AuditPage />;
   if (route.kind === "sessions") return <SessionsPage />;
+  if (route.kind === "integrations") return <IntegrationsPage />;
 
   const handleConversationCreated = (id: string): void => {
     onConversationActivity();

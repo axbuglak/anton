@@ -41,6 +41,8 @@ export const AUDIT_EVENT_TYPES = [
   "auth.paired",
   "auth.session_created",
   "auth.session_revoked",
+  "integration.toggled",
+  "integration.pin_decided",
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 
@@ -50,6 +52,7 @@ export const AUDIT_RESOURCE_TYPES = [
   "approval",
   "conversation",
   "session",
+  "integration",
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];
 
@@ -59,10 +62,35 @@ const RESOURCE_ID_PREFIX: Record<AuditResourceType, string> = {
   approval: "apr_",
   conversation: "conv_",
   session: "ses_",
+  integration: "intg_",
 };
 
 /** Settings whose change is audited, by name. The value is never recorded. */
 export const AUDIT_SETTING_NAMES = ["conversation.retrieval_enabled"] as const;
+
+/** What a user decided about the tools of an MCP server (P6-04). */
+export const INTEGRATION_PIN_DECISIONS = ["approved", "rejected", "revoked"] as const;
+export type IntegrationPinDecision = (typeof INTEGRATION_PIN_DECISIONS)[number];
+
+const FNV_PRIME = 0x01000193;
+const FNV_SEEDS = [0x811c9dc5, 0x9747b28c] as const;
+
+/**
+ * The audit resource id of an integration: `intg_` plus 16 hex digits of two seeded FNV-1a
+ * hashes of the integration id. Resource ids are plain alphanumerics (and the table forbids
+ * anything else), while integration ids carry `.`, `-` and `_`. The exact id is in the metadata;
+ * this value is only a stable label for filtering, so a non-cryptographic hash is enough here.
+ */
+export function integrationResourceId(integrationId: string): string {
+  const parts = FNV_SEEDS.map((seed) => {
+    let hash = seed;
+    for (let index = 0; index < integrationId.length; index += 1) {
+      hash = Math.imul(hash ^ integrationId.charCodeAt(index), FNV_PRIME) >>> 0;
+    }
+    return hash.toString(16).padStart(8, "0");
+  });
+  return `intg_${parts.join("")}`;
+}
 
 /** Permissions whose tools change something outside Anton: their outcome gets its own event. */
 export const SIDE_EFFECT_PERMISSIONS = [
@@ -190,6 +218,7 @@ type Kind =
   | "iso"
   | "code"
   | "label"
+  | "slug"
   | { readonly oneOf: readonly string[] };
 
 interface Field {
@@ -254,8 +283,22 @@ const METADATA_SCHEMAS: Record<AuditEventType, Readonly<Record<string, Field>>> 
   "auth.paired": { kind: required({ oneOf: SESSION_KINDS }) },
   "auth.session_created": { kind: required({ oneOf: SESSION_KINDS }) },
   "auth.session_revoked": { kind: required({ oneOf: SESSION_KINDS }) },
+  // P6-04 (ADR-0047). The integration id is a config-authored slug and a tool id a registry id:
+  // never a description, a tool's raw name or any server text.
+  "integration.toggled": {
+    integrationId: required("slug"),
+    toolId: optional("code"),
+    enabled: required("flag"),
+  },
+  "integration.pin_decided": {
+    integrationId: required("slug"),
+    decision: required({ oneOf: INTEGRATION_PIN_DECISIONS }),
+    toolListHash: required("hash"),
+    toolCount: required("count"),
+  },
 };
 
+const SLUG_PATTERN = /^[a-z][a-z0-9_.-]{0,63}$/;
 const ID_PATTERN = /^[a-z]{2,8}_[A-Za-z0-9]{1,64}$/;
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const CODE_PATTERN = /^[a-z][a-z0-9_.]{0,63}$/;
@@ -278,6 +321,8 @@ function fits(kind: Kind, value: unknown): boolean {
       return typeof value === "string" && CODE_PATTERN.test(value);
     case "label":
       return typeof value === "string" && LABEL_PATTERN.test(value);
+    case "slug":
+      return typeof value === "string" && SLUG_PATTERN.test(value);
     case "iso":
       return typeof value === "string" && isIso(value);
     case "flag":
