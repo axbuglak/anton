@@ -69,7 +69,12 @@ function toRecord(row: unknown): PushSubscriptionRecord {
 
 export function createSqlitePushSubscriptionStore(
   database: SqliteDatabase,
-  deps: { readonly clock: Clock; readonly ids: IdGenerator; readonly max?: number; readonly maxTotal?: number },
+  deps: {
+    readonly clock: Clock;
+    readonly ids: IdGenerator;
+    readonly max?: number;
+    readonly maxTotal?: number;
+  },
 ): PushSubscriptionStore {
   const max = deps.max ?? MAX_PUSH_SUBSCRIPTIONS;
   const maxTotal = deps.maxTotal ?? MAX_PUSH_SUBSCRIPTIONS_TOTAL;

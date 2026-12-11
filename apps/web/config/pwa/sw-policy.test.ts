@@ -206,8 +206,17 @@ describe("push (P9-03)", () => {
     expect(policy.routeForNotificationData({ kind: "approval_needed" })).toBe("/approvals");
     expect(policy.routeForNotificationData({ kind: "reminder" })).toBe("/");
     expect(policy.routeForNotificationData({ kind: "job_failed" })).toBe("/");
-    expect(policy.routeForNotificationData({ kind: "approval_needed", url: "https://evil.example" })).toBe("/approvals");
-    for (const bad of [null, undefined, "x", {}, { kind: "https://evil.example" }, { kind: "__proto__" }]) {
+    expect(
+      policy.routeForNotificationData({ kind: "approval_needed", url: "https://evil.example" }),
+    ).toBe("/approvals");
+    for (const bad of [
+      null,
+      undefined,
+      "x",
+      {},
+      { kind: "https://evil.example" },
+      { kind: "__proto__" },
+    ]) {
       expect(policy.routeForNotificationData(bad)).toBe("/");
     }
   });

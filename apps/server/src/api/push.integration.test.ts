@@ -44,9 +44,9 @@ describe("push routes", () => {
   it("need a session, and a cookie session needs the CSRF header", async () => {
     const { harness, clock } = await start();
     expect((await harness.request("GET", "/api/v1/push/config")).status).toBe(401);
-    expect(
-      (await harness.request("POST", "/api/v1/push/subscriptions", { json: {} })).status,
-    ).toBe(401);
+    expect((await harness.request("POST", "/api/v1/push/subscriptions", { json: {} })).status).toBe(
+      401,
+    );
     const { headers } = await pairSession(harness, clock);
     const noCsrf = { cookie: headers.cookie, origin: headers.origin };
     const refused = await harness.request("POST", "/api/v1/push/subscriptions", {
@@ -84,7 +84,9 @@ describe("push routes", () => {
     });
     expect(again.status).toBe(200);
     expect((again.body as { id: string }).id).toBe(id);
-    const removed = await harness.request("DELETE", `/api/v1/push/subscriptions/${id}`, { headers });
+    const removed = await harness.request("DELETE", `/api/v1/push/subscriptions/${id}`, {
+      headers,
+    });
     expect(removed.status).toBe(200);
     expect(harness.push.store.get(id)).toBeNull();
     expectApiError(
@@ -163,7 +165,10 @@ describe("push routes", () => {
     expect(foreign.status).toBe(404);
     expect(harness.push.store.get(id)).not.toBeNull();
     // Sign out of the owning session: the device is gone.
-    const out = await harness.request("POST", "/api/v1/auth/logout", { headers: first.headers, json: {} });
+    const out = await harness.request("POST", "/api/v1/auth/logout", {
+      headers: first.headers,
+      json: {},
+    });
     expect(out.status).toBe(200);
     expect(harness.push.store.get(id)).toBeNull();
   });

@@ -968,19 +968,29 @@ describe("loadConfig notifications (ADR-0054)", () => {
     });
 
     it("is on with all three values, and an allowlist replaces the default", () => {
-      const config = loadConfig({ ...vapid, ANTON_PUSH_ENDPOINT_ALLOWLIST: "Push.Example.com, *.example.org" });
+      const config = loadConfig({
+        ...vapid,
+        ANTON_PUSH_ENDPOINT_ALLOWLIST: "Push.Example.com, *.example.org",
+      });
       expect(config.push.vapid?.publicKey).toBe(keys.publicKey);
       expect(config.push.endpointAllowlist).toEqual(["push.example.com", "*.example.org"]);
     });
 
     it("needs all three and a matching pair, without echoing the private key", () => {
       const partial = captureConfigError({ ANTON_PUSH_VAPID_PUBLIC_KEY: keys.publicKey });
-      expect(partial.issues.map((issue) => issue.variable)).toContain("ANTON_PUSH_VAPID_PUBLIC_KEY");
+      expect(partial.issues.map((issue) => issue.variable)).toContain(
+        "ANTON_PUSH_VAPID_PUBLIC_KEY",
+      );
       const other = generateVapidKeyPair();
-      const mismatch = captureConfigError({ ...vapid, ANTON_PUSH_VAPID_PRIVATE_KEY: other.privateKey });
+      const mismatch = captureConfigError({
+        ...vapid,
+        ANTON_PUSH_VAPID_PRIVATE_KEY: other.privateKey,
+      });
       expect(JSON.stringify(mismatch.issues)).not.toContain(other.privateKey);
       const badSubject = captureConfigError({ ...vapid, ANTON_PUSH_VAPID_SUBJECT: "ftp://x" });
-      expect(badSubject.issues.map((issue) => issue.variable)).toContain("ANTON_PUSH_VAPID_SUBJECT");
+      expect(badSubject.issues.map((issue) => issue.variable)).toContain(
+        "ANTON_PUSH_VAPID_SUBJECT",
+      );
     });
 
     it("every generated pair passes config validation (1000 pairs)", () => {

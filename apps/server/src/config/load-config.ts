@@ -468,7 +468,8 @@ const envSchema = envObjectSchema.superRefine((values, context) => {
       context.addIssue({
         code: "custom",
         path: ["ANTON_PUSH_VAPID_PUBLIC_KEY"],
-        message: "does not belong to ANTON_PUSH_VAPID_PRIVATE_KEY (generate a pair with pnpm push:vapid)",
+        message:
+          "does not belong to ANTON_PUSH_VAPID_PRIVATE_KEY (generate a pair with pnpm push:vapid)",
       });
     }
   }

@@ -18,13 +18,7 @@ export interface PushEnv {
   unsubscribe(): Promise<boolean>;
 }
 
-export type PushStatus =
-  | "unsupported"
-  | "needs_install"
-  | "server_off"
-  | "blocked"
-  | "off"
-  | "on";
+export type PushStatus = "unsupported" | "needs_install" | "server_off" | "blocked" | "off" | "on";
 
 const IOS_PATTERN = /iPhone|iPad|iPod/;
 

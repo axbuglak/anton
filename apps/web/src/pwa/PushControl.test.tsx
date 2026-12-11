@@ -75,7 +75,9 @@ describe("PushControl", () => {
     });
     expect(calls.request).toBe(1);
     expect(localStorage.getItem("anton.push.subscriptionId")).toBe("psb_1");
-    expect(await screen.findByRole("button", { name: "Turn off push on this device" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Turn off push on this device" }),
+    ).toBeTruthy();
   });
 
   it("turning it off removes the server row and the browser subscription", async () => {
@@ -110,7 +112,11 @@ describe("PushControl", () => {
   });
 
   it.each([
-    ["server off", { getPushConfig: () => Promise.resolve({ enabled: false } as const) }, "not set up"],
+    [
+      "server off",
+      { getPushConfig: () => Promise.resolve({ enabled: false } as const) },
+      "not set up",
+    ],
   ])("explains %s without a button", async (_name, overrides, text) => {
     const { env } = fakeEnv();
     view(env, overrides);

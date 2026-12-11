@@ -163,7 +163,9 @@ describe("a failing push cannot loop", () => {
     const database = openDb();
     const clock = createSystemClock();
     const ids = createIdGenerator();
-    const sender: PushSender = { send: () => Promise.resolve({ status: "rejected", code: "push_http_400" }) };
+    const sender: PushSender = {
+      send: () => Promise.resolve({ status: "rejected", code: "push_http_400" }),
+    };
     const keys = generateVapidKeyPair();
     const push = wirePush({
       database,
@@ -198,9 +200,11 @@ describe("a failing push cannot loop", () => {
     notifications.service.notifyApprovalNeeded({ approvalId: "apr_1", toolId: "t.x" });
     const { vi } = await import("vitest");
     const count = (): number =>
-      (database.prepare("SELECT count(*) AS n FROM jobs WHERE type = 'push.deliver'").get() as {
-        n: number;
-      }).n;
+      (
+        database.prepare("SELECT count(*) AS n FROM jobs WHERE type = 'push.deliver'").get() as {
+          n: number;
+        }
+      ).n;
     await vi.waitFor(
       () => {
         const row = database

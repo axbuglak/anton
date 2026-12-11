@@ -97,7 +97,8 @@ describe("subscription store", () => {
     t.subscribe(a.id);
     t.subscribe(a.id);
     expect(t.subscribe(a.id).status).toBe("limit_reached");
-    if (first.status === "limit_reached" || first.status === "in_use") throw new Error("unreachable");
+    if (first.status === "limit_reached" || first.status === "in_use")
+      throw new Error("unreachable");
     // Same endpoint again: an update, not a new device, even at the cap.
     const again = t.store.add({ sessionId: a.id, endpoint: first.record.endpoint, ...keys() });
     expect(again.status).toBe("updated");
@@ -216,7 +217,8 @@ describe("push.deliver handler", () => {
   it("sends the fixed payload only and records the success", async () => {
     const t = handlerSetup();
     const created = t.subscribe(t.session("phone").id);
-    if (created.status === "limit_reached" || created.status === "in_use") throw new Error("unreachable");
+    if (created.status === "limit_reached" || created.status === "in_use")
+      throw new Error("unreachable");
     await t.run("approval_needed", created.record.id, "ntf_ABC");
     expect(t.sender.sent).toHaveLength(1);
     expect(JSON.parse(t.sender.sent[0]?.payload ?? "")).toEqual({
@@ -230,7 +232,8 @@ describe("push.deliver handler", () => {
   it("a 410 removes the dead subscription and fails permanently", async () => {
     const t = handlerSetup();
     const created = t.subscribe(t.session("phone").id);
-    if (created.status === "limit_reached" || created.status === "in_use") throw new Error("unreachable");
+    if (created.status === "limit_reached" || created.status === "in_use")
+      throw new Error("unreachable");
     t.sender.next = { status: "gone" };
     await expect(t.run("reminder", created.record.id)).rejects.toBeInstanceOf(PermanentError);
     expect(t.store.get(created.record.id)).toBeNull();
@@ -239,7 +242,8 @@ describe("push.deliver handler", () => {
   it("429, 5xx and network errors are transient (retried by the queue) and keep the device", async () => {
     const t = handlerSetup();
     const created = t.subscribe(t.session("phone").id);
-    if (created.status === "limit_reached" || created.status === "in_use") throw new Error("unreachable");
+    if (created.status === "limit_reached" || created.status === "in_use")
+      throw new Error("unreachable");
     t.sender.next = { status: "transient", code: "push_http_503" };
     await expect(t.run("reminder", created.record.id)).rejects.toBeInstanceOf(TransientError);
     expect(t.store.get(created.record.id)).not.toBeNull();
@@ -254,7 +258,8 @@ describe("push.deliver handler", () => {
     const t = handlerSetup();
     const s = t.session("phone");
     const created = t.subscribe(s.id);
-    if (created.status === "limit_reached" || created.status === "in_use") throw new Error("unreachable");
+    if (created.status === "limit_reached" || created.status === "in_use")
+      throw new Error("unreachable");
     t.auth.revoke(s.id);
     await t.run("reminder", created.record.id);
     expect(t.sender.sent).toHaveLength(0);
@@ -263,7 +268,8 @@ describe("push.deliver handler", () => {
   it("does not send the same job twice (effect guard)", async () => {
     const t = handlerSetup();
     const created = t.subscribe(t.session("phone").id);
-    if (created.status === "limit_reached" || created.status === "in_use") throw new Error("unreachable");
+    if (created.status === "limit_reached" || created.status === "in_use")
+      throw new Error("unreachable");
     await t.run("reminder", created.record.id);
     await t.run("reminder", created.record.id);
     expect(t.sender.sent).toHaveLength(1);
