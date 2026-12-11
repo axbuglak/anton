@@ -10,6 +10,7 @@ import { RepositoryError } from "@anton/domain";
 import type { Approval, ApprovalRepository, RiskLevel } from "@anton/domain";
 import { ApprovalServiceError, hashToolCall } from "@anton/policy";
 import type { ApprovalService } from "@anton/policy";
+import { effectiveRisk } from "./summaries.js";
 import type { ToolCatalog } from "@anton/tool-registry";
 
 export interface ApprovalGateDeps {
@@ -38,7 +39,7 @@ function toPending(approval: Approval, risk: RiskLevel): PendingApproval {
   return {
     approvalId: approval.id,
     toolId: approval.toolId,
-    risk,
+    risk: effectiveRisk(risk, approval.summary),
     summary: approval.summary,
     expiresAt: approval.expiresAt,
   };

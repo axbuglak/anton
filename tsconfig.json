@@ -32,6 +32,9 @@
       "path": "packages/api-client"
     },
     {
+      "path": "integrations/home-assistant"
+    },
+    {
       "path": "integrations/mcp"
     },
     {

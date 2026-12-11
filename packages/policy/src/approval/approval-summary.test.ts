@@ -179,3 +179,70 @@ describe("summary spoofing (review hardening)", () => {
     expect(build("a\u202Eb\u200Bc")).toContain('Folder: "a b c"');
   });
 });
+
+describe("keys and risk_by_prefix fields (ADR-0058)", () => {
+  const declaration: SummaryDeclaration = {
+    toolId: "home.act",
+    fields: [
+      { kind: "keys", argument: "data", label: "Data fields" },
+      {
+        kind: "risk_by_prefix",
+        argument: "entityId",
+        label: "Action risk",
+        risks: { light: "medium", lock: "high" },
+        fallback: "high",
+      },
+    ],
+  };
+  const facts = { id: "home.act", name: "Act", risk: "medium" };
+  const redact = (text: string): string => text;
+
+  it("shows the names of the data keys only, never a value", () => {
+    const summary = buildApprovalSummary(
+      facts,
+      declaration,
+      {
+        entityId: "light.kitchen",
+        data: { brightness_pct: 40, "x y": 1, hvac_mode: "SECRET-VALUE" },
+      },
+      redact,
+    );
+    expect(summary).toContain("Data fields: brightness_pct,hvac_mode");
+    expect(summary).not.toContain("SECRET-VALUE");
+    expect(summary).not.toContain("x y");
+    expect(summary).toContain("Action risk: medium");
+  });
+
+  it("gives the closed-table risk and falls back to high for anything else", () => {
+    for (const [entityId, expected] of [
+      ["lock.front", "high"],
+      ["vacuum.x", "high"],
+      ["constructor.x", "high"],
+    ] as const) {
+      expect(buildApprovalSummary(facts, declaration, { entityId }, redact)).toContain(
+        `Action risk: ${expected}`,
+      );
+    }
+    expect(buildApprovalSummary(facts, declaration, { entityId: 5 }, redact)).toContain(
+      "Action risk: high",
+    );
+    expect(buildApprovalSummary(facts, declaration, {}, redact)).toContain("Data fields: none");
+  });
+
+  it("rejects a risk table with an unknown level", () => {
+    expect(() => {
+      assertValidSummaryDeclaration({
+        toolId: "home.act",
+        fields: [
+          {
+            kind: "risk_by_prefix",
+            argument: "entityId",
+            label: "Risk",
+            risks: { light: "none" },
+            fallback: "high",
+          },
+        ],
+      });
+    }).toThrow(SummaryDeclarationError);
+  });
+});

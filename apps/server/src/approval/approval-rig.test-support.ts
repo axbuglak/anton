@@ -35,6 +35,7 @@ import { registerScheduleTools } from "../tools/schedule-tools.js";
 import { createScheduleService, createSqliteScheduleStore } from "@anton/jobs";
 import { registerObsidianTools } from "../tools/obsidian-tools.js";
 import type { VaultFixture } from "../tools/obsidian-fixtures.test-support.js";
+import type { HomeAssistantIntegration } from "@anton/integration-home-assistant";
 import { createApprovalStack } from "./approval-wiring.js";
 import type { ApprovalStack } from "./approval-wiring.js";
 import { createApprovalUseCases } from "./decide-approval.js";
@@ -73,6 +74,8 @@ export interface RigOptions {
   /** Exact secret values the redactor must mask (stands in for the gateway key). */
   readonly redactionLiterals?: readonly string[];
   readonly writableFolders?: readonly string[];
+  /** Home Assistant over a mocked server (P7-08): its tools are registered, `homeassistant.read` granted. */
+  readonly homeAssistant?: () => HomeAssistantIntegration;
   /** Told when a run pauses for an approval (P7-05). */
   readonly onApprovalRequired?: (info: { approvalId: string; toolId: string }) => void;
   /** Runs inside `policy.evaluate`, before the real decision: lets a test cancel at that moment. */
@@ -110,6 +113,11 @@ export function createRig(options: RigOptions = {}) {
     if (options.vault !== undefined) {
       registerObsidianTools(registry, options.vault.memory);
       granted.add("memory.read");
+    }
+    if (options.homeAssistant !== undefined) {
+      options.homeAssistant().integration.tools.register(registry);
+      // Read is a run grant, exactly as `wireHomeAssistantIntegration` does. Control is never one.
+      granted.add("homeassistant.read");
     }
     // Needs the chat repositories only for the source-message finder: built from a second handle
     // over the same database, exactly like the composition root.

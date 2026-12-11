@@ -32,6 +32,9 @@
       "path": "packages/api-client/tsconfig.build.json"
     },
     {
+      "path": "integrations/home-assistant/tsconfig.build.json"
+    },
+    {
       "path": "integrations/mcp/tsconfig.build.json"
     },
     {

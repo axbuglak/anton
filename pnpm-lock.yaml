@@ -247,6 +247,9 @@ importers:
       '@anton/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@anton/integration-home-assistant':
+        specifier: workspace:*
+        version: link:../../integrations/home-assistant
       '@anton/integration-mcp':
         specifier: workspace:*
         version: link:../../integrations/mcp
@@ -315,6 +318,18 @@ importers:
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.10)(esbuild@0.28.2)(tsx@4.23.15)
+
+  integrations/home-assistant:
+    dependencies:
+      '@anton/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@anton/tool-registry':
+        specifier: workspace:*
+        version: link:../../packages/tool-registry
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   integrations/mcp:
     dependencies:

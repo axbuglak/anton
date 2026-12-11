@@ -13,6 +13,7 @@ import { ToolCallHashError, hashToolCall, toolCallHashesEqual } from "@anton/pol
 import { MAX_APPROVAL_ARGUMENT_CHARS } from "@anton/shared";
 import type { ApprovalArguments, ApprovalDetail, ApprovalDto } from "@anton/shared";
 import type { ToolCatalog } from "@anton/tool-registry";
+import { effectiveRisk } from "./summaries.js";
 import { HISTORY_READ_ROWS } from "../application/chat-limits.js";
 
 export interface ApprovalQueryDeps {
@@ -56,7 +57,7 @@ export function createApprovalQueries(deps: ApprovalQueryDeps): ApprovalQueries 
       toolId: approval.toolId,
       toolName: tool?.name ?? approval.toolId,
       // An unknown tool is shown with the strongest styling: fail loud, not quiet.
-      risk: tool?.risk ?? "high",
+      risk: tool === undefined ? "high" : effectiveRisk(tool.risk, approval.summary),
       summary: approval.summary,
       status: approval.status,
       createdAt: approval.createdAt,

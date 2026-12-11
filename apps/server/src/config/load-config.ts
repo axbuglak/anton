@@ -433,6 +433,33 @@ const envObjectSchema = z.object({
       error: "must be 8 to 200 printable characters without spaces",
     })
     .optional(),
+  // Home Assistant (P7-08). The token is a secret: the message never echoes it.
+  HOMEASSISTANT_URL: z.string().trim().max(300).optional(),
+  HOMEASSISTANT_TOKEN: z
+    .string()
+    .trim()
+    .refine((value) => /^[\x21-\x7e]{16,2048}$/.test(value), {
+      error: "must be 16 to 2048 printable characters without spaces",
+    })
+    .optional(),
+  HOMEASSISTANT_CONFIG_FILE: vaultPath.optional(),
+  HOMEASSISTANT_ALLOWED_ENTITIES: z
+    .string()
+    .transform((value) => [
+      ...new Set(
+        value
+          .split(",")
+          .map((entry) => entry.trim().toLowerCase())
+          .filter((entry) => entry !== ""),
+      ),
+    ])
+    .refine(
+      (entries) =>
+        entries.length <= 100 &&
+        entries.every((e) => /^[a-z][a-z0-9_]{0,39}\.[a-z0-9_]{1,39}$/.test(e)),
+      { error: "must be comma-separated entity ids such as sensor.living_room_temperature" },
+    )
+    .optional(),
   // Unset means the default list. `general` and `location` may be listed too.
   MEMORY_DENIED_CATEGORIES: deniedMemoryTopics.optional(),
   // Unset: on when a vault is configured or a confirmed memory exists (ADR-0035).
@@ -657,6 +684,12 @@ export function loadConfig(env: EnvSource): AppConfig {
     memory: Object.freeze(buildMemoryConfig(values)),
     webSearch: Object.freeze({ braveApiKey: values.BRAVE_SEARCH_API_KEY }),
     retrieval: Object.freeze(buildRetrievalConfig(values)),
+    homeAssistant: Object.freeze({
+      url: values.HOMEASSISTANT_URL,
+      token: values.HOMEASSISTANT_TOKEN,
+      configFile: values.HOMEASSISTANT_CONFIG_FILE,
+      allowedEntities: Object.freeze(values.HOMEASSISTANT_ALLOWED_ENTITIES ?? []),
+    }),
     policyFile: values.ANTON_POLICY_FILE,
     audit: Object.freeze({ retentionDays: values.ANTON_AUDIT_RETENTION_DAYS }),
     disk: Object.freeze({

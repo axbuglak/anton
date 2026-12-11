@@ -21,6 +21,7 @@ export const WEB_SEARCH_INTEGRATION_ID = "web_search";
 /** Discovery plumbing, not an integration: the model needs it to find any other tool. */
 export const SEARCH_TOOLS_ID = "search_tools";
 const OBSIDIAN_TOOL_PREFIX = "obsidian.";
+const HOME_ASSISTANT_TOOL_PREFIX = "homeassistant.";
 
 export interface BuiltinIntegrationDeps {
   readonly clock: Clock;
@@ -62,7 +63,10 @@ const NATIVE_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"
  */
 export function isBuiltinNativeTool(id: string): boolean {
   return (
-    id !== SEARCH_TOOLS_ID && id !== WEB_SEARCH_TOOL_ID && !id.startsWith(OBSIDIAN_TOOL_PREFIX)
+    id !== SEARCH_TOOLS_ID &&
+    id !== WEB_SEARCH_TOOL_ID &&
+    !id.startsWith(OBSIDIAN_TOOL_PREFIX) &&
+    !id.startsWith(HOME_ASSISTANT_TOOL_PREFIX)
   );
 }
 

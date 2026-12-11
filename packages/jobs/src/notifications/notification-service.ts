@@ -82,6 +82,17 @@ export interface NotificationService {
     readonly integration: string;
     readonly code: string;
   }): NotifyOutcome;
+  /**
+   * A rule the USER wrote fired (P7-08). Fixed text with the integration, the rule id and the
+   * entity id as labels. Nothing the source said ever goes in. Stored under the existing
+   * `integration_error` kind: the kind list is closed by a SQL CHECK and a new kind would need a
+   * migration; the title tells the two apart.
+   */
+  notifyIntegrationRule(info: {
+    readonly integration: string;
+    readonly ruleId: string;
+    readonly entityId: string;
+  }): NotifyOutcome;
   list(query: {
     readonly unreadOnly?: boolean;
     readonly limit: number;
@@ -115,6 +126,7 @@ export function createNotificationService(
     notifyJobFailed: (info) => raw.notifyJobFailed(info),
     notifyApprovalNeeded: (info) => raw.notifyApprovalNeeded(info),
     notifyIntegrationError: (info) => raw.notifyIntegrationError(info),
+    notifyIntegrationRule: (info) => raw.notifyIntegrationRule(info),
     list: (query) => raw.list(query),
     unreadCount: () => raw.unreadCount(),
     markRead: (id) => raw.markRead(id),
@@ -232,6 +244,12 @@ export function createRawNotificationService(
         title: "An integration has a problem",
         body: `Integration ${safeNotificationLabel(integration)} reported ${safeNotificationLabel(code)}.`,
         link: "/integrations",
+      }),
+    notifyIntegrationRule: ({ integration, ruleId, entityId }) =>
+      notify({
+        kind: "integration_error",
+        title: "An integration rule fired",
+        body: `Rule ${safeNotificationLabel(ruleId)} of ${safeNotificationLabel(integration)} matched ${safeNotificationLabel(entityId)}.`,
       }),
     list: (query) => store.list(query),
     unreadCount: () => store.unreadCount(),

@@ -1,5 +1,6 @@
-export { DEFAULT_POLICY_RULES, createPolicyEngine } from "./policy-engine.js";
+export { DEFAULT_POLICY_RULES, createPolicyEngine, riskOfArgument } from "./policy-engine.js";
 export type {
+  ArgumentRiskRule,
   FolderRule,
   PolicyEngine,
   PolicyEngineOptions,

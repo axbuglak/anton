@@ -17,6 +17,7 @@
     { "path": "../../packages/agent-runtime" },
     { "path": "../../packages/tool-registry" },
     { "path": "../../packages/policy" },
+    { "path": "../../integrations/home-assistant" },
     { "path": "../../integrations/mcp" },
     { "path": "../../integrations/obsidian" },
     { "path": "../../integrations/web-search" },

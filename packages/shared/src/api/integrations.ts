@@ -5,7 +5,13 @@ import { z } from "zod";
 // NAME (in the review view) and the sanitized display name of a registered MCP tool: untrusted
 // display text, shown as plain text only. Descriptions never leave the server.
 
-export const INTEGRATION_KINDS = ["native", "obsidian", "web_search", "mcp"] as const;
+export const INTEGRATION_KINDS = [
+  "native",
+  "obsidian",
+  "web_search",
+  "home_assistant",
+  "mcp",
+] as const;
 export const INTEGRATION_STATUSES = [
   "ok",
   "degraded",
@@ -15,7 +21,8 @@ export const INTEGRATION_STATUSES = [
   "not_configured",
 ] as const;
 
-const INTEGRATION_ID_PATTERN = /^(native|obsidian|web_search|mcp\.[a-z][a-z0-9_-]{0,31})$/;
+const INTEGRATION_ID_PATTERN =
+  /^(native|obsidian|web_search|home_assistant|mcp\.[a-z][a-z0-9_-]{0,31})$/;
 const TOOL_ID_PATTERN = /^[a-z][a-z0-9_.]{0,63}$/;
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const CODE_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;

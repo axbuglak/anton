@@ -30,9 +30,40 @@ export interface FolderRule {
   readonly allowedFolders: readonly string[];
 }
 
+/**
+ * Raises the risk of one tool by what an argument says (ADR-0058). The argument holds an id such
+ * as `light.kitchen`, and the part before the first dot picks the risk from a closed table. A
+ * value that is not a string, has no dot or names a domain that is not in the table gets
+ * `fallback`. The result is never LOWER than the tool's own risk, and nothing in the user's
+ * policy file can lower it: a high result goes through the same fixed high-risk rules as any
+ * other high-risk tool.
+ */
+export interface ArgumentRiskRule {
+  readonly toolId: string;
+  readonly argument: string;
+  readonly risks: Readonly<Record<string, RiskLevel>>;
+  readonly fallback: RiskLevel;
+}
+
+/** The risk a rule gives to one argument value. Pure, never throws. */
+export function riskOfArgument(rule: ArgumentRiskRule, value: unknown): RiskLevel {
+  if (typeof value !== "string") return rule.fallback;
+  const dot = value.indexOf(".");
+  if (dot <= 0) return rule.fallback;
+  const domain = value.slice(0, dot);
+  // Own properties only: a domain such as `constructor` must not find an inherited member.
+  return Object.hasOwn(rule.risks, domain) ? (rule.risks[domain] ?? rule.fallback) : rule.fallback;
+}
+
 export interface PolicyEngine {
   /** Pure and synchronous. Never throws: any failure inside is `deny` with `policy_error`. */
   evaluate(query: PolicyQuery): PolicyOutcome;
+}
+
+const RISK_ORDER: readonly RiskLevel[] = RISK_LEVELS;
+
+function higherRisk(a: RiskLevel, b: RiskLevel): RiskLevel {
+  return RISK_ORDER.indexOf(a) >= RISK_ORDER.indexOf(b) ? a : b;
 }
 
 interface RuleContext {
@@ -150,6 +181,8 @@ export const DEFAULT_POLICY_RULES: readonly PolicyRule[] = [
 export interface PolicyEngineOptions {
   readonly config: PolicyConfig;
   readonly folderRules?: readonly FolderRule[];
+  /** Argument-aware risk (ADR-0058). Only ever raises a tool's risk. */
+  readonly argumentRisks?: readonly ArgumentRiskRule[];
   /** A test seam. Production uses `DEFAULT_POLICY_RULES`. */
   readonly rules?: readonly PolicyRule[];
 }
@@ -229,12 +262,23 @@ export function createPolicyEngine(options: PolicyEngineOptions): PolicyEngine {
   const config = deepFreeze(structuredClone(options.config));
   const rules = options.rules ?? DEFAULT_POLICY_RULES;
   const folders = parseFolderRules(options.folderRules ?? [], config);
+  const argumentRisks = new Map((options.argumentRisks ?? []).map((rule) => [rule.toolId, rule]));
+
+  function withArgumentRisk(tool: PolicyToolFacts, input: unknown): PolicyToolFacts {
+    const rule = argumentRisks.get(tool.id);
+    if (rule === undefined) return tool;
+    const raw: unknown =
+      typeof input === "object" && input !== null ? Reflect.get(input, rule.argument) : undefined;
+    const risk = higherRisk(tool.risk, riskOfArgument(rule, raw));
+    return risk === tool.risk ? tool : { ...tool, risk };
+  }
 
   return {
     evaluate(query) {
       try {
         if (!hasValidFacts(query.tool)) return DENY_ERROR;
-        const context: RuleContext = { tool: query.tool, input: query.input, config, folders };
+        const tool = withArgumentRisk(query.tool, query.input);
+        const context: RuleContext = { tool, input: query.input, config, folders };
         for (const rule of rules) {
           const outcome = rule(context);
           if (outcome !== undefined) return outcome;

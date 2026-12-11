@@ -22,6 +22,16 @@ export type SummaryField =
       readonly values: readonly string[];
     }
   | { readonly kind: "length"; readonly argument: string; readonly label: string }
+  /** The names of the keys of an object argument, never their values. */
+  | { readonly kind: "keys"; readonly argument: string; readonly label: string }
+  /** The risk a prefix of an id argument gives it (`light` of `light.kitchen`), from a closed table. */
+  | {
+      readonly kind: "risk_by_prefix";
+      readonly argument: string;
+      readonly label: string;
+      readonly risks: Readonly<Record<string, string>>;
+      readonly fallback: string;
+    }
   | {
       readonly kind: "short_text";
       readonly argument: string;
@@ -53,6 +63,8 @@ const MASK_PATTERN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]/gu;
 const STRIP_PATTERN = /[\p{M}\u{E0000}-\u{E007F}]/gu;
 const ARGUMENT_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const ENUM_VALUE_PATTERN = /^[A-Za-z0-9_.-]{1,40}$/;
+const KEY_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const MAX_LISTED_KEYS = 8;
 const LABEL_PATTERN = /^[A-Za-z][A-Za-z0-9 ]{0,29}$/;
 
 export class SummaryDeclarationError extends Error {
@@ -71,16 +83,27 @@ export function assertValidSummaryDeclaration(declaration: SummaryDeclaration): 
     if (
       !ARGUMENT_NAME_PATTERN.test(field.argument) ||
       !LABEL_PATTERN.test(field.label) ||
-      seen.has(field.argument)
+      // A derived field (`risk_by_prefix`) reads an argument another field may show as well.
+      (field.kind !== "risk_by_prefix" && seen.has(field.argument))
     ) {
       throw new SummaryDeclarationError();
     }
-    seen.add(field.argument);
+    if (field.kind !== "risk_by_prefix") seen.add(field.argument);
     if (field.kind === "enum") {
       if (
         field.values.length === 0 ||
         field.values.length > MAX_ENUM_VALUES ||
         !field.values.every((value) => ENUM_VALUE_PATTERN.test(value))
+      ) {
+        throw new SummaryDeclarationError();
+      }
+    }
+    if (field.kind === "risk_by_prefix") {
+      const levels = new Set(["low", "medium", "high"]);
+      if (
+        !levels.has(field.fallback) ||
+        Object.values(field.risks).some((risk) => !levels.has(risk)) ||
+        Object.keys(field.risks).length > MAX_ENUM_VALUES * 2
       ) {
         throw new SummaryDeclarationError();
       }
@@ -135,6 +158,22 @@ function renderField(
       if (typeof value === "string") return `${String(value.length)} characters`;
       if (Array.isArray(value)) return `${String(value.length)} items`;
       return UNKNOWN_VALUE;
+    case "keys": {
+      if (value === undefined) return "none";
+      if (typeof value !== "object" || value === null || Array.isArray(value)) return UNKNOWN_VALUE;
+      const names = Object.keys(value)
+        .filter((key) => KEY_NAME_PATTERN.test(key))
+        .sort()
+        .slice(0, MAX_LISTED_KEYS);
+      return names.length === 0 ? "none" : names.join(",");
+    }
+    case "risk_by_prefix": {
+      if (typeof value !== "string") return field.fallback;
+      const prefix = value.slice(0, Math.max(value.indexOf("."), 0));
+      return Object.hasOwn(field.risks, prefix)
+        ? (field.risks[prefix] ?? field.fallback)
+        : field.fallback;
+    }
     case "short_text": {
       if (typeof value !== "string") return UNKNOWN_VALUE;
       const shown = cap(clean(redact(value)), field.maxChars ?? DEFAULT_SHORT_TEXT_CHARS);

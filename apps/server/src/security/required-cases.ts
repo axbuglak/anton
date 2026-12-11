@@ -437,4 +437,50 @@ export const REQUIRED_CASES: readonly RequiredCase[] = [
     file: "tasks.security.test.ts",
     titleIncludes: "is limited to 30 changes a minute per session",
   },
+  // P7-08: Home Assistant (ADR-0058). Mocked server only.
+  {
+    requirement: "HA: a non-allowlisted entity looks like one that does not exist",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "gives the same answer as one that does not exist",
+  },
+  {
+    requirement: "HA: a disallowed service or entity is refused before any approval",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "rejected before any approval exists",
+  },
+  {
+    requirement: "HA: control needs a consumed approval bound to the exact arguments",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "bound to the exact arguments",
+  },
+  {
+    requirement: "HA: the run never holds homeassistant.control",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "never holds homeassistant.control",
+  },
+  {
+    requirement: "HA: high risk needs approval always",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "ALWAYS needs an approval",
+  },
+  {
+    requirement: "HA: a policy file cannot downgrade a high action",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "cannot downgrade a high action to allow",
+  },
+  {
+    requirement: "HA: injection in an entity name stays inside the frame",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "stay inside the frame and trigger nothing",
+  },
+  {
+    requirement: "HA: the token never reaches logs, audit or the database",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "never reaches a log, an audit row",
+  },
+  {
+    requirement: "HA: no autonomous action from events",
+    file: "home-assistant.security.test.ts",
+    titleIncludes: "never reference the service call",
+  },
 ];

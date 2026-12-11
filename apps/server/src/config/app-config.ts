@@ -176,6 +176,14 @@ export interface AppConfig {
   /** Web search (P4-10, ADR-0066). Without a key the `web.search` tool is not registered. */
   readonly webSearch: { readonly braveApiKey: string | undefined };
   readonly retrieval: RetrievalConfig;
+  /** Home Assistant (P7-08, ADR-0058). Nothing is registered unless URL, token and an entity are set. */
+  readonly homeAssistant: {
+    readonly url: string | undefined;
+    /** A secret: never logged, never in an error. */
+    readonly token: string | undefined;
+    readonly configFile: string | undefined;
+    readonly allowedEntities: readonly string[];
+  };
   /**
    * Absolute path of the user's policy file (P5-01, ADR-0037), read once at startup. Undefined
    * means the built-in defaults. A path that cannot be read or validated stops the server.

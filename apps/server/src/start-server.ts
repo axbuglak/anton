@@ -35,6 +35,10 @@ import {
   type ReminderNotifier,
 } from "@anton/jobs";
 import { registerScheduleTools } from "./tools/schedule-tools.js";
+import {
+  wireHomeAssistantIntegration,
+  HOME_ASSISTANT_EVENT_DEFINITIONS,
+} from "./wire-home-assistant.js";
 import { wireJobs, type JobsStack } from "./wire-jobs.js";
 import { wireTasks } from "./wire-tasks.js";
 import { wireSystemStatus, type SystemStack } from "./wire-system-status.js";
@@ -127,6 +131,7 @@ export function loggerOptionsFor(config: AppConfig): LoggerOptions {
     // The same literals the request redactor masks (P10-03): logs must not be the weaker path.
     ...(config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey]),
     ...config.context.redactionLiterals,
+    ...(config.homeAssistant.token === undefined ? [] : [config.homeAssistant.token]),
   ];
   return { level: config.logging.level, secretValues };
 }
@@ -151,8 +156,15 @@ export function createConfiguredRedactor(config: AppConfig): Redactor {
   const searchKey =
     config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey];
   const pushKey = config.push.vapid === undefined ? [] : [config.push.vapid.privateKey];
+  const homeKey = config.homeAssistant.token === undefined ? [] : [config.homeAssistant.token];
   return createRedactor({
-    literals: [...config.context.redactionLiterals, ...gatewayKey, ...searchKey, ...pushKey],
+    literals: [
+      ...config.context.redactionLiterals,
+      ...gatewayKey,
+      ...searchKey,
+      ...pushKey,
+      ...homeKey,
+    ],
   });
 }
 
@@ -253,6 +265,17 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       extraChannels: push.channel === undefined ? [] : [push.channel],
     });
     const notificationStack = notifications;
+    // After the notification service (rules notify through it) and before the grants are read.
+    // The jobs stack is built later: events reach it through a late-bound reference (ADR-0058).
+    const homeAssistant = await wireHomeAssistantIntegration({
+      registry: options.toolRegistry,
+      config,
+      logger,
+      clock,
+      integrationLogger,
+      dispatcher: () => jobsStack?.events,
+      notifications: notificationStack.service,
+    });
     const memoryRepository = createSqliteMemoryRepository(database, {
       clock,
       ids,
@@ -277,6 +300,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       vaultGrants,
       memoryGrants,
       webGrants,
+      homeAssistant.granted,
     );
     // The approval service shares the clock and ids of the repositories (ADR-0038, ADR-0039).
     const approvalRepositories = createSqliteChatRepositories(database, { clock, ids, audit });
@@ -325,6 +349,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
                     }),
                   ]),
               ...(webSearch.integration === undefined ? [] : [webSearch.integration]),
+              ...(homeAssistant.integration === undefined ? [] : [homeAssistant.integration]),
             ],
           });
     if (integrations !== undefined) options.onIntegrations?.(integrations);
@@ -491,6 +516,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         notifier: createReminderNotifier(notificationStack.service),
       },
       onDeadLetter: createDeadLetterNotifier(notificationStack.service),
+      eventDefinitions: HOME_ASSISTANT_EVENT_DEFINITIONS,
     });
     const jobs = jobsStack;
     push.attach(jobs);

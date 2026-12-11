@@ -20,6 +20,7 @@
     "@anton/agent-runtime": "workspace:*",
     "@anton/database": "workspace:*",
     "@anton/domain": "workspace:*",
+    "@anton/integration-home-assistant": "workspace:*",
     "@anton/integration-mcp": "workspace:*",
     "@anton/integration-obsidian": "workspace:*",
     "@anton/integration-web-search": "workspace:*",

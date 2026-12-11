@@ -1,5 +1,10 @@
+import {
+  HOME_ASSISTANT_CALL_SERVICE_TOOL_ID,
+  HOME_ASSISTANT_DOMAIN_RISK,
+  HOME_ASSISTANT_UNKNOWN_DOMAIN_RISK,
+} from "@anton/integration-home-assistant";
 import { createPolicyEngine, loadPolicyConfig } from "@anton/policy";
-import type { FolderRule, PolicyEngine } from "@anton/policy";
+import type { ArgumentRiskRule, FolderRule, PolicyEngine } from "@anton/policy";
 import type { AppConfig } from "../config/app-config.js";
 
 /** The argument that holds the target folder of `obsidian.create`, declared here and never guessed. */
@@ -21,6 +26,20 @@ export function createFolderRules(config: AppConfig): readonly FolderRule[] {
 }
 
 /**
+ * Argument-aware risk (ADR-0058): `homeassistant.call_service` is medium for a light and high for
+ * a lock, from the domain part of `entityId`. Declared here in code: the policy file cannot
+ * change the table, and a high result goes through the fixed high-risk rules.
+ */
+export const ARGUMENT_RISK_RULES: readonly ArgumentRiskRule[] = [
+  {
+    toolId: HOME_ASSISTANT_CALL_SERVICE_TOOL_ID,
+    argument: "entityId",
+    risks: HOME_ASSISTANT_DOMAIN_RISK,
+    fallback: HOME_ASSISTANT_UNKNOWN_DOMAIN_RISK,
+  },
+];
+
+/**
  * Builds the policy engine once at startup. Throws `PolicyConfigError` when `ANTON_POLICY_FILE`
  * is set but unreadable or invalid: the server refuses to start instead of falling back to
  * defaults the user did not choose (fail closed).
@@ -29,5 +48,6 @@ export function createServerPolicy(config: AppConfig): PolicyEngine {
   return createPolicyEngine({
     config: loadPolicyConfig(config.policyFile),
     folderRules: createFolderRules(config),
+    argumentRisks: ARGUMENT_RISK_RULES,
   });
 }
