@@ -20,6 +20,7 @@ import {
   type JobHandlerRegistry,
   type JobQueue,
   type JobToolCaller,
+  type JobWorker,
 } from "@anton/jobs";
 import type { Logger } from "./logging/logger.js";
 
@@ -39,6 +40,8 @@ export interface JobsStack {
   readonly handlers: JobHandlerRegistry;
   /** Application reactions; slow work is only queued (ADR-0052). Not the run SSE bus. */
   readonly events: EventDispatcher;
+  /** The worker's liveness mark for readiness (P10-03). In memory only. */
+  readonly worker: Pick<JobWorker, "lastAliveAtMs" | "aliveIntervalMs">;
   stop(): Promise<void>;
 }
 
@@ -169,6 +172,7 @@ export function wireJobs(parts: {
     queue,
     handlers,
     events,
+    worker,
     stop: async () => {
       scheduler?.stop();
       await worker.stop();

@@ -185,6 +185,8 @@ export interface AppConfig {
   readonly audit: AuditConfig;
   /** Notifications (P7-05, ADR-0054). */
   readonly notifications: NotificationsConfig;
+  /** Disk-growth warning thresholds (P10-03, ADR-0064). */
+  readonly disk: DiskConfig;
   /** Web Push (P9-03, ADR-0055). Off unless all three VAPID values are set. */
   readonly push: PushConfig;
 }
@@ -217,6 +219,22 @@ export const NOTIFICATION_RATE_LIMIT_RANGE = { min: 1, max: 1000 } as const;
 export const DEFAULT_NOTIFICATION_RATE_LIMIT_MAX = 10;
 export const NOTIFICATION_RETENTION_DAYS_RANGE = { min: 0, max: 3650 } as const;
 export const DEFAULT_NOTIFICATION_RETENTION_DAYS = 90;
+
+/** A threshold of 0 switches that warning off. Sizes are whole megabytes. */
+export interface DiskConfig {
+  readonly warnDbMb: number;
+  readonly warnWalMb: number;
+  /** Warn when the data directory has less than this share of its disk free. */
+  readonly warnFreePercent: number;
+}
+
+export const DISK_WARN_MB_MAX = 10_000_000;
+export const DISK_WARN_FREE_PERCENT_MAX = 90;
+export const DEFAULT_DISK_CONFIG: DiskConfig = {
+  warnDbMb: 1024,
+  warnWalMb: 256,
+  warnFreePercent: 10,
+};
 
 export interface AuditConfig {
   /** Rows older than this many days are pruned. 0 keeps them forever. */

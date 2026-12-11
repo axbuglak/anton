@@ -21,8 +21,9 @@ export interface SanitizeOptions {
 }
 
 function maskSecrets(text: string, secretValues: readonly string[]): string {
-  const limited = text.length > MAX_STRING_LENGTH ? `${text.slice(0, MAX_STRING_LENGTH)}…` : text;
-  return secretValues.reduce((masked, secret) => masked.split(secret).join(REDACTED), limited);
+  // Mask first: cutting first could leave a prefix of a secret that straddles the cut unmasked.
+  const masked = secretValues.reduce((value, secret) => value.split(secret).join(REDACTED), text);
+  return masked.length > MAX_STRING_LENGTH ? `${masked.slice(0, MAX_STRING_LENGTH)}…` : masked;
 }
 
 function sanitizeError(

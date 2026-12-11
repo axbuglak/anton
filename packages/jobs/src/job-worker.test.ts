@@ -360,3 +360,27 @@ describe("handler registry", () => {
     expect(handlers.types()).toEqual(["demo"]);
   });
 });
+
+describe("worker liveness mark (P10-03)", () => {
+  it("is unset before start, marks on start and on every idle tick, and reports its own interval", async () => {
+    const rig = openTestQueue(":memory:", createTestClock());
+    opened.push(rig.db);
+    let nowMs = 1_000;
+    const worker = createJobWorker({
+      queue: rig.queue,
+      handlers: createJobHandlerRegistry(),
+      tools: NO_TOOLS,
+      workerId: "w1",
+      leaseMs: 30_000,
+      pollIntervalMs: 5,
+      now: () => nowMs,
+    });
+    expect(worker.lastAliveAtMs()).toBeUndefined();
+    expect(worker.aliveIntervalMs).toBe(10_000);
+    worker.start();
+    expect(worker.lastAliveAtMs()).toBe(1_000);
+    nowMs = 2_000;
+    await until(() => worker.lastAliveAtMs() === 2_000);
+    await worker.stop();
+  });
+});

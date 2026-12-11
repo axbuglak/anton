@@ -65,6 +65,9 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   `GET ${API}/health`,
   // Container healthchecks often use HEAD. Same data-free route, so it is listed explicitly.
   `HEAD ${API}/health`,
+  // Readiness (P10-03, ADR-0064): the container HEALTHCHECK has no cookie. A closed body only.
+  `GET ${API}/ready`,
+  `HEAD ${API}/ready`,
   `GET ${API}/auth/status`,
   `POST ${API}/auth/pair`,
 ]);

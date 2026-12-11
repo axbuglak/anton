@@ -5,6 +5,7 @@ import { stallingScript } from "../application/chat-test-harness.js";
 import type { ApiHarness } from "../api/api-test-harness.js";
 import { useApiHarness, type HttpResponse } from "../api/api-test-harness.js";
 import { waitUntil } from "../sse/sse.test-support.js";
+import { systemApiFor } from "../system/system-rig.test-support.js";
 import { PUBLIC_ROUTES, SESSION_LIFETIME_MS } from "./register-auth.js";
 import { announceSetupToken, SETUP_TOKEN_LINE_PREFIX } from "./setup-token.js";
 
@@ -38,6 +39,7 @@ async function rig(): Promise<Rig> {
   const harness = await start({
     auth: { clock },
     onRoute: (route) => routes.push(route),
+    system: systemApiFor,
   });
   return { harness, clock, routes, shown: [] };
 }

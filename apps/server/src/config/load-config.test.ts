@@ -802,6 +802,31 @@ describe("loadConfig policy file", () => {
   });
 });
 
+describe("loadConfig disk thresholds (P10-03)", () => {
+  it("defaults, accepts 0 (off) and the bounds", () => {
+    expect(loadConfig({}).disk).toEqual({ warnDbMb: 1024, warnWalMb: 256, warnFreePercent: 10 });
+    expect(
+      loadConfig({
+        ANTON_DISK_WARN_DB_MB: "0",
+        ANTON_DISK_WARN_WAL_MB: "5",
+        ANTON_DISK_WARN_FREE_PERCENT: "90",
+      }).disk,
+    ).toEqual({ warnDbMb: 0, warnWalMb: 5, warnFreePercent: 90 });
+  });
+
+  it("refuses a percent over 90 or a non-number, without echoing it", () => {
+    for (const [name, value] of [
+      ["ANTON_DISK_WARN_FREE_PERCENT", "91"],
+      ["ANTON_DISK_WARN_DB_MB", "-1"],
+      ["ANTON_DISK_WARN_WAL_MB", "big-SECRET"],
+    ] as const) {
+      const error = captureConfigError({ [name]: value });
+      expect(error.issues.map((issue) => issue.variable)).toEqual([name]);
+      expect(error.message).not.toContain("SECRET");
+    }
+  });
+});
+
 describe("loadConfig audit retention", () => {
   it("defaults to 365 days, accepts 0 (keep forever) and the bounds", () => {
     expect(loadConfig({}).audit.retentionDays).toBe(365);

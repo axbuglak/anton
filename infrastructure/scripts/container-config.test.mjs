@@ -31,6 +31,8 @@ describe("production Containerfile", () => {
     expect(containerfile).not.toMatch(/API_KEY|SETUP_TOKEN|COPY .*\.env/);
     expect(containerfile).toContain("ANTON_HOST=127.0.0.1");
     expect(containerfile).toContain("HEALTHCHECK");
+    // Readiness, so docker ps flips when the database is unavailable (P10-03, ADR-0064).
+    expect(containerfile).toMatch(/HEALTHCHECK[\s\S]*\/api\/v1\/ready/);
   });
 });
 
@@ -41,7 +43,7 @@ describe("production compose", () => {
     expect(compose).toContain("no-new-privileges:true");
     expect(compose).toContain('"127.0.0.1:3000:3000"');
     expect(compose).not.toMatch(/docker\.sock|privileged|network_mode: host|0\.0\.0\.0:/);
-    expect(compose).toMatch(/healthcheck:/);
+    expect(compose).toMatch(/healthcheck:[\s\S]*\/api\/v1\/ready/);
     expect(compose).toMatch(/mem_limit:/);
   });
 

@@ -125,3 +125,13 @@ describe("sanitizeLogFields", () => {
     });
   });
 });
+
+describe("masking before truncating (P10-03)", () => {
+  it("masks a secret that straddles the 2000-character cut instead of leaving its prefix", () => {
+    const secret = "straddling-SECRET-value-0123456789";
+    const text = `${"a".repeat(1990)}${secret}${"b".repeat(50)}`;
+    const out = JSON.stringify(sanitize({ note: text }, [secret]));
+    expect(out).not.toContain("straddling");
+    expect(out).toContain(REDACTED);
+  });
+});

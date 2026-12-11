@@ -505,6 +505,19 @@ Automated checks (temp databases, a concurrent writer process, a second temp dir
 | Cron                        | Add `0 3 * * * cd <repo> && pnpm backup --out <dir> \|\| mail ...` and let it run two nights.                                                | Two backups, old ones pruned per `--keep-daily` and `--keep-weekly`, a mail only on failure.                             |      |
 | Reindex after restore       | With the vault configured, run `POST /api/v1/memory/reindex` (or restart) after restoring.                                                   | Note search works again.                                                                                                 |      |
 
+## P10-03 health, recovery and disk watch (user)
+
+Automated checks (readiness unit and route tests including a closed database, the redaction test over the real startup path, the disk watch with fake probes, and the drill logic with fakes) pass ([ADR-0064](adr/0064-health-readiness-and-observability.md)). Local smoke only: `pnpm recovery:drill` on the development Mac against a temp directory and a fake model printed `ok: true` with all nine checks passing. The real run needs you on the target host.
+
+| Check                | How                                                                                                                                                  | Expected                                                                                                                  | Done |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Health flips         | `docker ps`, then make the database unreadable in a test copy (for example `chmod 000` the db file) and wait three health intervals.                 | `healthy`, then `unhealthy`. `curl http://127.0.0.1:3000/api/v1/ready` answers 503 with `{"status":"not_ready"}` only.    |      |
+| Drill on the host    | `pnpm recovery:drill --out storage/recovery-drill.json` on the target host (needs the repo and a build).                                             | `ok: true`, nine checks `pass`. Keep the JSON.                                                                            |      |
+| Container kill       | Make a run wait on an approval, queue a reminder, `docker kill anton`, then `docker compose -f infrastructure/docker/compose.production.yaml up -d`. | `healthy` again, run reconciled (interrupted or still waiting), approval still pending and decidable once, no duplicates. |      |
+| Status endpoint      | Signed in, `GET /api/v1/system/status` (browser or bearer). Then without a session.                                                                  | Numbers and closed words only (no path, key or text). 401 without a session.                                              |      |
+| Logs hold no secrets | Run a chat, a tool call and an approval, then `docker logs anton` and search it for your gateway key, Brave key, a note sentence and a prompt.       | No match.                                                                                                                 |      |
+| Disk warning         | Start with `ANTON_DISK_WARN_DB_MB=1` and a database over 1 MB.                                                                                       | One "An integration has a problem" notification naming `disk` and `db_size`, not repeated every 15 minutes.               |      |
+
 ## P6-02 MCP tools in the registry
 
 [ADR-0045](adr/0045-mcp-tools-in-the-registry.md): verified with a local stdio fixture server, the fake provider and temp SQLite only. These checks need you, a real MCP server in `ANTON_MCP_CONFIG_FILE` and `highRiskEnabled: true` in the policy file.

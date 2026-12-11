@@ -65,6 +65,7 @@ The project's searchable memory of decisions is the OKF bundle in `knowledge/`. 
 | [0061](0061-backup-and-restore.md)                                   | Backup and restore with a manifest                      | Accepted | 2026-12-10 |
 | [0062](0062-private-remote-access-tailscale.md)                      | Private remote access through Tailscale                 | Proposed | 2026-12-10 |
 | [0063](0063-hardware-benchmarking-and-recommendation.md)             | Host benchmark script and hardware recommendation       | Proposed | 2026-12-10 |
+| [0064](0064-health-readiness-and-observability.md)                   | Health, readiness, system status and the recovery drill | Accepted | 2026-12-11 |
 | [0066](0066-web-search-provider-and-tool.md)                         | Web search provider interface and the Brave adapter     | Accepted | 2026-12-10 |
 | [0067](0067-web-search-limits-and-privacy.md)                        | Web search limits, privacy and failure behaviour        | Accepted | 2026-12-10 |
 | [0070](0070-mobile-and-macos-client-stack.md)                        | Mobile and macOS client stack                           | Accepted | 2026-12-10 |

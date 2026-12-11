@@ -11,6 +11,7 @@ import {
   registerNotificationRoutes,
   type NotificationApiDeps,
 } from "../api/notification-routes.js";
+import { registerSystemRoutes, type SystemApiDeps } from "../api/system-routes.js";
 import { registerPushRoutes, type PushApiDeps } from "../api/push-routes.js";
 import { registerMemoryRecordRoutes } from "../api/memory-record-routes.js";
 import { registerMemoryRoutes } from "../api/memory-routes.js";
@@ -85,6 +86,8 @@ export interface AppDependencies {
   readonly notificationApi?: NotificationApiDeps;
   /** The Web Push device routes (P9-03, ADR-0055). Absent in tests that do not need them. */
   readonly pushApi?: PushApiDeps;
+  /** Readiness and the authenticated system status (P10-03, ADR-0064). */
+  readonly systemApi?: SystemApiDeps;
   /** The integration routes (P6-04, ADR-0047). Absent in tests that do not need them. */
   readonly integrationApi?: IntegrationApiDeps;
   /** The jobs dashboard routes (P7-09, ADR-0059). Absent in tests that do not need them. */
@@ -161,6 +164,8 @@ export function buildApp(dependencies: AppDependencies): FastifyInstance {
     startedAtMs: dependencies.now(),
     now: dependencies.now,
   });
+
+  if (dependencies.systemApi !== undefined) registerSystemRoutes(app, dependencies.systemApi);
 
   if (dependencies.memory !== undefined) {
     registerMemoryRoutes(app, dependencies.memory.service);

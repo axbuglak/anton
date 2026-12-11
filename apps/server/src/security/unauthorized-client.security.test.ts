@@ -7,6 +7,7 @@ import { loadConfig } from "../config/load-config.js";
 import { ConfigError } from "../config/config-error.js";
 import { stallingScript } from "../application/chat-test-harness.js";
 import { taskRigFor } from "../api/task-rig.test-support.js";
+import { systemApiFor } from "../system/system-rig.test-support.js";
 import { integrationApiFor } from "../integrations/integration-rig.test-support.js";
 
 // Unauthorized client (spec 18.2, ADR-0042), REST and SSE, with ANTON_AUTH_MODE=required.
@@ -37,6 +38,7 @@ async function required() {
     onRoute: (route) => routes.push(route),
     integrations: integrationApiFor,
     tasks: (database) => taskRigFor(database).deps,
+    system: systemApiFor,
   });
   return { harness, clock, routes };
 }
@@ -184,11 +186,15 @@ describe("every protected route rejects an anonymous client", () => {
     expect((await harness.request("DELETE", "/api/v1/auth/sessions")).status).toBe(401);
   });
 
-  it("the public allowlist holds exactly health, auth status and pairing", () => {
+  it("the public allowlist holds exactly health, readiness, auth status and pairing", () => {
+    // /ready is public because the container HEALTHCHECK has no cookie; its body is the closed
+    // readiness shape (ADR-0064). /system/status is NOT public and is covered by the 401 sweep.
     expect([...PUBLIC_ROUTES].sort(), "a new public route needs a security review").toEqual([
       "GET /api/v1/auth/status",
       "GET /api/v1/health",
+      "GET /api/v1/ready",
       "HEAD /api/v1/health",
+      "HEAD /api/v1/ready",
       "POST /api/v1/auth/pair",
     ]);
   });

@@ -29,6 +29,9 @@ import {
   NOTIFICATION_RATE_LIMIT_RANGE,
   NOTIFICATION_RETENTION_DAYS_RANGE,
   DEFAULT_AUDIT_RETENTION_DAYS,
+  DEFAULT_DISK_CONFIG,
+  DISK_WARN_FREE_PERCENT_MAX,
+  DISK_WARN_MB_MAX,
   DEFAULT_RETRIEVAL_CONFIG,
   RETRIEVAL_BUDGET_SHARE_RANGE,
   RETRIEVAL_MAX_ITEMS_RANGE,
@@ -358,6 +361,12 @@ const envObjectSchema = z.object({
     AUDIT_RETENTION_DAYS_RANGE.min,
     AUDIT_RETENTION_DAYS_RANGE.max,
   ).default(DEFAULT_AUDIT_RETENTION_DAYS),
+  // Disk-growth warnings (P10-03, ADR-0064). 0 switches one warning off.
+  ANTON_DISK_WARN_DB_MB: wholeNumber(0, DISK_WARN_MB_MAX).default(DEFAULT_DISK_CONFIG.warnDbMb),
+  ANTON_DISK_WARN_WAL_MB: wholeNumber(0, DISK_WARN_MB_MAX).default(DEFAULT_DISK_CONFIG.warnWalMb),
+  ANTON_DISK_WARN_FREE_PERCENT: wholeNumber(0, DISK_WARN_FREE_PERCENT_MAX).default(
+    DEFAULT_DISK_CONFIG.warnFreePercent,
+  ),
   // Notifications (P7-05, ADR-0054). Messages are fixed and never echo the value.
   ANTON_NOTIFY_QUIET_HOURS: quietHoursRange.optional(),
   ANTON_NOTIFY_TIME_ZONE: timeZoneName.default("UTC"),
@@ -650,6 +659,11 @@ export function loadConfig(env: EnvSource): AppConfig {
     retrieval: Object.freeze(buildRetrievalConfig(values)),
     policyFile: values.ANTON_POLICY_FILE,
     audit: Object.freeze({ retentionDays: values.ANTON_AUDIT_RETENTION_DAYS }),
+    disk: Object.freeze({
+      warnDbMb: values.ANTON_DISK_WARN_DB_MB,
+      warnWalMb: values.ANTON_DISK_WARN_WAL_MB,
+      warnFreePercent: values.ANTON_DISK_WARN_FREE_PERCENT,
+    }),
     notifications: Object.freeze({
       quietHours: values.ANTON_NOTIFY_QUIET_HOURS,
       timeZone: values.ANTON_NOTIFY_TIME_ZONE,

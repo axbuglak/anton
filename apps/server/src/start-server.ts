@@ -37,6 +37,8 @@ import {
 import { registerScheduleTools } from "./tools/schedule-tools.js";
 import { wireJobs, type JobsStack } from "./wire-jobs.js";
 import { wireTasks } from "./wire-tasks.js";
+import { wireSystemStatus, type SystemStack } from "./wire-system-status.js";
+import { createProviderMetrics, type ProviderMetrics } from "./system/provider-metrics.js";
 import { wireNotifications, type NotificationsStack } from "./wire-notifications.js";
 import { wirePush } from "./wire-push.js";
 import { startDatabase } from "./database/start-database.js";
@@ -67,7 +69,7 @@ import { createServicesCloser } from "./lifecycle/create-services-closer.js";
 import type { Closable } from "./lifecycle/graceful-shutdown.js";
 import { createPinoLogger } from "./logging/create-logger.js";
 import type { LoggerOptions } from "./logging/create-logger.js";
-import type { Logger } from "./logging/logger.js";
+import type { Logger, LogSink } from "./logging/logger.js";
 import { readPackageVersion } from "./read-package-version.js";
 import { createSseServices } from "./sse/create-sse-services.js";
 
@@ -108,6 +110,10 @@ export interface StartServerOptions {
   readonly onMcpPinStore?: (store: McpPinStore) => void;
   /** Hands the composition root the integration registry (P6-04, ADR-0047). Called once, during start. */
   readonly onIntegrations?: (stack: IntegrationsStack) => void;
+  /** The counters the provider's call hook feeds (P10-03). Without it the status shows none. */
+  readonly providerMetrics?: ProviderMetrics;
+  /** Only tests pass this: where the HTTP request logs go, instead of stdout. */
+  readonly httpLogSink?: LogSink;
 }
 
 /** What closes a running server: the HTTP app, then the chat services, then the database. */
@@ -118,6 +124,9 @@ export function loggerOptionsFor(config: AppConfig): LoggerOptions {
   const secretValues = [
     ...(config.gateway.provider === undefined ? [] : [config.gateway.apiKey]),
     ...(config.push.vapid === undefined ? [] : [config.push.vapid.privateKey]),
+    // The same literals the request redactor masks (P10-03): logs must not be the weaker path.
+    ...(config.webSearch.braveApiKey === undefined ? [] : [config.webSearch.braveApiKey]),
+    ...config.context.redactionLiterals,
   ];
   return { level: config.logging.level, secretValues };
 }
@@ -201,6 +210,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   let auditJob: AuditRetentionJob | undefined;
   let jobsStack: JobsStack | undefined;
   let notifications: NotificationsStack | undefined;
+  let systemStack: SystemStack | undefined;
   try {
     // After the migrations, so the index tables exist. Undefined without a usable vault. Before the
     // chat services: the vault tools must be in the registry when discovery inspects it (ADR-0032).
@@ -399,8 +409,22 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     }
     // One registry for both stream kinds: the cap counts every open event stream.
     const sse = createSseServices({ logger });
+    systemStack = wireSystemStatus({
+      database,
+      clock,
+      logger,
+      config,
+      version: readPackageVersion(),
+      startedAtMs: clock.now().getTime(),
+      providerMetrics: options.providerMetrics ?? createProviderMetrics({ now: () => clock.now() }),
+      providerConfigured: modelProvider !== undefined,
+      worker: () => jobsStack?.worker,
+      integrationStatuses: () => integrations?.registry.list().map((item) => item.status) ?? [],
+      notifications: notificationStack.service,
+    });
     const app = buildApp({
-      loggerInstance: createPinoLogger(loggerOptionsFor(config)),
+      loggerInstance: createPinoLogger(loggerOptionsFor(config), options.httpLogSink),
+      systemApi: systemStack.api,
       version: readPackageVersion(),
       now: () => Date.now(),
       access,
@@ -472,6 +496,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     push.attach(jobs);
     wireTasks(app, { jobs, schedules: scheduleService, audit, clock });
     const watchedMemory = memoryService;
+    const watchedDisk = systemStack.diskWatch;
     // The watcher stops before the chat services and the database, and one failing step never
     // skips the next.
     const server = createShutdownCloser(
@@ -483,6 +508,9 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
             },
             () => {
               retentionJob.stop();
+            },
+            () => {
+              watchedDisk.stop();
             },
             () => jobs.stop(),
             () => {
@@ -508,6 +536,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         if (sweepTimer !== undefined) clearInterval(sweepTimer);
       },
       () => auditJob?.stop(),
+      () => systemStack?.diskWatch.stop(),
       () => jobsStack?.stop(),
       () => notifications?.stop(),
       () => memoryService?.close(),

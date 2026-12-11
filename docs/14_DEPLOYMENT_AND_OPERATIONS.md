@@ -181,6 +181,22 @@ Drill result: the automated drill (`apps/server/src/backup/backup-restore.test.t
 - Keep a rollback path.
 - Do not automatically update production integrations without testing.
 
+## 14.6a Health, status and recovery (P10-03, ADR-0064)
+
+| Endpoint                    | Access        | Meaning                                                                                                                |
+| --------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`        | public        | Liveness: the process answers. No dependency, no detail.                                                               |
+| `GET /api/v1/ready`         | public        | Readiness: 200 or 503 with `{status}` only. Per-check detail is in the authenticated status.                          |
+| `GET /api/v1/system/status` | authenticated | Uptime, memory, DB and WAL size, free disk, job counts, dead letters (24 h), provider calls and p50/p95, integrations. |
+
+`docker ps` follows readiness (the `HEALTHCHECK` calls `/api/v1/ready`), so the container turns unhealthy when the database cannot be read or is at another schema version, or when the job worker has shown no sign of life for three of its intervals. A worker that is not running and a missing model are `n/a`, not failures: an instance without a model is healthy. `/health` is the liveness probe (use it for restart decisions in orchestrators); `/ready` is the readiness probe (traffic and `docker ps`). A failing integration never changes readiness: read it in the integrations view or in the status.
+
+Logs go to stdout as JSON with a `requestId` on every request line and a `runId` on run lines. Rotation is Docker's or the host's: set `logging: {driver: json-file, options: {max-size: 10m, max-file: "5"}}` in Compose if the host default is unbounded. Keys and `ANTON_REDACTION_LITERALS` are masked in logs.
+
+Disk watch (every 15 minutes, one notification per crossing, nothing is deleted): `ANTON_DISK_WARN_DB_MB` (default 1024), `ANTON_DISK_WARN_WAL_MB` (256), `ANTON_DISK_WARN_FREE_PERCENT` (10); 0 turns one off. A big WAL is reported, not truncated: restart the server, or run `PRAGMA wal_checkpoint(TRUNCATE)` yourself.
+
+Recovery drill: `pnpm exec tsc -b tsconfig.build.json && pnpm recovery:drill [--out storage/recovery-drill.json]` (`--out` must be a relative path inside `storage/`) runs on a temp directory with a fake model and prints nine pass or fail checks. On the target host also run the container variant: start the stack, make a run wait on an approval, `docker kill anton`, `docker compose up -d`, then check `docker ps` (healthy again), the approval is still pending in the UI and decidable once, and `GET /api/v1/system/status` shows no job stuck in `running`.
+
 ## 14.7 Remote access
 
 Use private networking such as Tailscale. Require authentication. Avoid public port forwarding. If remote access is enabled, document the threat model and ensure TLS and session protections.

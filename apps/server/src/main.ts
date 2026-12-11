@@ -9,6 +9,7 @@ import { loadConfig } from "./config/load-config.js";
 import { installShutdownHandlers } from "./lifecycle/graceful-shutdown.js";
 import { createLogger } from "./logging/create-logger.js";
 import { createModelProvider, modelIdOf } from "./providers/create-model-provider.js";
+import { createProviderMetrics } from "./system/provider-metrics.js";
 import { createProviderCallLogger } from "./providers/log-provider-call.js";
 import { loggerOptionsFor, startServer } from "./start-server.js";
 import { defaultWebRoot } from "./app/serve-web.js";
@@ -27,8 +28,13 @@ async function main(): Promise<void> {
   logger.info({ promptVersion: systemPrompt.versionId }, "system prompt loaded");
 
   // Only the chat services consume the provider. Without a gateway they build no chat service.
+  const providerMetrics = createProviderMetrics({ now: () => new Date() });
+  const logProviderCall = createProviderCallLogger(logger);
   const modelProvider = createModelProvider(config.gateway, {
-    onCall: createProviderCallLogger(logger),
+    onCall: (event) => {
+      logProviderCall(event);
+      providerMetrics.record(event);
+    },
   });
   if (config.gateway.provider !== undefined) {
     logger.info(
@@ -51,6 +57,7 @@ async function main(): Promise<void> {
     config,
     ...(webRoot === undefined ? {} : { webRoot }),
     modelProvider,
+    providerMetrics,
     logger,
     systemPrompt,
     modelId: modelIdOf(config.gateway),

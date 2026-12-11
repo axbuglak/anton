@@ -44,6 +44,8 @@ export interface JobWorkerOptions {
   readonly onEvent?: (event: JobEvent) => void;
   /** Told the closed code of a worker-level failure (never a message). */
   readonly onError?: (code: string) => void;
+  /** Wall clock for the liveness mark. Injected by tests. */
+  readonly now?: () => number;
 }
 
 export interface JobWorker {
@@ -52,6 +54,13 @@ export interface JobWorker {
   stop(): Promise<void>;
   /** Claims and runs at most one job. For tests and for the poll loop. True when one ran. */
   runOnce(): Promise<boolean>;
+  /**
+   * When the worker last showed it is alive (a poll or a lease heartbeat of a running job), in
+   * epoch milliseconds. Undefined before the first mark. In memory only (P10-03).
+   */
+  lastAliveAtMs(): number | undefined;
+  /** The longest a live worker goes between two marks (idle poll, or a running job's heartbeat). */
+  readonly aliveIntervalMs: number;
 }
 
 export const DEFAULT_LEASE_MS = 30_000;
@@ -67,6 +76,11 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
   // Fail fast at construction, with the same rules as createBackoffPolicy.
   const backoff = createBackoffPolicy(options.backoff ?? NO_BACKOFF);
   let recoverTimer: NodeJS.Timeout | undefined;
+  const nowMs = options.now ?? Date.now;
+  let aliveAtMs: number | undefined;
+  const markAlive = (): void => {
+    aliveAtMs = nowMs();
+  };
   const emit = (event: JobEvent): void => {
     try {
       options.onEvent?.(event);
@@ -107,6 +121,8 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
     const lease = { lost: false };
     const beat = setInterval(
       () => {
+        // A long job keeps the worker alive: the poll loop is busy waiting for it.
+        markAlive();
         try {
           if (!queue.heartbeat(claim, leaseMs)) {
             lease.lost = true;
@@ -234,6 +250,7 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
   }
 
   async function tick(): Promise<void> {
+    markAlive();
     try {
       // Drain what is due, then wait: a busy queue does not sleep between jobs.
       while (!stopped && (await runOnce())) {
@@ -242,6 +259,7 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
     } catch {
       options.onError?.("worker_tick_failed");
     }
+    markAlive();
     schedule();
   }
 
@@ -249,6 +267,7 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
     start() {
       if (!stopped) return;
       stopped = false;
+      markAlive();
       if (recoverMs > 0) {
         recoverTimer = setInterval(() => {
           try {
@@ -270,5 +289,7 @@ export function createJobWorker(options: JobWorkerOptions): JobWorker {
       await active?.done.catch(() => undefined);
     },
     runOnce,
+    lastAliveAtMs: () => aliveAtMs,
+    aliveIntervalMs: Math.max(pollMs, Math.floor(leaseMs / HEARTBEATS_PER_LEASE)),
   };
 }
