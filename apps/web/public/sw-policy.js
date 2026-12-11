@@ -1,4 +1,4 @@
-/* global self, module */
+/* global URL, module */
 // The cache rules of the service worker, kept free of any service worker API so a unit test can
 // load this exact file. The worker only ever stores the static shell: never /api, never an event
 // stream, never a request that carries credentials headers. Everything else goes straight to the

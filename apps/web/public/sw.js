@@ -1,4 +1,4 @@
-/* global self, caches, fetch, importScripts, AntonSwPolicy, clients */
+/* global self, caches, fetch, importScripts, AntonSwPolicy, clients, URL */
 // Static shell cache only (ADR-0070). The rules live in sw-policy.js. A request the policy
 // classifies as "bypass" is never answered here, so API calls, event streams and anything with
 // credentials headers go to the network exactly as without a worker.
@@ -107,7 +107,7 @@ self.addEventListener("fetch", (event) => {
 // and an opaque id, and what is shown comes from the worker's own fixed phrases. Anything else is
 // ignored without showing a notification.
 self.addEventListener("push", (event) => {
-  let text = null;
+  let text;
   try {
     text = event.data === null ? null : event.data.text();
   } catch {
