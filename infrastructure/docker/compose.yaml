@@ -21,8 +21,15 @@ services:
     # Host loopback only. There is no authentication yet, so never publish on 0.0.0.0.
     ports:
       - "127.0.0.1:5173:5173"
+    # Container-side paths. Set here, not in .env, so a host-path ANTON_MCP_CONFIG_FILE in .env
+    # (used when running outside the container) does not break the container.
+    environment:
+      ANTON_MCP_CONFIG_FILE: /config/mcp.json
     volumes:
       - anton-data:/data
+      - ../../integrations/mcp.json:/config/mcp.json:ro
+      # Gmail MCP credentials, created on the host once (see docs/setup-guide.md, section 6).
+      - ${HOME}/.gmail-mcp:/home/node/.gmail-mcp
     restart: "no"
 
 volumes:

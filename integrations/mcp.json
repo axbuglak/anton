@@ -1,0 +1,36 @@
+{
+  "servers": [
+    {
+      "id": "gmail",
+      "transport": "stdio",
+      "enabled": false,
+      "command": "/usr/local/bin/npx",
+      "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+      "env": { "PATH": "PATH", "HOME": "HOME" },
+      "connectTimeoutMs": 120000,
+      "tools": {
+        "search_emails": { "risk": "low", "permissions": [] },
+        "read_email": { "risk": "low", "permissions": [] },
+        "list_email_labels": { "risk": "low", "permissions": [] }
+      }
+    },
+    {
+      "id": "memory",
+      "transport": "stdio",
+      "enabled": false,
+      "command": "/usr/local/bin/npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory@2.2.4"],
+      "env": { "PATH": "PATH", "HOME": "HOME" },
+      "connectTimeoutMs": 120000
+    },
+    {
+      "id": "thinking",
+      "transport": "stdio",
+      "enabled": false,
+      "command": "/usr/local/bin/npx",
+      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking@2.2.2"],
+      "env": { "PATH": "PATH", "HOME": "HOME" },
+      "connectTimeoutMs": 120000
+    }
+  ]
+}
